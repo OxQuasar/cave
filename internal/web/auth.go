@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -61,20 +62,40 @@ func loginTokenHash(value string) (string, []byte) {
 
 type loginConfirmation struct{ Token, Email string }
 
-func (a *app) sessionUser(r *http.Request) (store.User, error) {
+type sessionInfo struct {
+	hash    [sha256.Size]byte
+	expires time.Time
+}
+
+type sessionContextKey struct{}
+
+func requestSession(r *http.Request) sessionInfo {
+	s, _ := r.Context().Value(sessionContextKey{}).(sessionInfo)
+	return s
+}
+
+func (a *app) sessionHash(r *http.Request) []byte {
 	c, err := r.Cookie(a.cookieName)
 	if err != nil {
-		return store.User{}, nil
+		return nil
 	}
-	hash := tokenHash(c.Value)
+	return tokenHash(c.Value)
+}
+
+func (a *app) authenticate(r *http.Request) (*http.Request, store.User, error) {
+	hash := a.sessionHash(r)
 	if hash == nil {
-		return store.User{}, nil
+		return r, store.User{}, nil
 	}
-	u, err := a.store.SessionUser(r.Context(), hash, time.Now().UTC())
+	u, expires, err := a.store.SessionUser(r.Context(), hash, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
-		return store.User{}, nil
+		a.openAIKeys.remove([sha256.Size]byte(hash))
+		return r, store.User{}, nil
 	}
-	return u, err
+	if err != nil {
+		return r, store.User{}, err
+	}
+	return r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, sessionInfo{[sha256.Size]byte(hash), expires})), u, nil
 }
 
 func (a *app) sessionCookie(token string, now time.Time) *http.Cookie {
@@ -162,7 +183,7 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 	token, sessionHash, err := newToken()
 	now := time.Now().UTC()
 	if err == nil {
-		_, err = a.store.ConsumeLogin(r.Context(), hash, sessionHash, now, now.Add(sessionTTL))
+		err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		a.invalidLogin(w, u)
@@ -180,9 +201,32 @@ func (a *app) invalidLogin(w http.ResponseWriter, u store.User) {
 	a.problem(w, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", "/login")
 }
 
+func (a *app) replaceSession(ctx context.Context, old sessionInfo, loginHash, newHash []byte, now time.Time) error {
+	var previous []byte
+	if !old.expires.IsZero() {
+		previous = old.hash[:]
+	}
+	return a.revokeSessionKey(old, func() error {
+		_, err := a.store.ConsumeLogin(ctx, loginHash, newHash, previous, now, now.Add(sessionTTL))
+		return err
+	})
+}
+
+func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {
+	a.keyChanges.Lock()
+	defer a.keyChanges.Unlock()
+	if err := revoke(); err != nil {
+		return err
+	}
+	a.openAIKeys.remove(s.hash)
+	return nil
+}
+
 func (a *app) logout(w http.ResponseWriter, r *http.Request, u store.User) {
-	c, _ := r.Cookie(a.cookieName) // A verified session is required by the router.
-	if err := a.store.DeleteSession(r.Context(), tokenHash(c.Value)); err != nil {
+	session := requestSession(r)
+	if err := a.revokeSessionKey(session, func() error {
+		return a.store.DeleteSession(r.Context(), session.hash[:])
+	}); err != nil {
 		a.fail(w, r, u, err, "/")
 		return
 	}

@@ -246,6 +246,40 @@ def preview_bytes(preview, link, page_id, revision_id=None):
     return preview.get(path)
 
 
+def api_key_flow(guest, author, email, mailpit):
+    path = "/personal/openai-key"
+    key = "sk-proj-fixture-not-a-live-key"
+    settings = "/personal#ai-settings"
+    initial = author.page("/personal")
+    check(initial.attrs("input", type="password", name="api_key"), "homepage lacks a masked key field")
+    run = one([item["action"] for item in initial.attrs("form", method="post")
+               if item.get("action", "").endswith("/run")], "homepage chat form")
+    guest.post(path, {"api_key": key}, 401)
+    author.post(path, {"api_key": key}, 403, origin=False)
+    author.post(path, {"api_key": key}, location=settings)
+    active = author.page("/personal")
+    first = active.attr("form", "data-ai-selection", action=run)
+    check(first and first != "default" and key not in active.text
+          and "Provider: Your OpenAI API key" in active.text, "key selection missing or credential rendered")
+    same_user = HTTP(author.origin, session=True)
+    login(same_user, mailpit, email)
+    check(same_user.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+          "another login to the same account inherited the key")
+    author.post(path, {"api_key": key + "-replacement"}, location=settings)
+    active = author.page("/personal")
+    second = active.attr("form", "data-ai-selection", action=run)
+    check(second and second != first and key not in active.text, "replacement did not change the selection")
+    author.post(path + "/remove", {}, location=settings)
+    check(author.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+          "key removal left an active key")
+    same_user.post(path, {"api_key": key}, location=settings)
+    same_user.post("/logout", {}, location="/")
+    assert_login_redirect(same_user, "/personal")
+    login(same_user, mailpit, email)
+    check(same_user.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+          "key survived sign out and sign in")
+
+
 def private_flow(guest, admin, author, other, preview, label):
     personal = author.page("/personal")
     check(personal.link("Hacker House") == BOARD and 'id="homepage-links"' in personal.text,
@@ -453,8 +487,11 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     login(admin, mailpit, admin_email)
     check(any(text == "Review proposals" for text, _ in admin.page(BOARD).links),
           f"{admin_email} is not the seeded Hacker House admin")
-    login(author, mailpit, f"smoke-author-{run_id}@cave.test")
+    author_email = f"smoke-author-{run_id}@cave.test"
+    login(author, mailpit, author_email)
     login(other, mailpit, f"smoke-other-{run_id}@cave.test")
+    print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
+    api_key_flow(guest, author, author_email, mailpit)
     print("  project publish, edit, and moderation", flush=True)
     project_flow(guest, admin, author, other, label)
     print("  personal page and chat privacy", flush=True)

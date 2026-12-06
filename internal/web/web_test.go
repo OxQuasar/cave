@@ -22,7 +22,7 @@ func TestPostRequiresExactOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/login", "/login/confirm", "/logout", "/threads/id/run", "/shared/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
+	for _, path := range []string{"/login", "/login/confirm", "/logout", openAIKeyPath, openAIKeyPath + "/remove", "/threads/id/run", "/shared/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
 		for _, origins := range [][]string{nil, {"null"}, {"https://preview.example"}, {"http://cave.example"}, {origin + ":444"}, {origin + ".evil.example"}, {origin + "/"}, {origin + ", " + origin}, {origin, origin}} {
 			r := httptest.NewRequest(http.MethodPost, origin+path, nil)
 			r.Header["Origin"] = origins

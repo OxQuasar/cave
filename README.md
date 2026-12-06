@@ -16,6 +16,8 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 
 Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with AI chat ready in the bottom-right corner. Use **Links → Hacker House** to reach the shared board. Try `Add an introduction` in your homepage chat, or open the Hacker House editor and start a chat there to edit the shared draft. **Fake AI** deterministically adds the prompt to the HTML so the entire preview and publication workflow runs without a paid API key. It is a demo fixture, not a real model.
 
+On **My homepage → AI settings**, you can use your own OpenAI API key. Cave uses GPT‑5.4 mini for chats and draft edits in that sign-in session. Create a key in your OpenAI API project with permission to call Chat Completions; ChatGPT/Codex sign-in tokens are not accepted. Usage is charged to your API project (including any API credits it has), not Cave’s sponsored budget. Saving a key does not call the provider, and failed OpenAI requests do not switch to the default provider. Remove the key to return to Cave’s provider. Keys live only in the app process until removal, sign-out, session expiry or a restart; use a single app replica for this MVP. Do not capture request bodies on the key form in proxies or observability tools.
+
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:
 
 ```sh

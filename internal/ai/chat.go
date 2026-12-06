@@ -6,10 +6,14 @@ import (
 	"strings"
 )
 
-func encodeChat(params map[string]any, history []Message, openRouter bool, upstream string) {
+func encodeChat(params map[string]any, history []Message, protocol, upstream string) {
 	messages := make([]map[string]any, 0, len(history))
 	for _, msg := range history {
-		out := map[string]any{"role": msg.Role, "content": msg.Content}
+		role := msg.Role
+		if protocol == "openai" && role == "system" {
+			role = "developer"
+		}
+		out := map[string]any{"role": role, "content": msg.Content}
 		if len(msg.Calls) != 0 {
 			calls := make([]map[string]any, 0, len(msg.Calls))
 			for _, call := range msg.Calls {
@@ -37,7 +41,8 @@ func encodeChat(params map[string]any, history []Message, openRouter bool, upstr
 	}
 	params["messages"] = messages
 	params["tools"] = tools
-	if openRouter {
+	switch protocol {
+	case "openrouter":
 		// Usage (including actual cost where available) arrives automatically;
 		// usage.include and stream_options.include_usage are deprecated here.
 		params["reasoning"] = map[string]bool{"enabled": false}
@@ -46,7 +51,7 @@ func encodeChat(params map[string]any, history []Message, openRouter bool, upstr
 			routing["only"] = []string{upstream}
 		}
 		params["provider"] = routing
-	} else {
+	case "chat":
 		params["enable_thinking"] = false
 	}
 }

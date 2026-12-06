@@ -16,8 +16,9 @@ import (
 )
 
 // HTTPProvider speaks SiliconFlow CN Messages ("messages") or Chat Completions
-// ("chat"), or OpenRouter Chat Completions ("openrouter"). URL must be the full,
-// trusted server-configured endpoint (HTTPS, or loopback HTTP for fixtures).
+// ("chat"), OpenRouter ("openrouter"), or direct OpenAI Chat Completions
+// ("openai"). URL must be the trusted full endpoint (HTTPS, or loopback HTTP
+// for fixtures).
 // Key, Model and positive MaxTokens are required. Cave must verify the selected
 // model honors the reasoning/output limits before enabling a paid profile.
 type HTTPProvider struct {
@@ -28,6 +29,11 @@ type HTTPProvider struct {
 }
 
 var _ Provider = HTTPProvider{}
+
+// HTTPStatusError deliberately omits the upstream body and headers.
+type HTTPStatusError struct{ Code int }
+
+func (e *HTTPStatusError) Error() string { return fmt.Sprintf("AI provider returned HTTP %d", e.Code) }
 
 const (
 	maxEventBytes  = 256 << 10
@@ -40,7 +46,7 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 		return Turn{}, err
 	}
 	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || p.MaxTokens <= 0 {
-		return Turn{}, errors.New("AI HTTP provider requires a key, model and positive max_tokens")
+		return Turn{}, errors.New("AI HTTP provider requires a key, model and positive token limit")
 	}
 	if len(messages) == 0 {
 		return Turn{}, errors.New("AI HTTP provider requires message history")
@@ -48,12 +54,19 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	if err := checkHistory(messages); err != nil {
 		return Turn{}, err
 	}
-	params := map[string]any{"model": p.Model, "stream": true, "max_tokens": p.MaxTokens}
+	params := map[string]any{"model": p.Model, "stream": true}
 	switch p.Protocol {
 	case "messages":
+		params["max_tokens"] = p.MaxTokens
 		encodeMessages(params, messages)
 	case "chat", "openrouter":
-		encodeChat(params, messages, p.Protocol == "openrouter", p.OpenRouterUpstream)
+		params["max_tokens"] = p.MaxTokens
+		encodeChat(params, messages, p.Protocol, p.OpenRouterUpstream)
+	case "openai":
+		params["max_completion_tokens"] = p.MaxTokens
+		params["reasoning_effort"] = "none"
+		params["store"] = false
+		encodeChat(params, messages, p.Protocol, "")
 	default:
 		return Turn{}, errors.New("unknown AI HTTP provider protocol")
 	}
@@ -96,7 +109,7 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		// Do not return response bodies, which may contain credentials or draft text.
-		return Turn{}, fmt.Errorf("AI provider returned HTTP %d", resp.StatusCode)
+		return Turn{}, &HTTPStatusError{Code: resp.StatusCode}
 	}
 	state := streamState{ctx: ctx, onText: onText}
 	sse := newSSE(resp.Body)

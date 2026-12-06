@@ -15,7 +15,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -24,7 +26,8 @@ type Config struct {
 	Mailer             func(to, subject, body string) error
 	Log                *slog.Logger
 	PreviewLink        func(pageID, revisionID string) string
-	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread)
+	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread, ai.Provider)
+	openAIProvider     func(string) ai.Provider // Allows a local fixture without changing the public endpoint.
 }
 
 //go:embed templates/*.html static
@@ -38,6 +41,8 @@ type app struct {
 	origin, preview, csp string
 	cookieName           string
 	secure               bool
+	openAIKeys           openAIKeys
+	keyChanges           sync.Mutex // Orders key saves against session revocation.
 }
 
 type view struct {
@@ -51,6 +56,9 @@ type view struct {
 func New(s *store.Store, c Config) http.Handler {
 	if c.Log == nil {
 		c.Log = slog.Default()
+	}
+	if c.openAIProvider == nil {
+		c.openAIProvider = func(key string) ai.Provider { return ai.OpenAI(key) }
 	}
 	a := &app{store: s, config: c}
 	if err := a.configure(); err != nil {
@@ -76,6 +84,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
+	mux.HandleFunc("POST "+openAIKeyPath, a.route(true, a.saveOpenAIKey))
+	mux.HandleFunc("POST "+openAIKeyPath+"/remove", a.route(true, a.removeOpenAIKey))
 	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
 	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
 	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
@@ -183,7 +193,7 @@ func (a *app) protect(next http.Handler) http.Handler {
 // an injected chat handler can flush SSE directly.
 func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, err := a.sessionUser(r)
+		r, u, err := a.authenticate(r)
 		if err != nil {
 			a.fail(w, r, u, err, "")
 			return

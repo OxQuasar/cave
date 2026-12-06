@@ -78,7 +78,7 @@ func (s *Store) CreateLogin(ctx context.Context, email string, tokenHash []byte,
 	return err
 }
 
-func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash []byte, now, sessionExpiry time.Time) (User, error) {
+func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previousSessionHash []byte, now, sessionExpiry time.Time) (User, error) {
 	if len(sessionHash) == 0 || !sessionExpiry.After(now) {
 		return User{}, ErrForbidden
 	}
@@ -105,6 +105,11 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash []byte,
 			SELECT page_id, $2 FROM seed_admins WHERE email = $1 ON CONFLICT DO NOTHING`, email, user.ID); err != nil {
 			return User{}, err
 		}
+		if len(previousSessionHash) != 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE session_hash = $1`, previousSessionHash); err != nil {
+				return User{}, err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (session_hash, user_id, expires_at) VALUES ($1,$2,$3)`, sessionHash, user.ID, sessionExpiry.UTC())
 		return user, err
 	})
@@ -125,12 +130,13 @@ func ensurePersonalPage(ctx context.Context, tx *sql.Tx, userID string) error {
 	return seedRevision(ctx, tx, pageID, liveID, personalFiles)
 }
 
-func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Time) (User, error) {
+func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Time) (User, time.Time, error) {
 	var user User
+	var expiry time.Time
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id::text, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email)
-	return user, lookupError(err)
+		SELECT u.id::text, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email, &expiry)
+	return user, expiry.UTC(), lookupError(err)
 }
 
 func (s *Store) DeleteSession(ctx context.Context, sessionHash []byte) error {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/draft"
 	"github.com/OxQuasar/cave/internal/store"
 )
@@ -31,6 +32,7 @@ type editorView struct {
 	Notice      string
 	Home        bool
 	PagePath    string
+	AISelection string
 }
 
 type proposalsView struct {
@@ -105,7 +107,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{data, links}})
+	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{Editor: data, Links: links}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -172,10 +174,11 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	}
+	_, selection := a.openAIKeys.get(requestSession(r))
 	return editorView{
 		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
-		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
+		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, AISelection: selection,
 	}, nil
 }
 
@@ -207,6 +210,10 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
 }
 
+func (v editorView) OwnOpenAI() bool {
+	return v.AISelection != "" && v.AISelection != defaultChatProvider
+}
+
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
 	if err == nil {
@@ -224,7 +231,23 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, "Chat is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	a.config.Chat(w, r, u, t)
+	session := requestSession(r)
+	_, selection := a.openAIKeys.get(session)
+	// Refuse stale tabs after a key is added, removed or replaced. Requests
+	// without a selection can only use the default Cave provider.
+	expected := r.Header.Get("X-Cave-AI-Selection")
+	if expected == "" {
+		expected = defaultChatProvider
+	}
+	if expected != selection {
+		http.Error(w, "AI provider changed. Reload before sending a chat.", http.StatusPreconditionFailed)
+		return
+	}
+	var provider ai.Provider
+	if selection != defaultChatProvider {
+		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection, newProvider: a.config.openAIProvider}
+	}
+	a.config.Chat(w, r, u, t, provider)
 }
 
 func revisionID(s string) bool {

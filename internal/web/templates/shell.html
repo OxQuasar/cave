@@ -77,6 +77,26 @@
         {{else}}<li>No shared pages yet.</li>{{end}}
       </ul>
     </section>
+    <section id="ai-settings" class="panel narrow" aria-labelledby="ai-settings-heading">
+      <h2 id="ai-settings-heading">AI settings</h2>
+      <p><strong>Bring your own OpenAI API key</strong></p>
+      {{if .Data.Editor.OwnOpenAI}}
+        <p role="status">Your OpenAI API key is set for this sign-in.</p>
+      {{else}}
+        <p role="status">Using Cave’s default AI provider.</p>
+      {{end}}
+      <p>With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token.</p>
+      <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving the key does not call OpenAI.</p>
+      <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
+        <label>OpenAI API key <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
+        <div><button type="submit" :disabled="busy">{{if .Data.Editor.OwnOpenAI}}Replace key{{else}}Use my key{{end}}</button></div>
+      </form>
+      {{if .Data.Editor.OwnOpenAI}}
+        <form class="key-removal" method="post" action="/personal/openai-key/remove">
+          <button type="submit" class="secondary" :disabled="busy">Remove key and use Cave’s provider</button>
+        </form>
+      {{end}}
+    </section>
     {{template "editorPreview" .Data.Editor}}
     {{template "editorDock" .Data.Editor}}
   </div>

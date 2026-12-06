@@ -31,6 +31,7 @@ main > section + section, main > p + section { margin-top: 2rem; }
 .panel, .message, pre { background: var(--panel); border: 1px solid var(--border); border-radius: .6rem; padding: .9rem 1rem; }
 .narrow { max-width: 38rem; }
 .stack, .transcript { display: grid; gap: .75rem; }
+.key-removal { margin-top: .75rem; }
 label { display: grid; gap: .25rem; font-weight: 650; }
 label.checkbox { display: flex; align-items: baseline; }
 label.checkbox input { width: auto; }

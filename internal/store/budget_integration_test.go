@@ -59,7 +59,7 @@ func TestFundingPostgreSQL(t *testing.T) {
 		if err := s.CreateLogin(ctx, fmt.Sprintf("demo%d@example.test", n), []byte{byte(n)}, now.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		u, err := s.ConsumeLogin(ctx, []byte{byte(n)}, []byte{byte(n), 1}, now, now.Add(time.Hour))
+		u, err := s.ConsumeLogin(ctx, []byte{byte(n)}, []byte{byte(n), 1}, nil, now, now.Add(time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}

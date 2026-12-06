@@ -102,10 +102,18 @@ function editor() {
             try {
                 const response = await fetch(event.currentTarget.action, {
                     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
-                    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+                    headers: {
+                        "Content-Type": "application/json", Accept: "text/event-stream",
+                        "X-Cave-AI-Selection": event.currentTarget.dataset.aiSelection,
+                    },
                     body: JSON.stringify({ prompt }),
                 });
                 if (response.status === 401) throw new Error("Your session expired. Sign in again to chat.");
+                if (response.status === 412) {
+                    this.messages.splice(replyIndex - 1, 2);
+                    this.prompt ||= prompt;
+                    throw new Error("AI provider changed. Copy your prompt if needed, then reload before sending.");
+                }
                 if (response.status === 409) throw new Error("A chat or draft update is already running. Reload to see the current draft.");
                 const contentType = response.headers.get("Content-Type") || "";
                 if (!response.ok || !response.body || contentType.split(";")[0].trim() !== "text/event-stream") {

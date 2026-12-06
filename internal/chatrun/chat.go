@@ -31,7 +31,7 @@ type Service struct {
 
 // ServeRun is called only by the trusted, authenticated web handler. It also
 // acquires an owner-scoped run lock and reads the draft through the store.
-func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread) {
+func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, override ai.Provider) {
 	prompt, err := readPrompt(w, r)
 	if err != nil {
 		http.Error(w, "Enter a valid prompt of up to 4000 characters", http.StatusBadRequest)
@@ -88,10 +88,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 			RevisionID string `json:"revision_id"`
 		}{link(next.PageID, next.ID), next.ID})
 	}
-	var p ai.Provider = ai.Fake{}
-	if s.Provider != nil {
-		p = s.Provider(u.ID)
-	}
+	p := s.providerFor(u.ID, override)
 	var visible strings.Builder
 	_, err = ai.Run(ctx, p, modelHistory(history, prompt), rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
@@ -112,14 +109,31 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	}
 	if err != nil {
 		if r.Context().Err() == nil {
-			s.logger().Warn("chat run failed", "thread", t.ID, "error", err)
+			message := runError(err)
+			if override != nil {
+				message = openAIRunError(err)
+				// Do not log arbitrary upstream errors for user credentials.
+				s.logger().Warn("OpenAI chat run failed", "thread", t.ID, "message", message)
+			} else {
+				s.logger().Warn("chat run failed", "thread", t.ID, "error", err)
+			}
 			_ = stream.send("error", struct {
 				Message string `json:"message"`
-			}{runError(err)})
+			}{message})
 		}
 		return
 	}
 	_ = stream.send("done", struct{}{})
+}
+
+func (s Service) providerFor(userID string, override ai.Provider) ai.Provider {
+	if override != nil {
+		return override
+	}
+	if s.Provider != nil {
+		return s.Provider(userID)
+	}
+	return ai.Fake{}
 }
 
 func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {
@@ -190,6 +204,24 @@ func runError(err error) string {
 	default:
 		return "Chat could not finish. Any saved changes are still in your draft."
 	}
+}
+
+func openAIRunError(err error) string {
+	if errors.Is(err, ai.ErrCredentialChanged) {
+		return "Your OpenAI key changed or expired. Reload before sending another message."
+	}
+	var status *ai.HTTPStatusError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case http.StatusUnauthorized:
+			return "OpenAI rejected your API key. Replace or remove it in AI settings on your homepage."
+		case http.StatusPaymentRequired, http.StatusTooManyRequests:
+			return "OpenAI rejected the request. Check your API credits, billing, and rate limits before trying again."
+		case http.StatusForbidden, http.StatusNotFound:
+			return "OpenAI did not grant access to the model. Check your API project and key permissions."
+		}
+	}
+	return runError(err)
 }
 
 type eventStream struct {
