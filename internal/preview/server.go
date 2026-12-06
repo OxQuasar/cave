@@ -196,7 +196,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// scope: use the configured origin plus the authenticated prefix.
 		prefix := s.origin + "/" + route + "/" + scope + "/"
 		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
-			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/")
+			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/ https:")
 	default:
 		// Opaque-origin modules (including imports) need non-credentialed
 		// CORS. Only successful static asset responses are shared this way.

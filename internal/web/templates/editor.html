@@ -128,7 +128,7 @@
       <label>PNG, JPEG or GIF (up to 2 MiB) <input type="file" name="image" accept="image/png,image/jpeg,image/gif" required></label>
       <div><button type="submit" :disabled="busy">Upload to draft</button></div>
     </form>
-    <p>Ask AI chat where to place uploaded images. External images will not load.</p>
+    <p>Ask AI chat where to place an uploaded image, or give it a direct HTTPS image link.</p>
     {{if .ImagePaths}}<ul>{{range .ImagePaths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
   </details>
 {{end}}

@@ -51,7 +51,7 @@ Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI setti
 
 ## Page images
 
-Use **Upload images** in the personal or shared page editor, then tell chat where to place the image. PNG, JPEG and GIF up to 2 MiB are supported. Images follow the same revision, Apply, and review flow as page code. The preview blocks external and embedded data image URLs; ordinary links still work.
+Give chat a direct HTTPS image URL and tell it where to place the image. The browser loads it from the original host; Cave does not store a copy. For a revision-pinned copy, use **Upload images** in either editor (PNG, JPEG, or GIF up to 2 MiB). Both methods still require Apply on personal pages or approval on shared pages. Data URLs remain blocked.
 
 ## Verify
 
