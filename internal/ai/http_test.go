@@ -59,7 +59,7 @@ func verifyWire(t *testing.T, r *http.Request, data map[string]any, protocol str
 		}
 	}
 	tools, ok := data["tools"].([]any)
-	if !ok || len(tools) != 3 {
+	if !ok || len(tools) != len(draftTools) {
 		t.Fatalf("unexpected wire tools: %+v", data["tools"])
 	}
 	for i, tool := range tools {

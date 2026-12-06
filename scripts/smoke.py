@@ -362,7 +362,8 @@ def upload_image(app, preview, editor, action, title, *, check_invalid=False):
     preview.get(old_scope + img, 404)
     with preview.open(frame) as reply:
         policy = reply.headers["Content-Security-Policy"]
-    check(policy.partition("; img-src ")[2] == preview.origin + scope + "images/", "incorrect image CSP scope")
+    sources = policy.partition("; img-src ")[2].split(";", 1)[0].split()
+    check(sources == [preview.origin + scope + "images/", "https:"], "incorrect image CSP sources")
     with preview.open(scope + img) as reply:
         check(reply.headers.get_content_type() == "image/png" and reply.read() == PNG, "wrong image content")
     app.open(action, 409, form=expected, upload=("stale.png", "image/png", PNG)).close()

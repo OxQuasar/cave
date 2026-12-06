@@ -3,6 +3,7 @@ package preview
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -28,12 +29,32 @@ func TestBrowserScripts(t *testing.T) {
 	// relative ES module imports, and the serialization of the sandbox origin.
 	const asset = "images/AAAAAAAAAAAAAAAAAAAAAAAAAA.gif"
 	const pixel = "R0lGODlhAQABAAAAACwAAAAAAQABAAA="
-	const index = `<!doctype html>
+	gif, err := base64.StdEncoding.DecodeString(pixel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdn := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Referer() != "" || r.Header.Get("Cookie") != "" {
+			t.Error("external image request carried a referrer or cookie")
+		}
+		if r.URL.Path != "/external.gif" {
+			t.Errorf("unexpected request to external origin: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/gif")
+		_, _ = w.Write(gif)
+	}))
+	defer cdn.Close()
+	spki := sha256.Sum256(cdn.Certificate().RawSubjectPublicKeyInfo)
+	index := `<!doctype html>
 <link rel="stylesheet" href="./site.css">
 <p id="result">waiting</p>
 <img src="./` + asset + `">
 <img src="data:image/gif;base64,` + pixel + `">
 <img src="/outside.gif">
+<img src="` + cdn.URL + `/external.gif">
+<script src="` + cdn.URL + `/blocked.js"></script>
 <script>window.inline = 'inline';</script>
 <script src="./classic.js"></script>
 <script type="module" src="./lib/main.js"></script>`
@@ -45,17 +66,13 @@ addEventListener('load', () => {
   node.textContent = result;
   if (parent !== window) parent.postMessage(result, '*');
 });`
-	const result = "inline|classic|module|null|rgb(0, 128, 128)|1,0,0"
+	const result = "inline|classic|module|null|rgb(0, 128, 128)|1,0,0,1"
 	files := map[string]string{
 		"index.html":    index,
 		"site.css":      "p { color: teal; }",
 		"classic.js":    "window.classic = 'classic';",
 		"lib/main.js":   module,
 		"lib/marker.js": "export const marker = 'module';",
-	}
-	gif, err := base64.StdEncoding.DecodeString(pixel)
-	if err != nil {
-		t.Fatal(err)
 	}
 	ref := revisionRef{personalID, personalLive}
 	source := &fakeSource{
@@ -108,7 +125,8 @@ addEventListener('load', () => {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-background-networking", "--no-first-run",
-				"--no-default-browser-check", "--user-data-dir="+t.TempDir(), "--virtual-time-budget=3000", "--dump-dom", target)
+				"--no-default-browser-check", "--user-data-dir="+t.TempDir(), "--virtual-time-budget=3000",
+				"--ignore-certificate-errors-spki-list="+base64.StdEncoding.EncodeToString(spki[:]), "--dump-dom", target)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()

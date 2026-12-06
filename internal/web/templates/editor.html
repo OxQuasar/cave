@@ -128,7 +128,7 @@
       <label>{{$.Lang.T "PNG, JPEG or GIF (up to 2 MiB)" "PNG、JPEG 或 GIF（最大 2 MiB）"}} <input type="file" name="image" accept="image/png,image/jpeg,image/gif" required></label>
       <div><button type="submit" :disabled="busy">{{$.Lang.T "Upload to draft" "上传至草稿"}}</button></div>
     </form>
-    <p>{{$.Lang.T "Ask AI chat where to place uploaded images. External images will not load." "在 AI 对话中说明上传图片的放置位置。预览仅显示已上传的图片。"}}</p>
+    <p>{{$.Lang.T "Tell the chat where to place an uploaded image, share a direct HTTPS image link, or ask it to find an image for you." "在对话中告诉 AI 把上传的图片放在哪里，也可以提供 HTTPS 图片直链，或让 AI 帮你找图。"}}</p>
     {{if .ImagePaths}}<ul>{{range .ImagePaths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
   </details>
 {{end}}

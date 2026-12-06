@@ -28,6 +28,7 @@ type toolDef struct {
 }
 
 var draftTools = []toolDef{
+	{"search_images", "Find public-domain or CC0 photos on Wikimedia Commons. Use short subject keywords only, never URLs, credentials or private text. Returns direct image URLs and credit links. When asked to choose an image for a page, use a matching image_url with apply.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
 	{"list", "List all draft file paths in sorted order.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
 	{"read", "Read a UTF-8 draft file, returning exact text. Use next_offset when present to continue reading from that byte offset.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":16384}},"required":["path"],"additionalProperties":false}`)},
 	{"apply", "Atomically apply changes in order to relative .html, .css, .js or .txt draft paths. write creates or replaces a whole file; edit replaces old_string only if it occurs exactly once (including whitespace); remove deletes an existing file except index.html. A failed change aborts the whole turn's edits.", json.RawMessage(`{"type":"object","properties":{"changes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"op":{"type":"string","enum":["write","edit","remove"]},"path":{"type":"string"},"content":{"type":"string","description":"Required for write only"},"old_string":{"type":"string","description":"Required and nonempty for edit only"},"new_string":{"type":"string","description":"Required for edit only; can be empty"}},"required":["op","path"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}`)},
@@ -108,11 +109,12 @@ type readArgs struct {
 }
 
 type toolResult struct {
-	OK         bool      `json:"ok"`
-	Error      string    `json:"error,omitempty"`
-	Files      *[]string `json:"files,omitempty"`
-	Content    *string   `json:"content,omitempty"`
-	NextOffset *int      `json:"next_offset,omitempty"`
+	OK         bool          `json:"ok"`
+	Error      string        `json:"error,omitempty"`
+	Files      *[]string     `json:"files,omitempty"`
+	Content    *string       `json:"content,omitempty"`
+	NextOffset *int          `json:"next_offset,omitempty"`
+	Images     *[]imageMatch `json:"images,omitempty"`
 }
 
 // decodeArgs rejects unknown, duplicate and null fields rather than silently
@@ -155,8 +157,24 @@ func decodeArgs(raw json.RawMessage, dst any, allowed ...string) error {
 
 type draftOp func(map[string]string) (toolResult, error)
 
-func prepareTool(call ToolCall) (draftOp, error) {
+func prepareTool(ctx context.Context, call ToolCall, search imageSearch) (draftOp, error) {
 	switch call.Name {
+	case "search_images":
+		var args struct{ Query string }
+		if err := decodeArgs(call.Input, &args, "query"); err != nil {
+			return nil, err
+		}
+		return func(map[string]string) (toolResult, error) {
+			query := strings.Join(strings.Fields(args.Query), " ")
+			if len(query) < 2 || len(query) > 120 || strings.ContainsAny(query, ":/?#@&=\\") {
+				return toolResult{Error: "use 2 to 120 bytes of subject keywords, not a URL"}, nil
+			}
+			images, err := search(ctx, query)
+			if err != nil {
+				return toolResult{Error: err.Error()}, nil
+			}
+			return toolResult{OK: true, Images: &images}, nil
+		}, nil
 	case "list":
 		if err := decodeArgs(call.Input, nil); err != nil {
 			return nil, err
@@ -272,10 +290,10 @@ func applyChanges(files map[string]string, changes []change) error {
 	return validateDraft(files)
 }
 
-func stageTurn(ctx context.Context, current map[string]string, calls []ToolCall) (map[string]string, []Message, error) {
+func stageTurn(ctx context.Context, current map[string]string, calls []ToolCall, search imageSearch) (map[string]string, []Message, error) {
 	ops := make([]draftOp, len(calls))
 	for i, call := range calls {
-		op, err := prepareTool(call)
+		op, err := prepareTool(ctx, call, search)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid %s tool arguments: %w", call.Name, err)
 		}
