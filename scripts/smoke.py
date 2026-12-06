@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Exercise Cave against a local fixture with Mailpit, a seeded admin and fake AI.
+
+Creates unique users and publishes a smoke marker to the fixture's shared page.
+Does not clear the inbox or reset the database.
+"""
+
+import argparse
+import http.client
+import http.cookiejar
+import json
+import re
+import sys
+import time
+import uuid
+from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
+from urllib.request import (
+    HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener,
+)
+
+BOARD = "/hacker-house"
+PROJECTS = BOARD + "/projects"
+CONFIRM = "/login/confirm"
+SUBJECT = "Sign in to Cave"
+UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+TIMEOUT = 20
+
+
+class SmokeFailure(Exception):
+    pass
+
+
+def check(condition, message):
+    if not condition:
+        raise SmokeFailure(message)
+
+
+def one(items, description):
+    check(len(items) == 1, f"expected one {description}, found {len(items)}")
+    return items[0]
+
+
+def local_origin(value):
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("invalid local HTTP origin") from exc
+    if (url.scheme not in ("http", "https") or url.hostname not in ("localhost", "127.0.0.1")
+            or url.username is not None or url.path not in ("", "/")
+            or "?" in value or "#" in value or port == 0):
+        raise argparse.ArgumentTypeError("use a localhost or 127.0.0.1 HTTP(S) origin")
+    default = 443 if url.scheme == "https" else 80
+    return f"{url.scheme}://{url.hostname}" + (f":{port}" if port and port != default else "")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class HTTP:
+    def __init__(self, origin, *, session=False):
+        self.origin = origin
+        self.cookies = http.cookiejar.CookieJar() if session else None
+        handlers = [ProxyHandler({}), NoRedirect()]
+        if self.cookies is not None:
+            handlers.append(HTTPCookieProcessor(self.cookies))
+        self.opener = build_opener(*handlers)
+
+    def local_path(self, absolute):
+        url = urlsplit(absolute)
+        check(f"{url.scheme}://{url.netloc}" == self.origin and not url.fragment,
+              f"expected an absolute link on {self.origin}")
+        return urlunsplit(("", "", url.path, url.query, ""))
+
+    def open(self, path, status=200, *, form=None, payload=None, origin=True):
+        url = urlsplit(path)
+        check(path.startswith("/") and not url.netloc and not url.scheme and not url.fragment,
+              "expected a local route")
+        data, headers = None, {}
+        if form is not None:
+            data = urlencode(form).encode()
+        if payload is not None:
+            data = json.dumps(payload).encode()
+            headers.update({"Content-Type": "application/json", "Accept": "text/event-stream"})
+        if data is not None and origin:
+            headers["Origin"] = self.origin
+        req = Request(self.origin + path, data, headers)
+        route = url.path if not url.path.startswith("/p/") else "/p/<grant>/"
+        request_label = f"{req.get_method()} {self.origin}{route}"
+        try:
+            reply = self.opener.open(req, timeout=TIMEOUT)
+        except HTTPError as exc:
+            reply = exc  # Inspect errors and redirects without following them.
+        except URLError as exc:
+            raise SmokeFailure(f"{request_label}: {exc.reason}") from None
+        if reply.code != status:
+            reply.close()
+            raise SmokeFailure(f"{request_label}: expected HTTP {status}, got {reply.code}")
+        return reply
+
+    def get(self, path, status=200):
+        with self.open(path, status) as reply:
+            return reply.read()
+
+    def post(self, path, form, status=303, *, location=None, origin=True):
+        with self.open(path, status, form=form, origin=origin) as reply:
+            target = reply.headers.get("Location", "")
+            if location is not None:
+                check(target == location, f"POST {path}: expected redirect to {location}")
+            return target
+
+    def page(self, path):
+        return Markup(self.get(path))
+
+
+class Markup(HTMLParser):
+    def __init__(self, body):
+        super().__init__()
+        self.text = body.decode()
+        self.tags = []
+        self.links = []
+        self.anchor = None
+        self.feed(self.text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.tags.append((tag, attrs))
+        if tag == "a" and "href" in attrs:
+            self.anchor = (attrs["href"], [])
+
+    def handle_data(self, data):
+        if self.anchor is not None:
+            self.anchor[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.anchor is not None:
+            href, text = self.anchor
+            self.links.append((" ".join("".join(text).split()), href))
+            self.anchor = None
+
+    def attrs(self, tag, **match):
+        return [attrs for name, attrs in self.tags if name == tag
+                and all(attrs.get(k) == v for k, v in match.items())]
+
+    def attr(self, tag, key, **match):
+        values = [attrs[key] for attrs in self.attrs(tag, **match) if key in attrs]
+        return one(values, f"<{tag}> {key} matching {match}")
+
+    def link(self, label):
+        return one([href for text, href in self.links if text == label], f"link {label!r}")
+
+
+class Mailpit:
+    def __init__(self, http):
+        self.http = http
+
+    @staticmethod
+    def addressed(message, recipient):
+        return message.get("Subject") == SUBJECT and any(
+            address.get("Address", "").lower() == recipient for address in message.get("To") or []
+        )
+
+    def ids(self, recipient):
+        path = "/api/v1/search?" + urlencode({"query": f"to:{recipient}", "limit": 50})
+        messages = json.loads(self.http.get(path)).get("messages") or []
+        return [message["ID"] for message in messages if self.addressed(message, recipient)]
+
+    def login_link(self, recipient, old_ids):
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline:
+            for message_id in self.ids(recipient):
+                if message_id not in old_ids:
+                    path = "/api/v1/message/" + quote(message_id, safe="")
+                    message = json.loads(self.http.get(path))
+                    check(message.get("ID") == message_id and self.addressed(message, recipient),
+                          "Mailpit message does not match the requested ID and recipient")
+                    links = [line.strip() for line in message.get("Text", "").splitlines()
+                             if line.startswith(("http://", "https://"))]
+                    return one(links, "magic link in Mailpit message")
+            time.sleep(0.25)
+        raise SmokeFailure(f"no new Cave login email for {recipient}; check the Mailpit SMTP fixture")
+
+
+def login(app, mailpit, email):
+    old_ids = set(mailpit.ids(email))
+    app.post("/login", {"email": email}, 200)
+    path = app.local_path(mailpit.login_link(email, old_ids))
+    url = urlsplit(path)
+    check(url.path == CONFIRM, "unexpected magic-link route")
+    confirm = app.page(path)
+    token = confirm.attr("input", "value", name="token", type="hidden")
+    check(token and parse_qs(url.query).get("token") == [token] and email in confirm.text,
+          "confirmation did not show the requested account and token")
+    assert_login_redirect(app, "/personal")  # The GET alone must not sign in.
+    form = {"token": token}
+    app.post(CONFIRM, form, 403, origin=False)
+    app.post(CONFIRM, form, location=BOARD)
+    # Replay in a clean browser so an existing session cannot mask a new one.
+    replay = HTTP(app.origin, session=True)
+    replay.post(CONFIRM, form, 400)
+    assert_login_redirect(replay, "/personal")
+
+
+def project_flow(guest, admin, author, other, label):
+    fields = {"title": f"{label} original", "description": f"{label} description",
+              "needs": f"{label} help", "contact": f"https://example.test/{label.split()[-1]}"}
+    guest.post(PROJECTS, fields, 401)
+    author.post(PROJECTS, fields, location=BOARD)
+    public = guest.page(BOARD).text
+    check(all(value in public for value in fields.values()), "new project was not public immediately")
+    edit = one([attrs["action"] for attrs in author.page(BOARD).attrs("form", method="post")
+                if re.fullmatch(f"{PROJECTS}/{UUID}", attrs.get("action", ""))], "author project edit form")
+    updated = dict(fields, title=f"{label} edited")
+    author.post(edit, updated, location=BOARD)
+    public = guest.page(BOARD).text
+    check(updated["title"] in public and fields["title"] not in public, "project edit was not public immediately")
+    denied = dict(fields, title=f"{label} unauthorized edit")
+    other.post(edit, denied, 403)
+    # Moderation is not ownership: even the admin cannot edit someone else's post.
+    admin.post(edit, denied, 403)
+    other.post(edit + "/hide", {}, 403)
+    public = guest.page(BOARD).text
+    check(updated["title"] in public and denied["title"] not in public, "denied mutation changed the project")
+    admin.post(edit + "/hide", {}, location=BOARD)
+    check(updated["title"] not in guest.page(BOARD).text, "hidden project is still public")
+    check(updated["title"] in admin.page(BOARD).text, "hidden project disappeared from moderation view")
+
+
+def new_thread(app, editor):
+    page = editor.removesuffix("/editor")
+    thread = app.post(page + "/threads", {})
+    check(re.fullmatch(f"/threads/{UUID}", thread), "new chat did not redirect to a thread")
+    return thread
+
+
+def preview_bytes(preview, link, page_id, revision_id=None):
+    path = preview.local_path(link)
+    match = re.fullmatch(rf"/p/({UUID})\.({UUID})\.\d+\.[A-Za-z0-9_-]+/index\.html", path)
+    check(match and match[1] == page_id and (revision_id is None or match[2] == revision_id),
+          "preview grant is not scoped to the expected page and revision")
+    return preview.get(path)
+
+
+def private_flow(guest, admin, author, other, preview):
+    personal = author.page("/personal")
+    editor = personal.link("Open private editor")
+    check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid personal editor link")
+    check(other.page("/personal").link("Open private editor") != editor, "participants share a personal page")
+    assert_login_redirect(guest, editor)
+    for visitor in (other, admin):
+        visitor.get(editor, 404)
+        visitor.post(editor.removesuffix("/editor") + "/threads", {}, 404)
+    link = personal.attr("iframe", "src", title="Your private live page")
+    request = Request(link)
+    author.cookies.add_cookie_header(request)
+    check(request.get_header("Cookie") is None, "app session cookie would be sent to preview")
+    preview_bytes(preview, link, editor.split("/")[2])
+    check("Private page" in author.page(editor).text, "owner's personal editor was not available")
+    thread = new_thread(author, editor)
+    author.page(thread)
+    assert_login_redirect(guest, thread)
+    assert_thread_denied(other, thread)
+
+
+def assert_login_redirect(guest, path):
+    with guest.open(path, 303) as reply:
+        check(reply.headers.get("Location") == "/login", "private route should redirect a guest to login")
+
+
+def assert_thread_denied(other, thread):
+    other.get(thread, 404)
+    with other.open(thread + "/run", 404, payload={"prompt": "Smoke access check"}):
+        pass
+
+
+def sse_events(reply):
+    name, data = "", []
+    for raw_line in reply:
+        line = raw_line.decode().rstrip("\r\n")
+        if not line:
+            if data:
+                yield name, "\n".join(data)
+            name, data = "", []
+        else:
+            key, _, value = line.partition(":")
+            if key == "event":
+                name = value.removeprefix(" ")
+            if key == "data":
+                data.append(value.removeprefix(" "))
+    check(not data, "SSE ended with an incomplete event")
+
+
+def run_chat(app, preview, thread, page_id, prompt):
+    revision, body = None, None
+    text_seen, done = False, False
+    with app.open(thread + "/run", payload={"prompt": prompt}) as reply:
+        check(reply.headers.get_content_type() == "text/event-stream", "chat did not return SSE")
+        for event, raw in sse_events(reply):
+            check(not done, "received an SSE event after done")
+            if event in ("error", "text_delta", "preview_updated"):
+                data = json.loads(raw)
+                check(isinstance(data, dict), f"invalid {event} payload")
+            if event == "error":
+                raise SmokeFailure(f"chat returned an error: {data.get('message', 'no message')}")
+            if event == "text_delta":
+                text = data.get("text")
+                text_seen |= isinstance(text, str) and bool(text)
+            elif event == "preview_updated":
+                check(revision is None, "fake AI sent more than one draft update for a single edit")
+                revision, link = data.get("revision_id"), data.get("url")
+                check(isinstance(revision, str) and re.fullmatch(UUID, revision) and isinstance(link, str) and link,
+                      "SSE draft update lacks a revision or preview link")
+                # Check the committed snapshot as soon as the event is delivered.
+                body = preview_bytes(preview, link, page_id, revision)
+                check(prompt.encode() in body, "SSE grant did not serve the fake AI edit")
+            elif event == "done":
+                check(revision is not None and text_seen, "SSE done arrived before the draft update or chat text")
+                done = True
+    check(done, "SSE ended without done")
+    check(prompt in app.page(thread).text, "chat transcript did not persist the prompt")
+    return revision, body
+
+
+def revision_form(markup, action):
+    markup.attr("form", "action", method="post", action=action)
+    state = one(markup.attrs("div", **{"x-data": "caveEditor"}), "editor state")
+    form = {name: markup.attr("input", "value", type="hidden", name=name)
+            for name in ("base_id", "head_id")}
+    check(all(re.fullmatch(UUID, value) for value in form.values())
+          and (form["base_id"], form["head_id"]) == (state.get("data-base"), state.get("data-head")),
+          "editor state and revision form disagree")
+    if markup.attrs("input", name="thread_id"):
+        form["thread_id"] = markup.attr("input", "value", type="hidden", name="thread_id")
+    return form
+
+
+def restart_draft(app, editor, page, *, live=None):
+    markup = app.page(editor)
+    state = one(markup.attrs("div", **{"x-data": "caveEditor"}), "editor state")
+    if state.get("data-stale") != "true":
+        check(live is None, "expected the draft to be stale after publication")
+        return
+    action = page + "/draft/restart"
+    form = revision_form(markup, action)
+    app.post(action, dict(form, confirmation="discard"), location=editor + "?notice=restarted")
+    form = revision_form(app.page(editor), page + "/draft/submit")
+    check(form["base_id"] == form["head_id"] and (live is None or form["base_id"] == live),
+          "restarted draft is not pinned to the latest live revision")
+
+
+def submit(app, thread, page, revision):
+    action = page + "/draft/submit"
+    form = revision_form(app.page(thread), action)
+    check(form["head_id"] == revision and form.get("thread_id") == thread.split("/")[2],
+          "editor did not select the streamed draft head and active thread")
+    app.post(action, form, location=thread + "?notice=submitted")
+    return form["base_id"]
+
+
+def proposal_flow(guest, admin, author, other, preview, live_url, label):
+    board = author.page(BOARD)
+    editor = board.link("Open shared-page editor")
+    check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid shared editor link")
+    page = editor.removesuffix("/editor")
+    page_id = page.split("/")[2]
+    proposals = admin.page(BOARD).link("Review proposals")
+    check(proposals == page + "/proposals", "wrong admin proposal list")
+    author.get(proposals, 403)
+    live = preview.local_path(live_url)
+    before = preview.get(live)
+    restart_draft(author, editor, page)
+    thread = new_thread(author, editor)
+    assert_thread_denied(other, thread)
+
+    first = f"{label} candidate one"
+    second = f"{label} candidate two"
+    head1, body1 = run_chat(author, preview, thread, page_id, first)
+    base = submit(author, thread, page, head1)
+    check(preview.get(live) == before, "submitting the first candidate changed the live page")
+
+    head2, body2 = run_chat(author, preview, thread, page_id, second)
+    check(head1 != head2 and body1 != body2 and first.encode() in body2, "second run did not extend the draft")
+    check(submit(author, thread, page, head2) == base, "candidates did not share the same live base")
+    check(preview.get(live) == before, "the later run or submission changed the live page")
+
+    queue = admin.page(proposals)
+    review1 = queue.link(f"Review revision {head1}")
+    review2 = queue.link(f"Review revision {head2}")
+    check(all(re.fullmatch(f"{proposals}/{UUID}", path) for path in (review1, review2))
+          and review1 != review2, "invalid proposal review links")
+    approve = {"decision": "approve"}
+    author.get(review1, 403)
+    author.post(review1, approve, 403)
+    review = admin.page(review1)
+    check(first in review.text and second not in review.text and "index.html" in review.text,
+          "review diff/source did not show the original submitted change")
+    grant = review.attr("iframe", "src", title="Pinned proposal preview")
+    check(preview_bytes(preview, grant, page_id, head1) == body1, "review preview is not the submitted snapshot")
+    check(preview.get(live) == before, "review or denied approval changed the live page")
+
+    admin.post(review1, approve, location=review1)
+    check(preview.get(live) == body1, "publication did not serve the exact pinned snapshot")
+    admin.post(review2, approve, 409)
+    check(preview.get(live) == body1, "stale approval replaced the first publication")
+    admin.post(review2, {"decision": "reject"}, location=review2)
+    check(preview.get(live) == body1, "rejecting the stale candidate changed live output")
+    restart_draft(author, editor, page, live=head1)
+    check(guest.page(BOARD).attr("iframe", "src", title="Live Hacker House page") == live_url,
+          "public board lost its live page after publication")
+
+
+def smoke(app_url, preview_url, mailpit_url, admin_email):
+    guest, admin, author, other = [HTTP(app_url, session=True) for _ in range(4)]
+    preview = HTTP(preview_url)
+    mailpit = Mailpit(HTTP(mailpit_url))
+    run_id = uuid.uuid4().hex[:12]
+    label = f"Cave smoke {run_id}"
+    print(f"{label}: public board", flush=True)
+    check(guest.page("/").link("Visit Hacker House") == BOARD, "home does not link to the public board")
+    board = guest.page(BOARD)
+    check("Project board" in board.text, "public board is missing projects section")
+    live_url = board.attr("iframe", "src", title="Live Hacker House page")
+    check(preview.local_path(live_url) == "/live/hacker-house/", "wrong public preview route")
+    preview.get("/live/hacker-house/")
+
+    print("  sign-in and replay (admin first)", flush=True)
+    login(admin, mailpit, admin_email)
+    check(any(text == "Review proposals" for text, _ in admin.page(BOARD).links),
+          f"{admin_email} is not the seeded Hacker House admin")
+    login(author, mailpit, f"smoke-author-{run_id}@cave.test")
+    login(other, mailpit, f"smoke-other-{run_id}@cave.test")
+    print("  project publish, edit, and moderation", flush=True)
+    project_flow(guest, admin, author, other, label)
+    print("  personal page and chat privacy", flush=True)
+    private_flow(guest, admin, author, other, preview)
+    print("  SSE edits, pinned review, exact publication, and stale approval", flush=True)
+    proposal_flow(guest, admin, author, other, preview, live_url, label)
+    print("PASS: Cave fixture smoke", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--app", "--app-url", type=local_origin, default="http://localhost:8080",
+                        help="trusted Cave origin")
+    parser.add_argument("--preview", "--preview-url", type=local_origin, default="http://127.0.0.1:8081",
+                        help="isolated preview origin")
+    parser.add_argument("--mailpit", "--mailpit-url", type=local_origin, default="http://localhost:8025",
+                        help="Mailpit HTTP origin")
+    parser.add_argument("--admin-email", default="admin@cave.test", help="seeded local fixture admin")
+    args = parser.parse_args()
+    email = args.admin_email.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.+%-]+@(?:[a-z0-9-]+\.)*(?:test|invalid|example|localhost)", email):
+        parser.error("--admin-email must use a reserved fixture domain such as cave.test")
+    if urlsplit(args.app).hostname == urlsplit(args.preview).hostname:
+        parser.error("app and preview must use different hostnames for cookie isolation")
+    try:
+        smoke(args.app, args.preview, args.mailpit, email)
+    except (SmokeFailure, OSError, http.client.HTTPException, ValueError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

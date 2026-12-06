@@ -101,7 +101,15 @@ func discardConnection(conn *sql.Conn) {
 
 // Messages and AppendMessage require the caller to check thread ownership.
 func (s *Store) Messages(ctx context.Context, threadID string) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT role, content FROM messages WHERE thread_id = $1 ORDER BY id`, threadID)
+	return s.RecentMessages(ctx, threadID, 200)
+}
+
+// RecentMessages returns the requested tail in chronological order. Ownership
+// must be checked by the caller, just as with Messages.
+func (s *Store) RecentMessages(ctx context.Context, threadID string, limit int) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT role, content FROM (
+		SELECT id, role, content FROM messages WHERE thread_id = $1 ORDER BY id DESC LIMIT $2
+	) recent ORDER BY id`, threadID, limit)
 	if err != nil {
 		return nil, lookupError(err)
 	}

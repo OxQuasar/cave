@@ -207,7 +207,9 @@ func streamMessages(sse *sseReader, state *streamState) (Turn, error) {
 			if event.Usage.Input != nil {
 				usage.Input = event.Usage.Input
 			}
-			if event.Usage.Output != nil {
+			// Cumulative output on a nonterminal delta is not a final charge.
+			// Require usage associated with a stop reason before releasing a hold.
+			if event.Delta.StopReason != "" && event.Usage.Output != nil {
 				usage.Output = event.Usage.Output
 			}
 		case "message_stop":
