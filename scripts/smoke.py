@@ -76,7 +76,7 @@ class HTTP:
               f"expected an absolute link on {self.origin}")
         return urlunsplit(("", "", url.path, url.query, ""))
 
-    def open(self, path, status=200, *, form=None, payload=None, origin=True):
+    def open(self, path, status=200, *, form=None, payload=None, origin=True, token=None):
         url = urlsplit(path)
         check(path.startswith("/") and not url.netloc and not url.scheme and not url.fragment,
               "expected a local route")
@@ -88,6 +88,8 @@ class HTTP:
             headers.update({"Content-Type": "application/json", "Accept": "text/event-stream"})
         if data is not None and origin:
             headers["Origin"] = self.origin
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         req = Request(self.origin + path, data, headers)
         route = url.path if not url.path.startswith("/p/") else "/p/<grant>/"
         request_label = f"{req.get_method()} {self.origin}{route}"
@@ -286,6 +288,80 @@ def private_flow(guest, admin, author, other, preview, label):
           "personal apply did not preserve the reviewed draft")
 
 
+def local_agent_flow(guest, author, other, preview):
+    def call(client, route, payload, status=200, token=None):
+        with client.open(route, status, payload=payload, token=token) as reply:
+            if status == 200:
+                return json.load(reply)
+
+    home = author.page("/personal")
+    page = home.link("Open private editor").split("/")[2]
+    other_home = other.page("/personal")
+    old_other = other_home.attr("div", "data-head", **{"class": "page-workspace"})
+    cursor = home.attr("div", "data-agent-cursor", **{"class": "page-workspace"})
+    call(guest, "/personal/agent/pair", {}, 401)
+    pair = call(author, "/personal/agent/pair", {})
+    token = call(guest, "/api/agent/exchange", pair)["token"]
+    call(guest, "/api/agent/exchange", pair, 401)
+    msg, finish = "/api/agent/messages", "/api/agent/finish"
+    first = {"turn_id": str(uuid.uuid4()), "prompt": "Edit the heading"}
+    call(author, msg, first, 401)  # A browser session is not an agent credential.
+    baseline = call(guest, msg, first, token=token)
+    check(call(guest, msg, first, token=token) == baseline, "retried prompt changed its snapshot")
+    call(guest, msg, dict(first, prompt="different"), 409, token)
+    late = dict(first, turn_id=str(uuid.uuid4()))
+    call(guest, msg, late, token=token)
+    files = dict(baseline["files"], **{"index.html": "<h1>Cave agent smoke</h1>"})
+    edit = dict(baseline, turn_id=first["turn_id"], files=files)
+    rev = call(guest, finish, edit, token=token)["revision_id"]
+    check(call(guest, finish, edit, token=token)["revision_id"] == rev, "retried edit created a revision")
+    call(guest, finish, dict(edit, turn_id=late["turn_id"]), 409, token)
+    call(guest, finish, dict(edit, files=baseline["files"]), 409, token)
+    current = author.page("/personal")
+    frame = current.attr("iframe", "src", title="Your private page preview")
+    check(preview_bytes(preview, frame, page, rev) == files["index.html"].encode(), "personal edit was not applied")
+    check(other.page("/personal").attr("div", "data-head", **{"class": "page-workspace"}) == old_other,
+          "local agent affected a different user's homepage")
+    # Replay the events that happened while this browser was disconnected.
+    with author.open("/personal/agent/events?after=" + cursor) as stream:
+        for kind in ("message", "message", "published"):
+            lines = []
+            while True:
+                line = stream.readline()
+                check(line, "agent event stream ended early")
+                if not line.strip():
+                    break
+                lines.append(line)
+            data = json.loads(one([l[6:] for l in lines if l.startswith(b"data: ")], "agent event"))
+            check(data["kind"] == kind and data["revision_id"] == rev, "incorrect replay of agent events")
+    # Re-read newer live files within the same turn; message retries still see
+    # their pinned starting revision. This case is already satisfied by the winner.
+    fresh = call(guest, "/api/agent/rebase", {"turn_id": late["turn_id"]}, token=token)
+    check(fresh["files"] == files and fresh["revision_id"] == rev, "rebase did not read the current live files")
+    check(call(guest, msg, late, token=token) == baseline, "rebase changed the original prompt receipt")
+    done = call(guest, finish, dict(fresh, turn_id=late["turn_id"]), token=token)
+    check(done["revision_id"] == rev, "rebase re-published identical files")
+    # A pure conversation finishes without a new revision.
+    plain = dict(first, turn_id=str(uuid.uuid4()), prompt="What color is the page?")
+    snapshot = call(guest, msg, plain, token=token)
+    done = call(guest, finish, dict(snapshot, turn_id=plain["turn_id"]), token=token)
+    check(done["revision_id"] == rev, "pure chat published a revision")
+    # Make an unapplied browser draft after the agent opened its turn.
+    pending = dict(first, turn_id=str(uuid.uuid4()))
+    snapshot = call(guest, msg, pending, token=token)
+    run = one([f["action"] for f in current.attrs("form", method="post")
+               if re.fullmatch(f"/threads/{UUID}/run", f.get("action", ""))], "homepage chat")
+    head, _ = run_chat(author, preview, run.removesuffix("/run"), page, "Keep my browser draft")
+    call(guest, finish, dict(snapshot, turn_id=pending["turn_id"], files=baseline["files"]), 409, token)
+    check(author.page("/personal").attr("div", "data-head", **{"class": "page-workspace"}) == head,
+          "conflicting agent commit displaced a browser draft")
+    call(guest, "/api/agent/rebase", {"turn_id": pending["turn_id"]}, 409, token)
+    call(guest, finish, {"turn_id": pending["turn_id"], "revision_id": rev, "failed": True}, token=token)
+    call(guest, finish, dict(snapshot, turn_id=pending["turn_id"]), 409, token)
+    call(author, "/personal/agent/disconnect", {}, 204)
+    call(guest, msg, first, 401, token)
+
+
 def assert_login_redirect(guest, path):
     with guest.open(path, 303) as reply:
         check(reply.headers.get("Location") == "/login", "private route should redirect a guest to login")
@@ -459,6 +535,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     project_flow(guest, admin, author, other, label)
     print("  personal page and chat privacy", flush=True)
     private_flow(guest, admin, author, other, preview, label)
+    print("  local agent pairing, replay, publication, conflicting edits and revocation", flush=True)
+    local_agent_flow(guest, author, other, preview)
     print("  SSE edits, pinned review, exact publication, and stale approval", flush=True)
     proposal_flow(guest, admin, author, other, preview, live_url, label)
     print("PASS: Cave fixture smoke", flush=True)

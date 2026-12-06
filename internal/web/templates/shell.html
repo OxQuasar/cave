@@ -69,7 +69,7 @@
   <h1>My homepage</h1>
   <p><a href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor</a></p>
   {{if .Data.Editor.Notice}}<p role="status" class="notice">{{.Data.Editor.Notice}}</p>{{end}}
-  <div class="page-workspace" {{template "editorState" .Data.Editor}}>
+  <div class="page-workspace" data-agent-cursor="{{.Data.AgentCursor}}" {{template "editorState" .Data.Editor}}>
     <section aria-labelledby="homepage-links">
       <h2 id="homepage-links">Links</h2>
       <ul class="plain-list">
@@ -77,6 +77,18 @@
         {{else}}<li>No shared pages yet.</li>{{end}}
       </ul>
     </section>
+    <details>
+      <summary>Connect a local agent</summary>
+      <p>Use Claude Code to edit your private homepage. Messages in the paired session sync to Cave and completed edits are applied automatically.</p>
+      <p>Download <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a> and run this command in its folder:</p>
+      <pre><code>python3 cave-agent.py {{.Data.Origin}}</code></pre>
+      <button type="button" @click="pairAgent" :disabled="pairBusy">Authorize and get pairing code</button>
+      <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">Disconnect agent</button>
+      <p>Each code replaces the previous connection and expires in 10 minutes.</p>
+      <p x-cloak x-show="pairCode">Paste into the local launcher: <code x-text="pairCode"></code></p>
+      <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
+    </details>
+    <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
     {{template "editorPreview" .Data.Editor}}
     {{template "editorDock" .Data.Editor}}
   </div>

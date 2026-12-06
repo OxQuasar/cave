@@ -13,8 +13,10 @@ import (
 )
 
 type personalView struct {
-	Editor editorView
-	Links  []pageLink
+	AgentCursor int64
+	Origin      string
+	Editor      editorView
+	Links       []pageLink
 }
 
 type pageLink struct{ Title, Path string }
@@ -80,6 +82,11 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	cursor, err := a.store.AgentCursor(ctx, p.ID)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
 	var active store.Thread
 	if id := r.URL.Query().Get("thread"); id != "" {
 		active, err = a.store.Thread(ctx, id, u.ID)
@@ -105,7 +112,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{data, links}})
+	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{Editor: data, Links: links, AgentCursor: cursor, Origin: a.origin}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {

@@ -49,9 +49,10 @@ async function* readEvents(body) {
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 function editor() {
-    let frame;
+    let frame, agentStream, agentCursor;
     return {
         busy: false, prompt: "", error: "", messages: [],
+        pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
         init() {
             const state = this.$el.dataset;
@@ -61,6 +62,47 @@ function editor() {
             this.stale = state.stale === "true";
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
+            agentCursor = state.agentCursor;
+            this.watchAgent();
+        },
+        destroy() {
+            agentStream?.close();
+        },
+        watchAgent() {
+            if (agentCursor === undefined) return;
+            agentStream = new EventSource("/personal/agent/events?after=" + encodeURIComponent(agentCursor));
+            agentStream.addEventListener("agent", event => {
+                if (event.target !== agentStream) return;
+                const data = JSON.parse(event.data);
+                if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
+                agentCursor = event.lastEventId;
+                if (data.kind === "message" || data.kind === "published" || this.head !== data.revision_id) {
+                    this.updatePreview(data);
+                }
+                this.base = data.base_id;
+                if (data.kind === "message") this.agentStatus = "Message received. Your local agent is working…";
+                if (data.kind === "failed") this.agentStatus = "Local agent edit interrupted. Check the agent window for details.";
+                if (data.kind === "complete") this.agentStatus = "Local agent finished with no page changes.";
+                if (data.kind === "published") this.agentStatus = "Local agent changes are live on your private homepage.";
+            });
+        },
+        pairAgent() { return this.setPairing("pair"); },
+        disconnectAgent() { return this.setPairing("disconnect"); },
+        async setPairing(action) {
+            if (this.pairBusy) return;
+            this.pairBusy = true;
+            this.pairCode = "";
+            this.pairStatus = "";
+            try {
+                const response = await fetch("/personal/agent/" + action, { method: "POST", redirect: "error" });
+                if (!response.ok) throw new Error("Could not update the connection. Check your login and try again.");
+                if (action === "pair") this.pairCode = (await response.json()).code;
+                else this.pairStatus = "Local agent disconnected.";
+            } catch (err) {
+                this.pairStatus = err.message;
+            } finally {
+                this.pairBusy = false;
+            }
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
@@ -134,6 +176,10 @@ function editor() {
                 this.error = err instanceof Error ? err.message : "Chat could not finish.";
             } finally {
                 this.busy = false;
+                // Both streams can update the frame during a browser run.
+                // Reconcile the final revision and replay any intervening events.
+                agentStream?.close();
+                this.watchAgent();
             }
         },
     };

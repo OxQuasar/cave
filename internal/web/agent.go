@@ -1,0 +1,259 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func agentJSON(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func agentInput(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if media != "application/json" {
+		http.Error(w, "JSON required", http.StatusUnsupportedMediaType)
+		return false
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	d.DisallowUnknownFields()
+	if d.Decode(v) != nil || d.Decode(new(json.RawMessage)) != io.EOF {
+		http.Error(w, "Invalid JSON request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func (a *app) agentError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrForbidden):
+		http.Error(w, "Connection expired, already used or revoked. Pair again on your homepage.", http.StatusUnauthorized)
+	case errors.Is(err, store.ErrConflict):
+		http.Error(w, "Version conflict. Check your homepage for pending drafts or newer edits, then reapply your changes in a new turn.", http.StatusConflict)
+	default:
+		a.config.Log.Error("local agent operation failed", "type", fmt.Sprintf("%T", err))
+		http.Error(w, "Agent service unavailable", http.StatusServiceUnavailable)
+	}
+}
+
+func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
+	code, hash, err := newToken()
+	if err == nil {
+		err = a.store.PairAgent(r.Context(), u.ID, hash)
+	}
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, map[string]string{"code": code})
+}
+
+func (a *app) disconnectAgent(w http.ResponseWriter, r *http.Request, u store.User) {
+	if err := a.store.DisconnectAgent(r.Context(), u.ID); err != nil {
+		a.agentError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) exchangeAgent(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Code string }
+	if !agentInput(w, r, 1024, &in) {
+		return
+	}
+	pair := tokenHash(in.Code)
+	if pair == nil {
+		a.agentError(w, store.ErrForbidden)
+		return
+	}
+	token, hash, err := newToken()
+	if err == nil {
+		err = a.store.ExchangeAgent(r.Context(), pair, hash)
+	}
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, map[string]string{"token": token})
+}
+
+func agentToken(r *http.Request) []byte {
+	value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return nil
+	}
+	return tokenHash(value)
+}
+
+func (a *app) agentMessage(w http.ResponseWriter, r *http.Request) {
+	hash := agentToken(r)
+	if hash == nil {
+		a.agentError(w, store.ErrForbidden)
+		return
+	}
+	var in struct {
+		Turn   string `json:"turn_id"`
+		Prompt string `json:"prompt"`
+	}
+	if !agentInput(w, r, 64<<10, &in) {
+		return
+	}
+	if !revisionID(in.Turn) || strings.TrimSpace(in.Prompt) == "" || strings.ContainsRune(in.Prompt, 0) || utf8.RuneCountInString(in.Prompt) > 4000 {
+		http.Error(w, "Expected a turn UUID and a message of 1 to 4000 characters", http.StatusBadRequest)
+		return
+	}
+	snapshot, err := a.store.AgentMessage(r.Context(), hash, in.Turn, in.Prompt)
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, snapshot)
+}
+
+func (a *app) rebaseAgentTurn(w http.ResponseWriter, r *http.Request) {
+	hash := agentToken(r)
+	if hash == nil {
+		a.agentError(w, store.ErrForbidden)
+		return
+	}
+	var in struct {
+		Turn string `json:"turn_id"`
+	}
+	if !agentInput(w, r, 1024, &in) {
+		return
+	}
+	if !revisionID(in.Turn) {
+		http.Error(w, "Expected a turn UUID", http.StatusBadRequest)
+		return
+	}
+	snapshot, err := a.store.RebaseAgentTurn(r.Context(), hash, in.Turn)
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, snapshot)
+}
+
+func (a *app) finishAgentTurn(w http.ResponseWriter, r *http.Request) {
+	hash := agentToken(r)
+	if hash == nil {
+		a.agentError(w, store.ErrForbidden)
+		return
+	}
+	var in struct {
+		Turn string `json:"turn_id"`
+		store.AgentSnapshot
+		Failed bool `json:"failed"`
+	}
+	if !agentInput(w, r, 8*draft.MaxBytes, &in) {
+		return
+	}
+	if !revisionID(in.Turn) || !revisionID(in.RevisionID) {
+		http.Error(w, "Expected a turn and revision UUID", http.StatusBadRequest)
+		return
+	}
+	if in.Failed {
+		if err := a.store.FailAgentTurn(r.Context(), hash, in.Turn, in.RevisionID); err != nil {
+			a.agentError(w, err)
+			return
+		}
+		agentJSON(w, map[string]string{"status": "failed"})
+		return
+	}
+	if err := draft.Validate(in.Files); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	id, err := a.store.FinishAgentTurn(r.Context(), hash, in.Turn, in.RevisionID, in.Files)
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, map[string]string{"revision_id": id})
+}
+
+func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
+	after := r.Header.Get("Last-Event-ID")
+	if after == "" {
+		after = r.URL.Query().Get("after")
+	}
+	cursor, err := strconv.ParseInt(after, 10, 64)
+	if err != nil || cursor < 0 {
+		http.Error(w, "Invalid event cursor", http.StatusBadRequest)
+		return
+	}
+	p, err := a.store.PersonalPage(r.Context(), u.ID)
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+	controller := http.NewResponseController(w)
+	poll := time.NewTicker(500 * time.Millisecond)
+	defer poll.Stop()
+	// Reconnect below the listener's write deadline; EventSource sends its cursor.
+	expiry := time.NewTimer(time.Minute)
+	defer expiry.Stop()
+	first := true
+	for {
+		events, err := a.store.AgentEvents(r.Context(), p.ID, cursor)
+		if err != nil {
+			return
+		}
+		if first || len(events) > 0 {
+			// A logout in another tab must end delivery on the open stream.
+			current, err := a.sessionUser(r)
+			if err != nil || current.ID != u.ID {
+				return
+			}
+			d, err := a.store.GetDraft(r.Context(), p.ID, u.ID)
+			if err != nil {
+				return
+			}
+			send := func(kind string, id int64) error {
+				payload, err := json.Marshal(map[string]string{"kind": kind, "base_id": d.BaseID, "revision_id": d.HeadID, "url": a.revisionURL(p.ID, d.HeadID)})
+				if err == nil {
+					_, err = fmt.Fprintf(w, "id: %d\nevent: agent\ndata: %s\n\n", id, payload)
+				}
+				return err
+			}
+			if first && len(events) == 0 && send("sync", cursor) != nil {
+				return
+			}
+			for _, e := range events {
+				kind := e.Kind
+				if e.Published {
+					kind = "published"
+				}
+				if send(kind, e.ID) != nil {
+					return
+				}
+				cursor = e.ID
+			}
+			if controller.Flush() != nil {
+				return
+			}
+			first = false
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-expiry.C:
+			return
+		case <-poll.C:
+		}
+	}
+}

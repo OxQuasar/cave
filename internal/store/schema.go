@@ -15,17 +15,25 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		var applied bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = 1)`).Scan(&applied); err != nil || applied {
-			return err
-		}
-		for i, statement := range schemaV1 {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return fmt.Errorf("migration 1, statement %d: %w", i+1, err)
+		for i, migration := range [][]string{schemaV1, schemaV2} {
+			version := i + 1
+			var applied bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
+				return err
+			}
+			if applied {
+				continue
+			}
+			for n, statement := range migration {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					return fmt.Errorf("migration %d, statement %d: %w", version, n+1, err)
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES ($1)`, version); err != nil {
+				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES (1)`)
-		return err
+		return nil
 	})
 }
 
@@ -132,4 +140,27 @@ var schemaV1 = []string{
 		reserved_units bigint NOT NULL CHECK (reserved_units >= 0),
 		actual_units bigint CHECK (actual_units >= 0)
 	)`,
+}
+
+var schemaV2 = []string{
+	`CREATE TABLE agent_connections (
+		page_id uuid PRIMARY KEY REFERENCES pages(id),
+		pair_hash bytea UNIQUE,
+		token_hash bytea UNIQUE,
+		expires_at timestamptz NOT NULL,
+		CHECK ((pair_hash IS NULL) <> (token_hash IS NULL))
+	)`,
+	`CREATE TABLE agent_events (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		page_id uuid NOT NULL,
+		turn_id uuid NOT NULL,
+		kind text NOT NULL CHECK (kind IN ('message', 'complete', 'failed')),
+		revision_id uuid NOT NULL,
+		edit_base_id uuid,
+		prompt text,
+		FOREIGN KEY (page_id, edit_base_id) REFERENCES revisions(page_id, id),
+		FOREIGN KEY (page_id, revision_id) REFERENCES revisions(page_id, id),
+		UNIQUE (page_id, turn_id, kind)
+	)`,
+	`CREATE INDEX agent_events_by_page ON agent_events (page_id, id)`,
 }

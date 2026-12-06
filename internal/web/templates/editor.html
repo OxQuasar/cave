@@ -102,7 +102,7 @@
 {{end}}
 
 {{define "editorRevision"}}
-  <input type="hidden" name="base_id" value="{{.Draft.BaseID}}">
+  <input type="hidden" name="base_id" value="{{.Draft.BaseID}}" {{if .Home}}:value="base"{{end}}>
   <input type="hidden" name="head_id" value="{{.Draft.HeadID}}" :value="head">
   {{with .Active.ID}}<input type="hidden" name="thread_id" value="{{.}}">{{end}}
 {{end}}
