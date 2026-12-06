@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Connect one interactive Claude Code session to a Cave personal homepage."""
+"""Connect a local Codex CLI or Claude Code session to a Cave personal homepage."""
+import argparse
 import fcntl
 import getpass
 import json
@@ -150,14 +151,38 @@ def hook(root, event):
     active = root / "active"
     workspace = root / "site"
     kind = event["hook_event_name"]
-    if event.get("agent_id") or event["session_id"] != config["session"]:
+    if event.get("agent_id"):
         return
+    codex = config.get("agent") == "codex"
+    session = event["session_id"]
+    if codex:
+        if Path(event["cwd"]).resolve() != workspace:
+            return
+        # Codex allocates its own session ID. Bind the first main chat here.
+        if config["session"] is None and kind == "UserPromptSubmit" and session:
+            config["session"] = session
+            save_state(root / "connection", config)
+    if not session or session != config["session"]:
+        return
+    native_id = event["turn_id"] if codex else event.get("prompt_id")
+    old = read_state(active) if active.exists() else None
     if kind == "UserPromptSubmit":
-        turn_id = str(uuid.UUID(event["prompt_id"])) if event.get("prompt_id") else str(uuid.uuid4())
+        if codex and old and old.get("continuation") == event["prompt"]:
+            # Some Codex versions submit a Stop continuation as a new input.
+            # It belongs to the original Cave turn, already checked out for retry.
+            old["native_id"] = native_id
+            save_state(active, old)
+            print(f"Continue editing ./{turn_folder(workspace, old).name}/.")
+            return
+        if codex:
+            turn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps([session, native_id, event["prompt"]])))
+        else:
+            turn_id = str(uuid.UUID(native_id)) if native_id else str(uuid.uuid4())
         snapshot = post(config, "messages", {"turn_id": turn_id, "prompt": event["prompt"]})
         turn = {"turn_id": turn_id, "revision_id": snapshot["revision_id"]}
-        if active.exists():
-            old = read_state(active)
+        if codex:
+            turn["native_id"] = native_id
+        if old:
             if old["turn_id"] != turn_id:
                 mark_failed(root, config, old)
             else:
@@ -172,9 +197,11 @@ def hook(root, event):
         save_state(active, turn)
         print(f"For this request, the current Cave homepage files are in ./{folder.name}/. "
               "Read and edit only that folder. Cave applies changed files when you finish.")
-    elif kind in ("Stop", "StopFailure") and active.exists():
-        turn = read_state(active)
-        if event.get("prompt_id") and event["prompt_id"] != turn["turn_id"]:
+    elif kind in ("Stop", "StopFailure") and old:
+        turn = old
+        expected_id = turn.get("native_id", turn["turn_id"])
+        continuing = codex and turn.get("rebased") and event.get("stop_hook_active")
+        if native_id and native_id != expected_id and not continuing:
             return
         if kind == "StopFailure":
             mark_failed(root, config, turn)
@@ -188,16 +215,18 @@ def hook(root, event):
             except VersionConflict:
                 if turn.get("rebased"):
                     raise
-                # Continue the same Claude turn from a fresh revision once.
+                # Continue the same chat turn from a fresh revision once.
                 # A dirty web draft or terminal turn cannot be rebased.
                 fresh = post(config, "rebase", {"turn_id": turn["turn_id"]})
-                turn = {"turn_id": turn["turn_id"], "revision_id": fresh["revision_id"], "rebased": True}
+                turn.update(revision_id=fresh["revision_id"], rebased=True)
                 checkout(workspace, turn, fresh["files"])
+                reason = (f"Cave received a newer homepage revision. Read ./{turn_folder(workspace, turn).name}/ "
+                          f"and reapply the original request there, preserving the newer edits. Your previous "
+                          f"attempt is in ./{folder.name}/. If the request is already fulfilled, leave the files unchanged.")
+                if codex:
+                    turn["continuation"] = reason
                 save_state(active, turn)
-                print(json.dumps({"decision": "block", "reason":
-                    f"Cave received a newer homepage revision. Read ./{turn_folder(workspace, turn).name}/ "
-                    f"and reapply the original request there, preserving the newer edits. Your previous "
-                    f"attempt is in ./{folder.name}/. If the request is already fulfilled, leave the files unchanged."}))
+                print(json.dumps({"decision": "block", "reason": reason}))
                 return
         except (ValueError, OSError) as e:
             mark_failed(root, config, turn)
@@ -209,10 +238,16 @@ def hook(root, event):
             print(json.dumps({"systemMessage": "Cave applied your homepage revision " + result["revision_id"]}))
 
 
-def launch(origin):
-    if not shutil.which("claude"):
-        raise ValueError("Install Claude Code and sign in, then run this launcher again.")
-    config = {"origin": app_origin(origin), "session": str(uuid.uuid4())}
+def launch(origin, agent="claude"):
+    name = "Codex CLI" if agent == "codex" else "Claude Code"
+    if not shutil.which(agent):
+        raise ValueError(f"Install {name} and sign in, then run this launcher again.")
+    if agent == "codex":
+        features = subprocess.run(["codex", "features", "list"], capture_output=True, text=True)
+        if features.returncode or not re.search(r"^hooks\s", features.stdout, re.MULTILINE):
+            raise ValueError("Use a Codex CLI release with /hooks support and try again.")
+    config = {"origin": app_origin(origin), "agent": agent,
+              "session": None if agent == "codex" else str(uuid.uuid4())}
     code = getpass.getpass("Cave pairing code: ").strip()
     config["token"] = post(config, "exchange", {"code": code}, retry=False)["token"]
     root = Path(tempfile.mkdtemp(prefix="cave-agent-")).resolve()
@@ -221,6 +256,21 @@ def launch(origin):
         workspace.mkdir()
         save_state(root / "connection", config)
         command = shlex.join([sys.executable, str(Path(__file__).resolve()), "--hook", str(root)])
+        if agent == "codex":
+            # Session flags work in a new directory before it has any project config.
+            # argv carries TOML strings directly. No shell interprets these overrides.
+            handler = '[{hooks=[{type="command",timeout=55,command=' + json.dumps(command, ensure_ascii=False) + '}]}]'
+            flags = []
+            for event in ("UserPromptSubmit", "Stop"):
+                flags.extend(["-c", f"hooks.{event}={handler}"])
+            (workspace / "AGENTS.md").write_text(
+                "This workspace edits a Cave personal homepage. Work only in the turn directory supplied "
+                "by the Cave UserPromptSubmit hook. If no directory was supplied, ask the user to review "
+                "the two Cave hooks in /hooks before editing. Edit the site only when requested.\n",
+                encoding="utf-8")
+            print("In Codex, trust this temporary workspace and review the Cave UserPromptSubmit and Stop "
+                  "hooks in /hooks before sending your first message.", flush=True)
+            return subprocess.call(["codex", "--enable", "hooks", "--sandbox", "workspace-write", *flags], cwd=workspace)
         settings = {"hooks": {name: [{"hooks": [{"type": "command", "command": command, "timeout": 55}]}]
                               for name in ("UserPromptSubmit", "Stop", "StopFailure")}}
         return subprocess.call(["claude", "--session-id", config["session"], "--settings", json.dumps(settings),
@@ -245,10 +295,12 @@ if __name__ == "__main__":
             with (root / "hook.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 hook(root, event)
-        elif len(sys.argv) == 2:
-            sys.exit(launch(sys.argv[1]))
         else:
-            sys.exit("Usage: python3 cave-agent.py https://your-cave-site")
+            parser = argparse.ArgumentParser(description=__doc__)
+            parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
+            parser.add_argument("origin", help="Cave origin shown on your personal homepage")
+            args = parser.parse_args()
+            sys.exit(launch(args.origin, args.agent))
     except (ValueError, OSError, KeyError) as exc:
         print(f"Cave: {exc}", file=sys.stderr)
         sys.exit(2)

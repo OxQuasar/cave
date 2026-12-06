@@ -23,11 +23,18 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
   docker compose -p cave-other up --build -d --wait
 ```
 
-## Edit your private homepage from Claude Code
+## Edit your private homepage from Codex CLI or Claude Code
 
-On your personal homepage, open **Connect a local agent**, download the Python launcher, and choose **Authorize and get pairing code**. Run the command shown there in a terminal with Python 3.9+ and Claude Code installed and signed in (macOS or Linux). Paste the one-time code at the hidden prompt and keep the homepage open. If Claude Code asks about the new workspace, review it and enable its session hooks.
+On your personal homepage, open **Connect a local agent**, download the Python launcher, and choose **Authorize and get pairing code**. Use a macOS or Linux terminal with Python 3.9+ and your preferred CLI installed and signed in. Run the matching command from the download folder, using the Cave origin shown on your homepage:
 
-Chat in the Claude Code window that opens. For example, ask “Change the homepage heading to My Studio.” Cave reloads the preview on each submitted message. Each turn gets a fresh directory with the current live HTML, CSS, JS and text files. Changed files are applied together at the end of the turn and the preview reloads again. An unchanged turn keeps the same revision. Other chats outside the paired session are independent.
+```sh
+python3 cave-agent.py --agent codex https://your-cave-site
+python3 cave-agent.py --agent claude https://your-cave-site
+```
+
+Paste the pairing code at the hidden prompt and keep the homepage open. For Codex CLI, use a release with `/hooks` support (tested with 0.142.5), trust the temporary workspace, and review and enable its `UserPromptSubmit` and `Stop` hooks in `/hooks` before your first message. For Claude Code, review the workspace and its hooks if prompted. The original command without `--agent` still launches Claude Code. [OpenAI Docs on hook review](https://developers.openai.com/codex/hooks#review-and-trust-hooks)
+
+Chat in the terminal window that opens. For example, ask “Change the homepage heading to My Studio.” Cave reloads the preview on each submitted message. Each turn gets a fresh directory with the current live HTML, CSS, JS and text files. Changed files are applied together at the end of the turn and the preview reloads again. An unchanged turn keeps the same revision. Other chats outside the paired session are independent.
 
 A pairing code lasts ten minutes. The connection lasts up to one day and can be revoked from the homepage at any time. Issuing a new code replaces the prior connection. If the live page changes during a turn, the agent reads the new revision and reapplies the request once. An unapplied browser draft or a second conflict stops publication. The launcher reports where it kept the local files so you can resolve the draft and reapply the edit. Browser tabs reconnect and catch up from their last event.
 
@@ -36,6 +43,7 @@ A pairing code lasts ten minutes. The connection lasts up to one day and can be 
 ```sh
 go test -race ./...
 go vet ./...
+python3 -B scripts/test_agent_hooks.py
 CAVE_PREVIEW_BROWSER=chromium go test ./internal/preview -run TestBrowserScripts -count=1
 ./scripts/smoke.py
 ```

@@ -79,9 +79,13 @@
     </section>
     <details>
       <summary>Connect a local agent</summary>
-      <p>Use Claude Code to edit your private homepage. Messages in the paired session sync to Cave and completed edits are applied automatically.</p>
-      <p>Download <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a> and run this command in its folder:</p>
-      <pre><code>python3 cave-agent.py {{.Data.Origin}}</code></pre>
+      <p>Use Codex CLI or Claude Code to edit your private homepage. Messages in the paired session sync to Cave and completed edits are applied automatically.</p>
+      <p>Download <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a> and run the command for your agent in its folder.</p>
+      <dl>
+        <dt>Codex CLI</dt><dd><code>python3 cave-agent.py --agent codex {{.Data.Origin}}</code></dd>
+        <dt>Claude Code</dt><dd><code>python3 cave-agent.py {{.Data.Origin}}</code></dd>
+      </dl>
+      <p>In Codex, trust the workspace and review the two Cave hooks in <code>/hooks</code> before chatting.</p>
       <button type="button" @click="pairAgent" :disabled="pairBusy">Authorize and get pairing code</button>
       <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">Disconnect agent</button>
       <p>Each code replaces the previous connection and expires in 10 minutes.</p>
