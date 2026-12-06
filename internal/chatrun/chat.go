@@ -67,6 +67,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		s.preflightError(w, "load draft revision", err)
 		return
 	}
+	images, err := s.Store.RevisionImagePaths(ctx, d.PageID, d.HeadID)
+	if err != nil {
+		s.preflightError(w, "load draft images", err)
+		return
+	}
 	history, err := s.Store.RecentMessages(ctx, t.ID, 40)
 	if err != nil {
 		s.preflightError(w, "load transcript", err)
@@ -101,7 +106,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		}{link(next.PageID, next.ID), next.ID})
 	}
 	var visible strings.Builder
-	_, err = ai.Run(ctx, p, modelHistory(history, prompt), rev.Files, commit, func(text string) error {
+	_, err = ai.Run(ctx, p, modelHistory(history, prompt, images...), rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
 			Text string `json:"text"`
 		}{text}); err != nil {
@@ -156,7 +161,7 @@ func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {
 	return p, nil
 }
 
-func modelHistory(history []store.Message, prompt string) []ai.Message {
+func modelHistory(history []store.Message, prompt string, images ...string) []ai.Message {
 	// Keep a suffix below the runner's separate per-turn context limit so
 	// older transcript entries don't permanently prevent new turns.
 	const bytes = 64 << 10
@@ -169,7 +174,11 @@ func modelHistory(history []store.Message, prompt string) []ai.Message {
 		i++
 	}
 	messages := make([]ai.Message, 0, len(history)-i+2)
-	messages = append(messages, ai.Message{Role: "user", Content: "Reference file: guidance.md\n\n" + guidance})
+	ref := "Reference file: guidance.md\n\n" + guidance
+	if len(images) > 0 {
+		ref += "\nUploaded image paths in this draft:\n" + strings.Join(images, "\n")
+	}
+	messages = append(messages, ai.Message{Role: "user", Content: ref})
 	for _, m := range history[i:] {
 		messages = append(messages, ai.Message{Role: m.Role, Content: m.Content})
 	}

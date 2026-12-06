@@ -3,6 +3,7 @@ package preview
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -25,18 +26,26 @@ func TestBrowserScripts(t *testing.T) {
 
 	// A plain generated page exercises inline JS, external classic JS, CSS,
 	// relative ES module imports, and the serialization of the sandbox origin.
+	const asset = "images/AAAAAAAAAAAAAAAAAAAAAAAAAA.gif"
+	const pixel = "R0lGODlhAQABAAAAACwAAAAAAQABAAA="
 	const index = `<!doctype html>
 <link rel="stylesheet" href="./site.css">
 <p id="result">waiting</p>
+<img src="./` + asset + `">
+<img src="data:image/gif;base64,` + pixel + `">
+<img src="/outside.gif">
 <script>window.inline = 'inline';</script>
 <script src="./classic.js"></script>
 <script type="module" src="./lib/main.js"></script>`
 	const module = `import { marker } from './marker.js';
 const node = document.getElementById('result');
-const result = [window.inline, window.classic, marker, window.origin, getComputedStyle(node).color].join('|');
-node.textContent = result;
-if (parent !== window) parent.postMessage(result, '*');`
-	const result = "inline|classic|module|null|rgb(0, 128, 128)"
+addEventListener('load', () => {
+  const widths = Array.from(document.images, img => img.naturalWidth).join(',');
+  const result = [window.inline, window.classic, marker, window.origin, getComputedStyle(node).color, widths].join('|');
+  node.textContent = result;
+  if (parent !== window) parent.postMessage(result, '*');
+});`
+	const result = "inline|classic|module|null|rgb(0, 128, 128)|1,0,0"
 	files := map[string]string{
 		"index.html":    index,
 		"site.css":      "p { color: teal; }",
@@ -44,9 +53,15 @@ if (parent !== window) parent.postMessage(result, '*');`
 		"lib/main.js":   module,
 		"lib/marker.js": "export const marker = 'module';",
 	}
-	source := &fakeSource{files: map[revisionRef]store.Revision{
-		{personalID, personalLive}: {ID: personalLive, PageID: personalID, Files: files},
-	}}
+	gif, err := base64.StdEncoding.DecodeString(pixel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := revisionRef{personalID, personalLive}
+	source := &fakeSource{
+		files: map[revisionRef]store.Revision{ref: {ID: personalLive, PageID: personalID, Files: files}},
+		gifs:  map[revisionRef]map[string][]byte{ref: {asset: gif}},
+	}
 	var link string
 	var grantPage http.Handler
 	var mu sync.Mutex
@@ -69,6 +84,12 @@ if (parent !== window) parent.postMessage(result, '*');`
 		defer mu.Unlock()
 		if r.Referer() != "" || r.Header.Get("Cookie") != "" {
 			t.Error("preview request carried a referrer or cookie")
+		}
+		if r.URL.Path == "/outside.gif" {
+			t.Error("browser requested an image outside the revision scope")
+			w.Header().Set("Content-Type", "image/gif")
+			_, _ = w.Write(gif)
+			return
 		}
 		grantPage.ServeHTTP(w, r)
 	}))

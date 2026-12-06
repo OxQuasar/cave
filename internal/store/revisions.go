@@ -87,6 +87,9 @@ func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]strin
 		if err := changed(result, err, ErrConflict); err != nil {
 			return Revision{}, err
 		}
+		if err := cloneRevisionImages(ctx, tx, p.ID, d.HeadID, r.ID); err != nil {
+			return Revision{}, err
+		}
 		// Return our own copy of the snapshot, not the caller's map.
 		if err := json.Unmarshal(body, &r.Files); err != nil {
 			return Revision{}, err
@@ -149,7 +152,10 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 			SELECT candidate.page_id, candidate.author_id, base.id, candidate.id
 			FROM revisions candidate JOIN revisions base ON base.page_id = candidate.page_id
 			WHERE candidate.page_id = $1 AND candidate.author_id = $2 AND base.id = $3 AND candidate.id = $4
-			AND candidate.files <> base.files
+			AND (candidate.files <> base.files OR EXISTS (
+				SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=candidate.id
+				EXCEPT SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=base.id
+			))
 			ON CONFLICT DO NOTHING RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
 		if errors.Is(err, ErrNotFound) {
 			return Proposal{}, ErrConflict

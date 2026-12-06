@@ -1,3 +1,3 @@
 # Cave preview notes
 
-Draft stylesheets and scripts use relative paths. The preview blocks external images, so a photo URL won't render. For a starry background, CSS gradients can create a star field without external assets. The editing tools confirm that files were saved, not that the result rendered.
+Use relative paths for draft assets. Use the uploaded image paths listed below for `<img>` and CSS backgrounds. If an image is missing, ask the user to upload it; external URLs and data URLs will not render. CSS gradients can make a star field without images. Saving files does not confirm they rendered.

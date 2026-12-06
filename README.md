@@ -20,6 +20,7 @@ On the **AI settings** tab, paste just `tokens.access_token` from your local `~/
 
 Only paste a token into a Cave instance you trust. Cave keeps credentials in server memory, not in the database or chat history. It does not refresh Codex tokens. Paste a fresh token after expiry, sign-out, or restart. Do not capture credential form bodies in proxies or observability tools.
 
+
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:
 
 ```sh
@@ -27,11 +28,37 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
   docker compose -p cave-other up --build -d --wait
 ```
 
+## Edit your private homepage from an existing agent chat
+
+In **AI settings**, choose **Authorize and copy** and paste the instructions into the chat you already use. You can append your first edit request. The instructions include a ten-minute one-time code and the [HTTP protocol guide](internal/web/static/cave-agent.md). For a localhost site, the agent must run somewhere it can reach the local service.
+
+Browser chat and the paired agent edit the same private draft. **My page** shows the updated preview; click **Apply to my page** to save it.
+
+### Start a dedicated Codex CLI or Claude Code session
+
+In **AI settings**, open **Use the terminal launcher**, download the Python launcher, and choose **Generate launcher code**. From the download folder, run the matching command using the Cave origin shown in settings:
+
+```sh
+python3 cave-agent.py --agent codex https://your-cave-site
+python3 cave-agent.py --agent claude https://your-cave-site
+```
+
+Paste the pairing code at the hidden prompt and keep the homepage open. For Codex CLI, use a release with `/hooks` support (tested with 0.142.5), trust the temporary workspace, and review and enable its `UserPromptSubmit` and `Stop` hooks in `/hooks` before your first message. For Claude Code, review the workspace and its hooks if prompted. The original command without `--agent` still launches Claude Code. [OpenAI Docs on hook review](https://developers.openai.com/codex/hooks#review-and-trust-hooks)
+
+Each turn gets a fresh directory with the current draft’s HTML, CSS, JS, and text files. Edits update the draft preview; an unchanged turn keeps the same revision. If the draft changes during a turn, the agent can reapply its edit once against the new head. On another conflict, the launcher keeps the attempted edits locally.
+
+Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI settings revokes access; issuing a new code replaces the prior connection. Cave stores an idempotency digest, not the paired agent’s prompt text.
+
+## Page images
+
+Use **Upload images** in the personal or shared page editor, then tell chat where to place the image. PNG, JPEG and GIF up to 2 MiB are supported. Images follow the same revision, Apply, and review flow as page code. The preview blocks external and embedded data image URLs; ordinary links still work.
+
 ## Verify
 
 ```sh
 go test -race ./...
 go vet ./...
+python3 -B scripts/test_agent_hooks.py
 CAVE_PREVIEW_BROWSER=chromium go test ./internal/preview -run TestBrowserScripts -count=1
 ./scripts/smoke.py
 ```

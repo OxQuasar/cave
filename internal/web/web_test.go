@@ -142,7 +142,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},
 		{"personal", view{User: user, PersonalTab: "page", Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Home: true, Active: store.Thread{ID: "thread"}, PreviewSite: "https://preview.example", PreviewURL: "https://preview.example/grant"}}, []string{`class="personal-main"`, `<details class="chat-dock" open>`, `action="/threads/thread/run"`, `action="/pages/mine/draft/apply?from=home"`, `href="/personal/links"`, `href="/personal/ai-settings"`, `sandbox="allow-scripts"`}},
 		{"personalLinks", view{User: user, PersonalTab: "links", Data: []pageLink{{"Hacker House", "/shared/hacker-house"}, {"Other group", "/shared/other"}}}, []string{`href="/personal/links" aria-current="page"`, `href="/shared/hacker-house"`, `href="/shared/other"`}},
-		{"personalSettings", view{User: user, PersonalTab: "settings", Data: aiStatus{AIProfile: "off"}}, []string{`href="/personal/ai-settings" aria-current="page"`, `name="codex_token"`, `name="api_key"`}},
+		{"personalSettings", view{User: user, PersonalTab: "settings", Data: settingsView{aiStatus: aiStatus{AIProfile: "off"}}}, []string{`href="/personal/ai-settings" aria-current="page"`, `name="codex_token"`, `name="api_key"`, `Authorize and copy`}},
 		{"editor", view{User: user, Data: editorView{Page: page, Active: store.Thread{ID: "thread"}, Draft: store.Draft{BaseID: "base-id", HeadID: "head-id"}, PreviewSite: "https://preview.example", Messages: []store.Message{{Role: "user", Content: "<script>alert(1)</script>"}}}}, []string{`src="/static/editor.js"`, `x-data="caveEditor"`, `action="/threads/thread/run"`, `action="/pages/page/draft/submit"`, `name="base_id" value="base-id"`, `name="head_id" value="head-id" :value="head"`, `&lt;script&gt;`}},
 		{"editor", view{User: user, Data: editorView{Page: page, Draft: store.Draft{HeadID: "stale-id"}, Stale: true}}, []string{`action="/pages/page/draft/restart"`, `name="confirmation" value="discard" required`, `name="head_id" value="stale-id" :value="head"`}},
 		{"editor", view{User: user, Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Draft: store.Draft{HeadID: "head-id"}}}, []string{`action="/pages/mine/draft/apply"`, `name="head_id" value="head-id" :value="head"`}},
@@ -179,6 +179,14 @@ func TestTrustedHeadersAndVendorArtifact(t *testing.T) {
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src http://127.0.0.1:8081") || !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe-") {
 		t.Fatalf("wrong CSP: %q", csp)
+	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self';") || !strings.Contains(w.Body.String(), `href="/static/entry.css"`) {
+		t.Fatal("landing page must allow and load its local design assets")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/cave.webp", nil))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/webp" {
+		t.Fatalf("cover image: %d %v", w.Code, w.Header())
 	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/vendor/alpine-csp-3.17.5.min.js", nil))

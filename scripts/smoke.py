@@ -6,6 +6,7 @@ Does not clear the inbox or reset the database.
 """
 
 import argparse
+import base64
 import http.client
 import http.cookiejar
 import json
@@ -76,7 +77,7 @@ class HTTP:
               f"expected an absolute link on {self.origin}")
         return urlunsplit(("", "", url.path, url.query, ""))
 
-    def open(self, path, status=200, *, form=None, payload=None, origin=True):
+    def open(self, path, status=200, *, form=None, payload=None, origin=True, token=None, upload=None):
         url = urlsplit(path)
         check(path.startswith("/") and not url.netloc and not url.scheme and not url.fragment,
               "expected a local route")
@@ -86,8 +87,19 @@ class HTTP:
         if payload is not None:
             data = json.dumps(payload).encode()
             headers.update({"Content-Type": "application/json", "Accept": "text/event-stream"})
+        if upload is not None:
+            boundary = uuid.uuid4().hex
+            filename, mime, body = upload
+            fields = [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
+                      for key, value in form.items()]
+            fields.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{filename}"\r\n'
+                          f'Content-Type: {mime}\r\n\r\n')
+            data = "".join(fields).encode() + body + f"\r\n--{boundary}--\r\n".encode()
+            headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
         if data is not None and origin:
             headers["Origin"] = self.origin
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         req = Request(self.origin + path, data, headers)
         route = url.path if not url.path.startswith("/p/") else "/p/<grant>/"
         request_label = f"{req.get_method()} {self.origin}{route}"
@@ -290,7 +302,7 @@ def private_flow(guest, admin, author, other, preview, label):
           "my page should show the full-page canvas, not the links list")
     check(author.page(links).link("Hacker House") == BOARD,
           "the Links tab is missing the shared-page link")
-    dock = one(personal.attrs("details", **{"class": "chat-dock"}), "fixed chat panel")
+    dock = one(personal.attrs("details", **{"class": "chat-dock"}), "floating chat panel")
     check("open" in dock, "chat panel did not open automatically")
     run = one([attrs["action"] for attrs in personal.attrs("form", method="post")
                if re.fullmatch(f"/threads/{UUID}/run", attrs.get("action", ""))], "ready homepage chat form")
@@ -325,6 +337,131 @@ def private_flow(guest, admin, author, other, preview, label):
           "applied private draft is not live or the save notice is missing")
     check(preview_bytes(preview, applied.attr("iframe", "src", title="Your private page preview"), page.split("/")[2], head) == body,
           "personal apply did not preserve the reviewed draft")
+
+
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=")
+
+
+def upload_image(app, preview, editor, action, title, *, check_invalid=False):
+    before = app.page(editor)
+    expected = {name: before.attr("input", "value", type="hidden", name=name)
+                for name in ("expected_base", "expected_head")}
+    old_scope = preview.local_path(before.attr("iframe", "src", title=title)).removesuffix("index.html")
+    if check_invalid:
+        app.open(action, 400, form=expected, upload=("fake.png", "image/png", b"<svg/>")).close()
+    with app.open(action, 303, form=expected, upload=("picture.png", "image/png", PNG)) as reply:
+        after = app.page(reply.headers["Location"])
+    names = re.findall(r"<code>(images/[A-Z2-7]{26}\.png)</code>", after.text)
+    img = one(sorted(set(names) - set(re.findall(r"images/[A-Z2-7]{26}\.png", before.text))), "uploaded path")
+    frame = preview.local_path(after.attr("iframe", "src", title=title))
+    scope = frame.removesuffix("index.html")
+    preview.get(old_scope + img, 404)
+    with preview.open(frame) as reply:
+        policy = reply.headers["Content-Security-Policy"]
+    check(policy.partition("; img-src ")[2] == preview.origin + scope + "images/", "incorrect image CSP scope")
+    with preview.open(scope + img) as reply:
+        check(reply.headers.get_content_type() == "image/png" and reply.read() == PNG, "wrong image content")
+    app.open(action, 409, form=expected, upload=("stale.png", "image/png", PNG)).close()
+    return img
+
+
+def local_agent_flow(guest, author, other, preview, email, mailpit):
+    def call(client, route, payload, status=200, token=None):
+        with client.open(route, status, payload=payload, token=token) as reply:
+            if status == 200:
+                return json.load(reply)
+
+    home = author.page("/personal")
+    settings = author.page("/personal/ai-settings")
+    check(settings.attr("div", "data-agent-origin", **{"class": "agent-settings"}) == author.origin,
+          "agent handoff would use the wrong site")
+    check(any("data-agent-instructions" in attrs and "readonly" in attrs for attrs in settings.attrs("textarea")),
+          "agent instructions are missing the manual copy field")
+    guide = guest.get("/static/cave-agent.md").decode()
+    check(all(path in guide for path in ("/api/agent/exchange", "/api/agent/messages", "/api/agent/finish", "/api/agent/rebase")),
+          "agent protocol guide is incomplete")
+    page = home.link("Open private editor").split("/")[2]
+    other_home = other.page("/personal")
+    old_other = other_home.attr("div", "data-head", **{"class": "personal-workspace"})
+    cursor = home.attr("div", "data-agent-cursor", **{"class": "personal-workspace"})
+    call(guest, "/personal/agent/pair", {}, 401)
+    pair = call(author, "/personal/agent/pair", {})
+    token = call(guest, "/api/agent/exchange", pair)["token"]
+    call(guest, "/api/agent/exchange", pair, 401)
+    msg, finish = "/api/agent/messages", "/api/agent/finish"
+    first = {"turn_id": str(uuid.uuid4()), "prompt": "Edit the heading"}
+    call(author, msg, first, 401)  # A browser session is not an agent credential.
+    baseline = call(guest, msg, first, token=token)
+    check(call(guest, msg, first, token=token) == baseline, "retried prompt changed its snapshot")
+    call(guest, msg, dict(first, prompt="different"), 409, token)
+    late = dict(first, turn_id=str(uuid.uuid4()))
+    call(guest, msg, late, token=token)
+    files = dict(baseline["files"], **{"index.html": "<h1>Cave agent smoke</h1>"})
+    edit = dict(baseline, turn_id=first["turn_id"], files=files)
+    rev = call(guest, finish, edit, token=token)["revision_id"]
+    check(call(guest, finish, edit, token=token)["revision_id"] == rev, "retried edit created a revision")
+    call(guest, finish, dict(edit, turn_id=late["turn_id"]), 409, token)
+    call(guest, finish, dict(edit, files=baseline["files"]), 409, token)
+    current = author.page("/personal")
+    frame = current.attr("iframe", "src", title="Your private page preview")
+    check(preview_bytes(preview, frame, page, rev) == files["index.html"].encode(), "agent did not update the draft preview")
+    action = f"/pages/{page}/draft/apply?from=home"
+    form = revision_form(current, action)
+    check(form["base_id"] == baseline["revision_id"] and form["head_id"] == rev,
+          "local agent unexpectedly applied the draft")
+    check(other.page("/personal").attr("div", "data-head", **{"class": "personal-workspace"}) == old_other,
+          "local agent affected a different user's homepage")
+    # Replay the events that happened while this browser was disconnected.
+    with author.open("/personal/agent/events?after=" + cursor) as stream:
+        for kind in ("message", "message", "draft_updated"):
+            lines = []
+            while True:
+                line = stream.readline()
+                check(line, "agent event stream ended early")
+                if not line.strip():
+                    break
+                lines.append(line)
+            data = json.loads(one([l[6:] for l in lines if l.startswith(b"data: ")], "agent event"))
+            check(data["kind"] == kind and data["revision_id"] == rev, "incorrect replay of agent events")
+    # Re-read the current draft in the same turn; retries still see the original snapshot.
+    fresh = call(guest, "/api/agent/rebase", {"turn_id": late["turn_id"]}, token=token)
+    check(fresh["files"] == files and fresh["revision_id"] == rev, "rebase did not read the current draft files")
+    check(call(guest, msg, late, token=token) == baseline, "rebase changed the original prompt receipt")
+    done = call(guest, finish, dict(fresh, turn_id=late["turn_id"]), token=token)
+    check(done["revision_id"] == rev, "rebase re-published identical files")
+    # A pure conversation finishes without a new revision.
+    plain = dict(first, turn_id=str(uuid.uuid4()), prompt="What color is the page?")
+    snapshot = call(guest, msg, plain, token=token)
+    done = call(guest, finish, dict(snapshot, turn_id=plain["turn_id"]), token=token)
+    check(done["revision_id"] == rev, "pure chat created a revision")
+    applied = author.page(author.post(action, form))
+    check(revision_form(applied, action)["base_id"] == rev, "manual Apply did not advance the saved page")
+    img = upload_image(author, preview, "/personal", f"/pages/{page}/images?from=home", "Your private page preview", check_invalid=True)
+    other_frame = preview.local_path(other_home.attr("iframe", "src", title="Your private page preview")).removesuffix("index.html")
+    preview.get(other_frame + img, 404)
+    # Make an unapplied browser draft after the agent opened its turn.
+    pending = dict(first, turn_id=str(uuid.uuid4()))
+    snapshot = call(guest, msg, pending, token=token)
+    check(snapshot.get("image_paths") == [img], "agent did not see the uploaded image in the same draft")
+    run = one([f["action"] for f in current.attrs("form", method="post")
+               if re.fullmatch(f"/threads/{UUID}/run", f.get("action", ""))], "homepage chat")
+    head, _ = run_chat(author, preview, run.removesuffix("/run"), page, "Keep my browser draft")
+    frame = author.page("/personal").attr("iframe", "src", title="Your private page preview")
+    check(preview.get(preview.local_path(frame).removesuffix("index.html") + img) == PNG, "browser edit dropped the uploaded image")
+    call(guest, finish, dict(snapshot, turn_id=pending["turn_id"], files=baseline["files"]), 409, token)
+    check(author.page("/personal").attr("div", "data-head", **{"class": "personal-workspace"}) == head,
+          "conflicting agent commit displaced a browser draft")
+    fresh = call(guest, "/api/agent/rebase", {"turn_id": pending["turn_id"]}, token=token)
+    check(fresh["revision_id"] == head, "agent did not rebase on the newer browser draft")
+    call(guest, finish, {"turn_id": pending["turn_id"], "revision_id": head, "failed": True}, token=token)
+    call(guest, finish, dict(fresh, turn_id=pending["turn_id"]), 409, token)
+    author.post("/logout", {}, location="/")
+    assert_login_redirect(author, "/personal")
+    check(call(guest, msg, first, token=token) == baseline, "sign-out revoked the agent pairing")
+    login(author, mailpit, email)
+    check("Connected until" in author.page("/personal/ai-settings").text, "pairing status missing after sign-in")
+    call(author, "/personal/agent/disconnect", {}, 204)
+    call(guest, msg, first, 401, token)
 
 
 def assert_login_redirect(guest, path):
@@ -470,6 +607,16 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     admin.post(review2, {"decision": "reject"}, location=review2)
     check(preview.get(live) == body1, "rejecting the stale candidate changed live output")
     restart_draft(author, editor, page, live=head1)
+    img = upload_image(author, preview, editor, page + "/images", "Current draft preview")
+    preview.get(live + img, 404)
+    image_form = revision_form(author.page(editor), page + "/draft/submit")
+    author.post(page + "/draft/submit", image_form)
+    image_review = admin.page(proposals).link(f"Review revision {image_form['head_id']}")
+    image_link = admin.page(image_review).link(img)
+    check(preview.get(preview.local_path(image_link)) == PNG, "admin did not get the pinned image")
+    preview.get(live + img, 404)
+    admin.post(image_review, approve, location=image_review)
+    check(preview.get(live + img) == PNG, "shared image did not go live with approval")
     check(guest.page(BOARD).attr("iframe", "src", title="Live Hacker House page") == live_url,
           "public board lost its live page after publication")
 
@@ -503,6 +650,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     project_flow(guest, admin, author, other, label)
     print("  personal page and chat privacy", flush=True)
     private_flow(guest, admin, author, other, preview, label)
+    print("  local agent pairing, replay, manual Apply, conflicting edits, sign-out and revocation", flush=True)
+    local_agent_flow(guest, author, other, preview, author_email, mailpit)
     print("  SSE edits, pinned review, exact publication, and stale approval", flush=True)
     proposal_flow(guest, admin, author, other, preview, live_url, label)
     print("PASS: Cave fixture smoke", flush=True)

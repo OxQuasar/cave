@@ -15,17 +15,25 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		var applied bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = 1)`).Scan(&applied); err != nil || applied {
-			return err
-		}
-		for i, statement := range schemaV1 {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return fmt.Errorf("migration 1, statement %d: %w", i+1, err)
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4} {
+			version := i + 1
+			var applied bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
+				return err
+			}
+			if applied {
+				continue
+			}
+			for n, statement := range migration {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					return fmt.Errorf("migration %d, statement %d: %w", version, n+1, err)
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES ($1)`, version); err != nil {
+				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES (1)`)
-		return err
+		return nil
 	})
 }
 
@@ -131,5 +139,49 @@ var schemaV1 = []string{
 		profile text NOT NULL CHECK (profile <> ''),
 		reserved_units bigint NOT NULL CHECK (reserved_units >= 0),
 		actual_units bigint CHECK (actual_units >= 0)
+	)`,
+}
+
+// Version 2 is reserved for the retired ChatGPT installation migration.
+// IF NOT EXISTS also supports databases that ran the standalone agent branch.
+var schemaV3 = []string{
+	`CREATE TABLE IF NOT EXISTS agent_connections (
+		page_id uuid PRIMARY KEY REFERENCES pages(id),
+		pair_hash bytea UNIQUE,
+		token_hash bytea UNIQUE,
+		expires_at timestamptz NOT NULL,
+		CHECK ((pair_hash IS NULL) <> (token_hash IS NULL))
+	)`,
+	`CREATE TABLE IF NOT EXISTS agent_events (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		page_id uuid NOT NULL,
+		turn_id uuid NOT NULL,
+		kind text NOT NULL CHECK (kind IN ('message', 'complete', 'failed')),
+		revision_id uuid NOT NULL,
+		edit_base_id uuid,
+		prompt_hash bytea,
+		FOREIGN KEY (page_id, edit_base_id) REFERENCES revisions(page_id, id),
+		FOREIGN KEY (page_id, revision_id) REFERENCES revisions(page_id, id),
+		UNIQUE (page_id, turn_id, kind)
+	)`,
+	`ALTER TABLE agent_events ADD COLUMN IF NOT EXISTS prompt_hash bytea`,
+	`CREATE INDEX IF NOT EXISTS agent_events_by_page ON agent_events (page_id, id)`,
+}
+
+var schemaV4 = []string{
+	`CREATE TABLE page_images (
+		page_id uuid NOT NULL REFERENCES pages(id),
+		name text NOT NULL,
+		mime text NOT NULL CHECK (mime IN ('image/png', 'image/jpeg', 'image/gif')),
+		body bytea NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 2097152),
+		PRIMARY KEY (page_id, name)
+	)`,
+	`CREATE TABLE revision_images (
+		page_id uuid NOT NULL,
+		revision_id uuid NOT NULL,
+		name text NOT NULL,
+		PRIMARY KEY (page_id, revision_id, name),
+		FOREIGN KEY (page_id, revision_id) REFERENCES revisions(page_id, id),
+		FOREIGN KEY (page_id, name) REFERENCES page_images(page_id, name)
 	)`,
 }

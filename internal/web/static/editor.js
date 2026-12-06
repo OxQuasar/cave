@@ -49,10 +49,11 @@ async function* readEvents(body) {
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 function editor() {
-    let frame, transcript;
+    let frame, transcript, agentStream, agentCursor, agentOrigin;
     let scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
+        pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
         init() {
             const state = this.$el.dataset;
@@ -64,7 +65,11 @@ function editor() {
             this.stale = state.stale === "true";
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
+            agentCursor = state.agentCursor;
+            agentOrigin = state.agentOrigin;
+            this.agentConnection = state.agentConnection || "";
             this.scrollTranscript();
+            this.watchAgent();
         },
         scrollTranscript() {
             if (!transcript || scrollFrame) return;
@@ -80,6 +85,70 @@ function editor() {
             const form = event.currentTarget.form;
             const button = form.querySelector("button[type=submit]");
             if (!event.repeat && !this.busy && !button.disabled) form.requestSubmit(button);
+        },
+        destroy() {
+            agentStream?.close();
+        },
+        watchAgent() {
+            if (agentCursor === undefined) return;
+            agentStream = new EventSource("/personal/agent/events?after=" + encodeURIComponent(agentCursor));
+            agentStream.addEventListener("agent", event => {
+                if (event.target !== agentStream) return;
+                const data = JSON.parse(event.data);
+                if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
+                agentCursor = event.lastEventId;
+                if (this.head !== data.revision_id) this.updatePreview(data);
+                this.base = data.base_id;
+                if (data.kind === "message") this.agentStatus = "Message received. Your local agent is working…";
+                if (data.kind === "failed") this.agentStatus = "Local agent edit interrupted. Check the agent window for details.";
+                if (data.kind === "complete") this.agentStatus = "Local agent finished with no page changes.";
+                if (data.kind === "draft_updated") this.agentStatus = "Local agent updated your draft. Apply to save it.";
+            });
+        },
+        get agentInstructions() {
+            if (!this.pairCode) return "";
+            return `Pair this chat with my private Cave homepage at ${agentOrigin}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. For each edit request, follow the guide to read and update the current draft. If I haven't asked for an edit yet, just confirm pairing. Keep the code and token out of replies and use them only on this site. I will apply changes in Cave.`;
+        },
+        async authorizeAndCopy() {
+            if (await this.setPairing("pair")) await this.copyAgentInstructions();
+        },
+        async copyAgentInstructions() {
+            if (!this.pairCode) return;
+            try {
+                await navigator.clipboard.writeText(this.agentInstructions);
+                this.pairStatus = "Copied. Paste the instructions into your agent chat.";
+            } catch {
+                this.pairStatus = "Copy the instructions above and paste them into your agent chat.";
+                await this.$nextTick();
+                const field = this.$el.querySelector("[data-agent-instructions]");
+                field.focus();
+                field.select();
+            }
+        },
+        pairAgent() { return this.setPairing("pair"); },
+        disconnectAgent() { return this.setPairing("disconnect"); },
+        async setPairing(action) {
+            if (this.pairBusy) return;
+            this.pairBusy = true;
+            this.pairCode = "";
+            this.pairStatus = "";
+            try {
+                const response = await fetch("/personal/agent/" + action, { method: "POST", redirect: "error" });
+                if (!response.ok) throw new Error("Pairing request failed");
+                if (action === "pair") {
+                    this.pairCode = (await response.json()).code;
+                    this.agentConnection = "Pairing code ready. Reload AI settings after connecting to see the expiry.";
+                } else {
+                    this.pairStatus = "Local agent disconnected.";
+                    this.agentConnection = "Not connected.";
+                }
+                return true;
+            } catch {
+                this.pairStatus = "Could not update the connection. Check that you’re signed in and try again.";
+                return false;
+            } finally {
+                this.pairBusy = false;
+            }
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
@@ -112,6 +181,8 @@ function editor() {
             const prompt = this.prompt.trim();
             if (!prompt || this.busy) return;
             this.busy = true;
+            agentStream?.close();
+            agentStream = null;
             this.error = "";
             this.signInRequired = false;
             this.prompt = "";
@@ -172,6 +243,8 @@ function editor() {
                 this.error = err instanceof Error ? err.message : "Chat could not finish.";
             } finally {
                 this.busy = false;
+                // Reconcile the final revision and replay any intervening events.
+                this.watchAgent();
             }
         },
     };

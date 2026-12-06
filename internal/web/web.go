@@ -47,6 +47,7 @@ type app struct {
 }
 
 type view struct {
+	Screen      string
 	Title       string
 	User        store.User
 	Message     string
@@ -92,7 +93,15 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST "+openAIKeyPath+"/remove", a.route(true, a.removeOpenAIKey))
 	mux.HandleFunc("POST "+codexTokenPath, a.route(true, a.saveCodexToken))
 	mux.HandleFunc("POST "+codexTokenPath+"/remove", a.route(true, a.removeCodexToken))
+	mux.HandleFunc("POST /personal/agent/pair", a.route(true, a.pairAgent))
+	mux.HandleFunc("POST /personal/agent/disconnect", a.route(true, a.disconnectAgent))
+	mux.HandleFunc("GET /personal/agent/events", a.route(true, a.watchAgent))
+	mux.HandleFunc("POST /api/agent/exchange", a.exchangeAgent)
+	mux.HandleFunc("POST /api/agent/messages", a.agentMessage)
+	mux.HandleFunc("POST /api/agent/rebase", a.rebaseAgentTurn)
+	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)
 	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
+	mux.HandleFunc("POST /pages/{pageID}/images", a.route(true, a.uploadImage))
 	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
 	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
 	mux.HandleFunc("POST /threads/{id}/run", a.route(true, a.runThread))
@@ -131,7 +140,7 @@ func (a *app) configure() error {
 		frameSrc = a.preview
 	}
 	a.csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; " +
-		"script-src 'self'; style-src 'self'; connect-src 'self'; frame-src " + frameSrc
+		"script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src " + frameSrc
 	return nil
 }
 
@@ -230,6 +239,7 @@ func (a *app) static(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) render(w http.ResponseWriter, status int, name string, v view) {
+	v.Screen = name
 	var buf bytes.Buffer
 	if err := templates.ExecuteTemplate(&buf, name, v); err != nil {
 		a.config.Log.Error("render Cave template", "template", name, "error", err)

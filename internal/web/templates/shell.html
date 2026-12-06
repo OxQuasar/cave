@@ -3,75 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} · Cave</title>
+  <meta name="theme-color" content="#f8f6f0">
+  <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
+  <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
+  {{if or (eq .Screen "home") (eq .Screen "login") (eq .Screen "loginSent") (eq .Screen "confirmLogin") (eq .Screen "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
+  {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>
+<a class="skip-link" href="#content">Skip to content</a>
 <header class="site-header">
   <nav aria-label="Main">
-    <a class="brand" href="/">Cave</a>
-    {{if .User.ID}}
-      {{if .PersonalTab}}
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
+    <div class="nav-links">
+      {{if .User.ID}}
         <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>My page</a>
-        <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>Links</a>
-        <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>AI settings</a>
-      {{else}}
-        <a href="/personal">My homepage</a>
+        {{if .PersonalTab}}
+          <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>Links</a>
+          <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>AI settings</a>
+        {{end}}
       {{end}}
-      <form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>
+      {{if not .PersonalTab}}<a href="/shared/hacker-house"{{if eq .Screen "board"}} aria-current="page"{{end}}>Community</a>{{end}}
+    </div>
+    {{if .User.ID}}
+      <form class="nav-account" method="post" action="/logout"><button type="submit" class="nav-action">Sign out</button></form>
     {{else}}
-      <a href="/login">Sign in</a>
+      <a class="nav-action" href="/login" {{if eq .Screen "login"}}aria-current="page"{{end}}>Sign in</a>
     {{end}}
   </nav>
 </header>
-<main{{if eq .PersonalTab "page"}} class="personal-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>
 </body>
 </html>{{end}}
 
-{{define "home"}}{{template "head" .}}
-  <section class="intro">
-    <p class="kicker">Build together</p>
-    <h1>Cave</h1>
-    <p>Find collaborators, share what you’re building, and try website edits in a draft before they go live.</p>
-    <p><a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}Open my homepage{{else}}Sign in{{end}}</a></p>
-  </section>
-{{template "foot" .}}{{end}}
-
-{{define "problem"}}{{template "head" .}}
-  <h1>{{.Title}}</h1>
-  <p>{{.Message}}</p>
-  {{if .Back}}<a href="{{.Back}}">Go back</a>{{else}}<a href="/">Back to Cave</a>{{end}}
-{{template "foot" .}}{{end}}
-
-{{define "login"}}{{template "head" .}}
-  <h1>Sign in to Cave</h1>
-  <p>We’ll email you a one-time sign-in link. Your personal page and chats are private.</p>
-  <form class="stack panel narrow" method="post" action="/login">
-    <label>Email address <input type="email" name="email" maxlength="254" required autocomplete="email"></label>
-    <div><button type="submit">Send sign-in link</button></div>
-  </form>
-{{template "foot" .}}{{end}}
-
-{{define "loginSent"}}{{template "head" .}}
-  <h1>Check your inbox</h1>
-  <p>Open the email, then confirm sign-in. The link expires in 15 minutes.</p>
-{{template "foot" .}}{{end}}
-
-{{define "confirmLogin"}}{{template "head" .}}
-  <h1>Confirm sign-in</h1>
-  <p>Sign in as <strong>{{.Data.Email}}</strong>. Continue only if you requested this link for your account.</p>
-  <form method="post" action="/login/confirm">
-    <input type="hidden" name="token" value="{{.Data.Token}}">
-    <button type="submit">Confirm sign-in</button>
-  </form>
-{{template "foot" .}}{{end}}
-
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
-  <div class="personal-workspace" {{template "editorState" .Data}}>
+  <div class="personal-workspace" data-agent-cursor="{{.Data.AgentCursor}}" {{template "editorState" .Data}}>
     <section class="personal-toolbar" aria-label="Private page controls">
       <div class="actions">
         <strong>Private page</strong>
@@ -79,8 +49,10 @@
           <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">Unsaved draft</span>
           <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">Saved version</span>
           {{template "applyPersonal" .Data}}
+          {{template "imageUpload" .Data}}
         {{end}}
         <a href="/pages/{{.Data.Page.ID}}/editor">Open private editor</a>
+        <span x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></span>
         {{with .Data.Notice}}<span role="status" class="notice">{{.}}</span>{{end}}
       </div>
       {{if .Data.Stale}}{{template "restartDraft" .Data}}{{end}}
@@ -140,5 +112,31 @@
         <button type="submit" class="secondary">Remove key</button>
       </form>
     {{end}}
+  </section>
+  <script type="module" src="/static/editor.js"></script>
+  <section class="panel narrow" aria-labelledby="local-agent-heading">
+    <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
+         data-agent-connection="{{if .Data.Agent.Paired}}Connected until {{.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC"}}.{{else}}Not connected.{{end}}">
+      <h2 id="local-agent-heading">Pair a local agent</h2>
+      <p>Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My page to save them. A pairing survives Cave sign-out and expires within 24 hours.</p>
+      <p x-text="agentConnection">{{if .Data.Agent.Paired}}Connected until {{.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC"}}.{{else}}Not connected.{{end}}</p>
+      <div class="actions">
+        <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">Authorize and copy</button>
+        <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">Disconnect</button>
+      </div>
+      <div x-cloak x-show="pairCode" class="stack">
+        <label>Paste these instructions into your existing agent chat <textarea data-agent-instructions rows="4" readonly :value="agentInstructions"></textarea></label>
+        <div><button type="button" class="secondary" @click="copyAgentInstructions">Copy instructions</button></div>
+      </div>
+      <details>
+        <summary>Use the terminal launcher</summary>
+        <p><a href="/static/cave-agent.py" download>Download the Python launcher</a>, then run one of these commands:</p>
+        <pre>python3 cave-agent.py --agent codex {{.Data.Origin}}
+python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
+        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">Generate launcher code</button>
+        <p x-cloak x-show="pairCode">One-time code (10 minutes): <code x-text="pairCode"></code></p>
+      </details>
+      <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
+    </div>
   </section>
 {{template "foot" .}}{{end}}

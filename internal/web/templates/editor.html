@@ -72,6 +72,7 @@
       {{if .Stale}}
         {{template "restartDraft" .}}
       {{else}}
+        {{template "imageUpload" .}}
         {{if eq $page.Kind "shared"}}
           <p>Submit this exact revision for admin review. It won’t change the public page now.</p>
           <form method="post" action="/pages/{{$page.ID}}/draft/submit">
@@ -117,8 +118,23 @@
   </div>
 {{end}}
 
+{{define "imageUpload"}}
+  <details class="image-upload">
+    <summary>Upload images</summary>
+    <form class="stack" method="post" enctype="multipart/form-data" action="/pages/{{.Page.ID}}/images{{if .Home}}?from=home{{end}}">
+      <input type="hidden" name="expected_base" value="{{.Draft.BaseID}}" :value="base">
+      <input type="hidden" name="expected_head" value="{{.Draft.HeadID}}" :value="head">
+      {{with .Active.ID}}<input type="hidden" name="return_thread" value="{{.}}">{{end}}
+      <label>PNG, JPEG or GIF (up to 2 MiB) <input type="file" name="image" accept="image/png,image/jpeg,image/gif" required></label>
+      <div><button type="submit" :disabled="busy">Upload to draft</button></div>
+    </form>
+    <p>Ask AI chat where to place uploaded images. External images will not load.</p>
+    {{if .ImagePaths}}<ul>{{range .ImagePaths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+  </details>
+{{end}}
+
 {{define "editorRevision"}}
-  <input type="hidden" name="base_id" value="{{.Draft.BaseID}}">
+  <input type="hidden" name="base_id" value="{{.Draft.BaseID}}" :value="base">
   <input type="hidden" name="head_id" value="{{.Draft.HeadID}}" :value="head">
   {{with .Active.ID}}<input type="hidden" name="thread_id" value="{{.}}">{{end}}
 {{end}}
@@ -150,7 +166,12 @@
         <p>The summary can truncate long changes. The full source of changed files is below.</p>
         <details><summary>Base files</summary><pre>{{.Data.BaseFiles}}</pre></details>
         <details><summary>Candidate files</summary><pre>{{.Data.NewFiles}}</pre></details>
-      {{else}}<p>No differences.</p>{{end}}
+      {{else if not .Data.AddedImages}}<p>No differences.</p>{{end}}
+      {{with .Data.AddedImages}}
+        <h3>Uploaded images in this proposal</h3>
+        {{$preview := $.Data.ImagePrefix}}
+        <ul>{{range .}}<li>{{if $preview}}<a href="{{$preview}}{{.}}" target="_blank" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</li>{{end}}</ul>
+      {{end}}
     </section>
     <section>
       <h2>Pinned candidate preview</h2>

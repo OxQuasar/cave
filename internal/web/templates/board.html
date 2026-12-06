@@ -1,55 +1,76 @@
 {{define "board"}}{{template "head" .}}
-  <p class="kicker">Shared page</p>
-  <h1>{{.Data.Page.Title}}</h1>
-  <p>Find projects looking for help, or share what you’re building.</p>
-  {{if .User.ID}}
-    <p class="actions"><a href="/pages/{{.Data.Page.ID}}/editor">Open shared-page editor</a>
-    {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">Review proposals</a>{{end}}</p>
-  {{end}}
   {{$path := .Data.Path}}
-  <section aria-labelledby="project-board">
-    <h2 id="project-board">Project board</h2>
-    <p>Posts and contact links are public. New posts and edits are published immediately.</p>
-    {{$user := .User}}
-    {{$admin := .Data.Admin}}
-    <div class="project-grid">
-    {{range .Data.Projects}}
-      <article class="panel">
-        <h3>{{.Title}} {{if .Hidden}}<span class="badge">Hidden</span>{{end}}</h3>
-        <p class="plain">{{.Description}}</p>
-        <p class="plain"><strong>Help needed:</strong> {{.Needs}}</p>
-        <p><a href="{{.Contact}}" rel="noreferrer">Contact project</a></p>
-        {{if eq .AuthorID $user.ID}}
-          <details>
-            <summary>Edit your post</summary>
-            <form class="stack" method="post" action="{{$path}}/projects/{{.ID}}">
-              {{template "projectFields" .}}
-              <div><button type="submit">Publish changes</button></div>
+  {{$user := .User}}
+  {{$admin := .Data.Admin}}
+  <div class="community">
+    <header class="community-mast">
+      <div class="community-intro">
+        <h1>{{.Data.Page.Title}}</h1>
+        <p>Discover what people are building, find a collaborator, or share a project of your own.</p>
+        {{if .User.ID}}
+          <div class="community-tools">
+            <a href="/pages/{{.Data.Page.ID}}/editor">Open shared-page editor</a>
+            {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">Review proposals</a>{{end}}
+          </div>
+        {{end}}
+      </div>
+      <div class="community-landscape" aria-hidden="true"></div>
+    </header>
+    <div class="community-layout{{if .Data.LiveURL}} has-live{{end}}">
+      <section class="community-board" aria-labelledby="project-board">
+        <h2 id="project-board">Project board</h2>
+        {{if .User.ID}}
+          <details class="board-composer">
+            <summary>Post a project</summary>
+            <form class="board-form" method="post" action="{{$path}}/projects">
+              <p>Posts and contact links are public. Your project appears as soon as you publish.</p>
+              {{template "projectFields" .Data.Blank}}
+              <div><button type="submit">Publish project</button></div>
             </form>
           </details>
-        {{end}}
-        {{if and $admin (not .Hidden)}}
-          <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
-        {{end}}
-      </article>
-    {{else}}
-      <p>No projects have been posted yet.</p>
-    {{end}}
+        {{else}}<a class="button board-sign-in" href="/login">Sign in to post a project</a>{{end}}
+        <div class="project-grid">
+          {{range .Data.Projects}}
+            <article class="board-project panel">
+              <h3>{{.Title}} {{if .Hidden}}<span class="badge">Hidden</span>{{end}}</h3>
+              <p class="plain">{{.Description}}</p>
+              <div class="board-needs">
+                <h4>Help needed</h4>
+                <p class="plain">{{.Needs}}</p>
+              </div>
+              <a class="board-contact" href="{{.Contact}}" rel="noreferrer">Contact project</a>
+              {{if eq .AuthorID $user.ID}}
+                <details class="board-edit">
+                  <summary>Edit your post</summary>
+                  <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}">
+                    <p>Changes appear on the public board immediately.</p>
+                    {{template "projectFields" .}}
+                    <div><button type="submit">Publish changes</button></div>
+                  </form>
+                </details>
+              {{end}}
+              {{if and $admin (not .Hidden)}}
+                <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
+              {{end}}
+            </article>
+          {{else}}
+            <div class="board-empty">
+              <span class="board-sheet" aria-hidden="true"></span>
+              <p>No projects have been posted yet.</p>
+            </div>
+          {{end}}
+        </div>
+      </section>
+      {{with .Data.LiveURL}}
+        <section class="community-live" aria-labelledby="shared-live">
+          <h2 id="shared-live">Live community page</h2>
+          <div class="board-live-frame">
+            <iframe class="preview" title="Live {{$.Data.Page.Title}} page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+          </div>
+        </section>
+      {{end}}
     </div>
-    {{if .User.ID}}
-      <h3>Post a project</h3>
-      <form class="stack panel narrow" method="post" action="{{$path}}/projects">
-        {{template "projectFields" .Data.Blank}}
-        <div><button type="submit">Publish project</button></div>
-      </form>
-    {{else}}<p><a href="/login">Sign in to post a project</a></p>{{end}}
-  </section>
-  {{with .Data.LiveURL}}
-    <section aria-labelledby="shared-live">
-      <h2 id="shared-live">Live community page</h2>
-      <iframe class="preview" title="Live {{$.Data.Page.Title}} page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
-    </section>
-  {{end}}
+  </div>
 {{template "foot" .}}{{end}}
 
 {{define "projectFields"}}

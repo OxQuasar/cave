@@ -31,6 +31,7 @@ type revisionRef struct{ page, revision string }
 type fakeSource struct {
 	pages map[string]store.Page
 	files map[revisionRef]store.Revision
+	gifs  map[revisionRef]map[string][]byte
 	reads []revisionRef
 	err   error
 }
@@ -54,6 +55,13 @@ func (f *fakeSource) Revision(_ context.Context, page, revision string) (store.R
 		return r, store.ErrNotFound
 	}
 	return r, nil
+}
+
+func (f *fakeSource) RevisionImage(_ context.Context, page, revision, name string) (string, []byte, error) {
+	if body, ok := f.gifs[revisionRef{page, revision}][name]; ok {
+		return "image/gif", body, nil
+	}
+	return "", nil, store.ErrNotFound
 }
 
 func newFixture(t *testing.T) (*Server, *fakeSource) {

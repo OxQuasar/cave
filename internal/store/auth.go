@@ -24,7 +24,31 @@ var personalFiles = map[string]string{
 <link rel="stylesheet" href="style.css"><main><h1>My page</h1><p>A private space to try an idea.</p></main>
 <script src="script.js" defer></script></html>
 `,
-	"style.css": "body { font: 1rem system-ui, sans-serif; margin: 2rem; }\n",
+	"style.css": `body {
+  margin: 0;
+  color: #36392e;
+  background: #fbf9f2;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+main {
+  max-width: 44rem;
+  margin: auto;
+  padding: clamp(1.8rem, 7vw, 4rem);
+}
+main::before {
+  content: "";
+  display: block;
+  width: 2.25rem;
+  margin-bottom: 1.5rem;
+  border-top: 3px solid #a75a3c;
+}
+h1 {
+  margin: 0;
+  font: 500 clamp(2.8rem, 9vw, 5rem)/1.08 Georgia, serif;
+  letter-spacing: -.055em;
+}
+p { margin: .8rem 0 0; }
+`,
 	"script.js": "// Add browser interactions here.\n",
 }
 

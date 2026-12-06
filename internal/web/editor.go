@@ -16,6 +16,12 @@ import (
 
 const personalLinksPath = personalPath + "/links"
 
+type settingsView struct {
+	aiStatus
+	Origin string
+	Agent  store.AgentConnection
+}
+
 type pageLink struct{ Title, Path string }
 
 type aiStatus struct{ AIKind, AIProfile string }
@@ -33,6 +39,8 @@ type editorView struct {
 	Home        bool
 	PagePath    string
 	AISelection string
+	AgentCursor int64
+	ImagePaths  []string
 	aiStatus
 }
 
@@ -46,7 +54,8 @@ type reviewView struct {
 	Page                      store.Page
 	Proposal                  store.Proposal
 	Diff, BaseFiles, NewFiles string
-	PreviewURL                string
+	PreviewURL, ImagePrefix   string
+	AddedImages               []string
 	Stale                     bool
 }
 
@@ -83,6 +92,11 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	cursor, err := a.store.AgentCursor(ctx, p.ID)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
 	var active store.Thread
 	if id := r.URL.Query().Get("thread"); id != "" {
 		active, err = a.store.Thread(ctx, id, u.ID)
@@ -99,6 +113,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	data.AgentCursor = cursor
 	a.render(w, http.StatusOK, "personal", view{Title: "My page", User: u, PersonalTab: "page", Data: data})
 }
 
@@ -116,9 +131,14 @@ func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User
 }
 
 func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {
+	agent, err := a.store.AgentConnection(r.Context(), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
 	credential, _ := a.openAIKeys.get(requestSession(r))
 	a.render(w, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}})
+		Data: settingsView{aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}, a.origin, agent}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -184,10 +204,16 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "Saved to your private page."
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
+	case "uploaded":
+		notice = "Image added to your draft. Ask AI chat where to use it."
+	}
+	images, err := a.store.RevisionImagePaths(ctx, p.ID, d.HeadID)
+	if err != nil {
+		return editorView{}, err
 	}
 	credential, selection := a.openAIKeys.get(requestSession(r))
 	return editorView{
-		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
+		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
 		AISelection: selection, aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile},
@@ -402,11 +428,23 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, back)
 		return
 	}
+	baseImages, err := a.store.RevisionImagePaths(ctx, p.ID, base.ID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	candidateImages, err := a.store.RevisionImagePaths(ctx, p.ID, candidate.ID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	added := slices.DeleteFunc(candidateImages, func(path string) bool { return slices.Contains(baseImages, path) })
 	before, after := changedSources(base.Files, candidate.Files)
+	previewURL := a.revisionURL(p.ID, candidate.ID)
 	v := reviewView{
 		Page: p, Proposal: proposal, Diff: draft.Diff(base.Files, candidate.Files),
-		BaseFiles: before, NewFiles: after,
-		PreviewURL: a.revisionURL(p.ID, candidate.ID), Stale: proposal.BaseID != p.LiveID,
+		BaseFiles: before, NewFiles: after, AddedImages: added,
+		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 	}
 	a.render(w, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
 }

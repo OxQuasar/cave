@@ -24,6 +24,7 @@ import (
 type Source interface {
 	GetPageBySlug(context.Context, string) (store.Page, error)
 	Revision(context.Context, string, string) (store.Revision, error)
+	RevisionImage(context.Context, string, string, string) (string, []byte, error)
 }
 
 // Server is the root handler for the dedicated preview listener.
@@ -137,7 +138,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if file == "" {
 		file = "index.html"
 	}
-	if !draft.ValidPath(file) {
+	isImage := store.ValidImagePath(file)
+	if !isImage && !draft.ValidPath(file) {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
@@ -167,6 +169,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pageID, revisionID = p.ID, p.LiveID
 	}
 
+	if isImage {
+		mime, body, err := s.source.RevisionImage(r.Context(), pageID, revisionID, file)
+		if err != nil {
+			respondSourceError(w, r, err)
+			return
+		}
+		respond(w, r, http.StatusOK, mime, string(body))
+		return
+	}
 	rev, err := s.source.Revision(r.Context(), pageID, revisionID)
 	if err != nil {
 		respondSourceError(w, r, err)
@@ -185,7 +196,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// scope: use the configured origin plus the authenticated prefix.
 		prefix := s.origin + "/" + route + "/" + scope + "/"
 		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
-			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix)
+			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/")
 	default:
 		// Opaque-origin modules (including imports) need non-credentialed
 		// CORS. Only successful static asset responses are shared this way.
