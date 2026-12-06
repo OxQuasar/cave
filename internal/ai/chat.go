@@ -9,11 +9,7 @@ import (
 func encodeChat(params map[string]any, history []Message, protocol, upstream string) {
 	messages := make([]map[string]any, 0, len(history))
 	for _, msg := range history {
-		role := msg.Role
-		if protocol == "openai" && role == "system" {
-			role = "developer"
-		}
-		out := map[string]any{"role": role, "content": msg.Content}
+		out := map[string]any{"role": msg.Role, "content": msg.Content}
 		if len(msg.Calls) != 0 {
 			calls := make([]map[string]any, 0, len(msg.Calls))
 			for _, call := range msg.Calls {

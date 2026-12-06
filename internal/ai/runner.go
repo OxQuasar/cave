@@ -15,6 +15,7 @@ type Message struct {
 	Role, Content string
 	Calls         []ToolCall
 	ToolCallID    string
+	responses     []json.RawMessage // Stateless replay within a single Responses run.
 }
 
 type ToolCall struct {
@@ -28,9 +29,10 @@ type Usage struct {
 }
 
 type Turn struct {
-	Text  string
-	Calls []ToolCall
-	Usage *Usage // nil unless both token counts or an exact cost were reported.
+	Text      string
+	Calls     []ToolCall
+	Usage     *Usage // nil unless both token counts or an exact cost were reported.
+	responses []json.RawMessage
 }
 
 // Provider completes one model turn. Call onText synchronously with visible text
@@ -131,7 +133,7 @@ func Run(ctx context.Context, provider Provider, history []Message, files map[st
 		if err != nil {
 			return "", err
 		}
-		messages = append(messages, Message{Role: "assistant", Content: turn.Text, Calls: turn.Calls})
+		messages = append(messages, Message{Role: "assistant", Content: turn.Text, Calls: turn.Calls, responses: turn.responses})
 		messages = append(messages, results...)
 		if err := checkHistory(messages); err != nil {
 			return "", err
@@ -157,6 +159,9 @@ func checkHistory(messages []Message) error {
 	var pending map[string]struct{}
 	for _, m := range messages {
 		n += len(m.Content) + len(m.ToolCallID) + 16
+		for _, item := range m.responses {
+			n += len(item)
+		}
 		if n > maxContext || !utf8.ValidString(m.Content) {
 			return errors.New("AI context is invalid or exceeds the byte limit")
 		}

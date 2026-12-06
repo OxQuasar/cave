@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/draft"
@@ -14,8 +15,10 @@ import (
 )
 
 type personalView struct {
-	Editor editorView
-	Links  []pageLink
+	Editor        editorView
+	Links         []pageLink
+	ChatGPT       bool
+	ChatGPTNotice bool
 }
 
 type pageLink struct{ Title, Path string }
@@ -33,6 +36,7 @@ type editorView struct {
 	Home        bool
 	PagePath    string
 	AISelection string
+	AIKind      string
 }
 
 type proposalsView struct {
@@ -107,7 +111,13 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{Editor: data, Links: links}})
+	chatGPT := a.chatGPTCallback != nil && r.Host == a.appHost
+	if chatGPT {
+		w.Header().Set("Content-Security-Policy", a.csp+"; img-src 'self'")
+	}
+	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{
+		Editor: data, Links: links, ChatGPT: chatGPT, ChatGPTNotice: r.URL.Query().Get("chatgpt") == "connected",
+	}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -174,11 +184,11 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	}
-	_, selection := a.openAIKeys.get(requestSession(r))
+	credential, selection := a.openAIKeys.get(requestSession(r))
 	return editorView{
 		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
-		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, AISelection: selection,
+		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, AISelection: selection, AIKind: credential.kind(),
 	}, nil
 }
 
@@ -210,9 +220,9 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
 }
 
-func (v editorView) OwnOpenAI() bool {
-	return v.AISelection != "" && v.AISelection != defaultChatProvider
-}
+func (v editorView) OwnOpenAI() bool      { return v.AIKind == openAIAPIKey }
+func (v editorView) ChatGPTPlan() bool    { return v.AIKind == chatGPTPlan }
+func (v editorView) ChatGPTExpired() bool { return v.AIKind == chatGPTPlanExpired }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
@@ -232,9 +242,23 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	session := requestSession(r)
-	_, selection := a.openAIKeys.get(session)
-	// Refuse stale tabs after a key is added, removed or replaced. Requests
-	// without a selection can only use the default Cave provider.
+	// Recheck at provider selection, ordered with logout and credential changes.
+	// A revoked session must not be mistaken for an authenticated default one.
+	a.keyChanges.Lock()
+	_, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
+	session.expires = expiry
+	credential, selection := a.openAIKeys.get(session)
+	a.keyChanges.Unlock()
+	if errors.Is(err, store.ErrNotFound) || err == nil && !expiry.After(time.Now().UTC()) {
+		http.Error(w, "Sign in again to chat", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
+	// Refuse stale tabs after a credential is added, removed, or replaced.
+	// Requests without a selection can only use the default Cave provider.
 	expected := r.Header.Get("X-Cave-AI-Selection")
 	if expected == "" {
 		expected = defaultChatProvider
@@ -245,7 +269,12 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	var provider ai.Provider
 	if selection != defaultChatProvider {
-		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection, newProvider: a.config.openAIProvider}
+		if credential.value == "" {
+			http.Error(w, "Your ChatGPT plan connection expired. Reconnect or choose another provider in AI settings.", http.StatusPreconditionFailed)
+			return
+		}
+		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection,
+			newProvider: a.config.openAIProvider, planProvider: a.config.chatGPTProvider}
 	}
 	a.config.Chat(w, r, u, t, provider)
 }

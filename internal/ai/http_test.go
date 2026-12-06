@@ -47,11 +47,7 @@ func verifyWire(t *testing.T, r *http.Request, data map[string]any, protocol str
 		r.Header.Get("Anthropic-Beta") != "" || r.Header.Get("Anthropic-Version") != "" || r.Header.Get("Accept") != "text/event-stream" {
 		t.Error("wrong request method or headers")
 	}
-	tokenField := "max_tokens"
-	if protocol == "openai" {
-		tokenField = "max_completion_tokens"
-	}
-	if data["model"] != "fixture" || data[tokenField] != float64(1000) || data["stream"] != true {
+	if data["model"] != "fixture" || data["max_tokens"] != float64(1000) || data["stream"] != true {
 		t.Error("wrong common request options")
 	}
 	wire, _ := json.Marshal(data)
@@ -87,16 +83,6 @@ func verifyWire(t *testing.T, r *http.Request, data map[string]any, protocol str
 		if data["enable_thinking"] != false {
 			t.Error("SiliconFlow Chat request lacks disabled thinking")
 		}
-	case "openai":
-		for _, field := range []string{"max_tokens", "enable_thinking", "reasoning", "provider", "thinking"} {
-			if _, ok := data[field]; ok {
-				t.Errorf("unexpected OpenAI option: %s", field)
-			}
-		}
-		first := data["messages"].([]any)[0].(map[string]any)
-		if data["store"] != false || data["reasoning_effort"] != "none" || first["role"] != "developer" || first["content"] != draftPrompt {
-			t.Error("wrong OpenAI controls or developer message")
-		}
 	case "openrouter":
 		routing := data["provider"].(map[string]any)
 		if data["reasoning"].(map[string]any)["enabled"] != false || routing["allow_fallbacks"] != false || routing["require_parameters"] != true ||
@@ -107,7 +93,7 @@ func verifyWire(t *testing.T, r *http.Request, data map[string]any, protocol str
 }
 
 func TestHTTPProviderFullRun(t *testing.T) {
-	for _, protocol := range []string{"messages", "chat", "openrouter", "openai"} {
+	for _, protocol := range []string{"messages", "chat", "openrouter"} {
 		t.Run(protocol, func(t *testing.T) {
 			var requests atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

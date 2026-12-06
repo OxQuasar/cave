@@ -208,17 +208,17 @@ func runError(err error) string {
 
 func openAIRunError(err error) string {
 	if errors.Is(err, ai.ErrCredentialChanged) {
-		return "Your OpenAI key changed or expired. Reload before sending another message."
+		return "Your OpenAI connection changed or expired. Reload and check AI settings on your homepage."
 	}
 	var status *ai.HTTPStatusError
 	if errors.As(err, &status) {
 		switch status.Code {
 		case http.StatusUnauthorized:
-			return "OpenAI rejected your API key. Replace or remove it in AI settings on your homepage."
+			return "OpenAI rejected your API key or ChatGPT connection. Check AI settings on your homepage."
 		case http.StatusPaymentRequired, http.StatusTooManyRequests:
-			return "OpenAI rejected the request. Check your API credits, billing, and rate limits before trying again."
+			return "OpenAI rejected the request. Check your plan or API usage limits before trying again."
 		case http.StatusForbidden, http.StatusNotFound:
-			return "OpenAI did not grant access to the model. Check your API project and key permissions."
+			return "OpenAI did not grant access to the model. Check your ChatGPT plan or API project permissions."
 		}
 	}
 	return runError(err)

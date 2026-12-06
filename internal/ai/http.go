@@ -16,16 +16,14 @@ import (
 )
 
 // HTTPProvider speaks SiliconFlow CN Messages ("messages") or Chat Completions
-// ("chat"), OpenRouter ("openrouter"), or direct OpenAI Chat Completions
-// ("openai"). URL must be the trusted full endpoint (HTTPS, or loopback HTTP
-// for fixtures).
-// Key, Model and positive MaxTokens are required. Cave must verify the selected
-// model honors the reasoning/output limits before enabling a paid profile.
+// ("chat"), OpenRouter ("openrouter"), or OpenAI ("responses"). URL must be
+// trusted (HTTPS, or HTTP loopback fixtures). ChatGPT plans omit MaxTokens.
 type HTTPProvider struct {
 	Client                    *http.Client
 	URL, Key, Model, Protocol string
 	MaxTokens                 int
 	OpenRouterUpstream        string // Optional OpenRouter upstream provider slug to pin.
+	chatGPTPlan               bool
 }
 
 var _ Provider = HTTPProvider{}
@@ -45,7 +43,7 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	if err := ctx.Err(); err != nil {
 		return Turn{}, err
 	}
-	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || p.MaxTokens <= 0 {
+	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || (p.MaxTokens <= 0 && !p.chatGPTPlan) {
 		return Turn{}, errors.New("AI HTTP provider requires a key, model and positive token limit")
 	}
 	if len(messages) == 0 {
@@ -62,11 +60,8 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	case "chat", "openrouter":
 		params["max_tokens"] = p.MaxTokens
 		encodeChat(params, messages, p.Protocol, p.OpenRouterUpstream)
-	case "openai":
-		params["max_completion_tokens"] = p.MaxTokens
-		params["reasoning_effort"] = "none"
-		params["store"] = false
-		encodeChat(params, messages, p.Protocol, "")
+	case "responses":
+		p.encodeResponses(params, messages)
 	default:
 		return Turn{}, errors.New("unknown AI HTTP provider protocol")
 	}
@@ -113,10 +108,14 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	}
 	state := streamState{ctx: ctx, onText: onText}
 	sse := newSSE(resp.Body)
-	if p.Protocol == "messages" {
+	switch p.Protocol {
+	case "messages":
 		return streamMessages(sse, &state)
+	case "responses":
+		return streamResponses(sse, &state, p.chatGPTPlan)
+	default:
+		return streamChat(sse, &state, p.Protocol == "openrouter")
 	}
-	return streamChat(sse, &state, p.Protocol == "openrouter")
 }
 
 type sseReader struct {

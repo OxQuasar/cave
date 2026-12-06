@@ -26,7 +26,7 @@
   {{$page := .Page}}
       <h2 id="chat-heading">Private chats</h2>
       <p>Editing your draft of <strong>{{$page.Title}}</strong>.</p>
-      <p>Provider: {{if .OwnOpenAI}}Your OpenAI API key{{else}}Cave default{{end}} · <a href="{{if not .Home}}/personal{{end}}#ai-settings">AI settings</a></p>
+      <p>{{if .ChatGPTPlan}}Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" rel="noreferrer">Manage usage</a>{{else if .ChatGPTExpired}}ChatGPT connection expired{{else}}Provider: {{if .OwnOpenAI}}Your OpenAI API key{{else}}Cave default{{end}}{{end}} · <a href="{{if not .Home}}/personal{{end}}#ai-settings">AI settings</a></p>
       <details>
       <summary>Manage chats</summary>
       <form method="post" action="/pages/{{$page.ID}}/threads{{if .Home}}?from=home{{end}}">
@@ -51,7 +51,7 @@
         </div>
         <form x-cloak @submit.prevent="send" class="stack" method="post" action="/threads/{{.Active.ID}}/run" data-ai-selection="{{.AISelection}}">
           <label>Describe your draft change <textarea x-model="prompt" rows="4" maxlength="4000" required></textarea></label>
-          <div><button type="submit" :disabled="busy">Send</button></div>
+          <div><button type="submit" {{if .ChatGPTExpired}}disabled{{else}}:disabled="busy"{{end}}>Send</button></div>
         </form>
         <p x-cloak x-show="busy" role="status">Assistant is working…</p>
         <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>

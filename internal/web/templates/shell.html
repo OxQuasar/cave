@@ -63,6 +63,12 @@
   </form>
 {{template "foot" .}}{{end}}
 
+{{define "chatGPTAuthorize"}}{{template "head" .}}
+  <h1>Connect your ChatGPT plan</h1>
+  <p><a id="chatgpt-authorize" href="{{.Data}}" rel="noreferrer">Open ChatGPT to authorize Cave</a></p>
+  <script defer src="/static/chatgpt.js"></script>
+{{template "foot" .}}{{end}}
+
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
   <p class="kicker">Private · only you can see this page</p>
@@ -79,14 +85,32 @@
     </section>
     <section id="ai-settings" class="panel narrow" aria-labelledby="ai-settings-heading">
       <h2 id="ai-settings-heading">AI settings</h2>
-      <p><strong>Bring your own OpenAI API key</strong></p>
       {{if .Data.Editor.OwnOpenAI}}
-        <p role="status">Your OpenAI API key is set for this sign-in.</p>
+        <p role="status">Your OpenAI API key is set for this session.</p>
+      {{else if .Data.Editor.ChatGPTPlan}}
+        <p role="status">{{if .Data.ChatGPTNotice}}ChatGPT connected. {{end}}Eligible requests now use your ChatGPT plan.</p>
+      {{else if .Data.Editor.ChatGPTExpired}}
+        <p role="status">Your ChatGPT connection expired. Reconnect or choose another provider to resume chat.</p>
       {{else}}
         <p role="status">Using Cave’s default AI provider.</p>
       {{end}}
+      {{if .Data.ChatGPT}}
+        <h3>Use your ChatGPT plan</h3>
+        <p>Connect ChatGPT for AI requests, not to sign in to Cave. Eligible requests use your ChatGPT plan or credits balance, not Cave’s credits or API billing. Chat context and draft content needed for edits are sent to OpenAI.</p>
+        <p>A successful connection replaces any API key for this Cave session. Cave keeps the connection in memory; reconnect when it expires or after signing out or restarting Cave. <a href="https://chatgpt.com/settings/usage" rel="noreferrer">Manage usage</a></p>
+        <form method="post" action="/personal/chatgpt/start">
+          <button type="submit" class="chatgpt-button" data-oai-siwc-button :disabled="busy"><img src="/static/chatgpt-logo-white.svg" width="21" height="21" alt="">Continue with ChatGPT</button>
+        </form>
+        {{if or .Data.Editor.ChatGPTPlan .Data.Editor.ChatGPTExpired}}
+          <form class="key-removal" method="post" action="/personal/chatgpt/disconnect">
+            <button type="submit" class="secondary" :disabled="busy">Disconnect ChatGPT and use Cave’s provider</button>
+          </form>
+        {{end}}
+        <hr>
+      {{end}}
+      <h3>Bring your own OpenAI API key</h3>
       <p>With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token.</p>
-      <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving the key does not call OpenAI.</p>
+      <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any ChatGPT connection for this session and does not call OpenAI.</p>
       <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
         <label>OpenAI API key <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
         <div><button type="submit" :disabled="busy">{{if .Data.Editor.OwnOpenAI}}Replace key{{else}}Use my key{{end}}</button></div>

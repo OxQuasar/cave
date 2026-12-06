@@ -21,7 +21,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-func TestOpenAIPostgreSQL(t *testing.T) {
+func openWebTestStore(t *testing.T) (context.Context, *store.Store) {
+	t.Helper()
 	dsn := os.Getenv("CAVE_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set CAVE_TEST_DATABASE_URL for PostgreSQL integration")
@@ -31,28 +32,33 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := stdlib.OpenDB(*cfg)
-	defer admin.Close()
+	t.Cleanup(func() { admin.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	schema := fmt.Sprintf("cave_byok_test_%d", time.Now().UTC().UnixNano())
+	t.Cleanup(cancel)
+	schema := fmt.Sprintf("cave_web_test_%d", time.Now().UTC().UnixNano())
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if _, err := admin.ExecContext(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	appCfg := cfg.Copy()
 	appCfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*appCfg)
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	st := store.New(db)
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	return ctx, st
+}
+
+func TestOpenAIPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
 	cookie, hash, err := newToken()
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +84,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	const key = "sk-proj-do-not-leak-fixture"
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key {
+		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Error("incorrect OpenAI endpoint or credential")
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -87,7 +93,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		}
 		if calls.Add(1) == 1 {
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fixture reply\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Fixture reply"}]}]}}`)
 			return
 		}
 		http.Error(w, "upstream may echo secrets: "+key, http.StatusUnauthorized)
@@ -100,7 +106,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	const origin = "https://cave.example"
 	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, Log: log, openAIProvider: func(key string) ai.Provider {
 		p := ai.OpenAI(key)
-		p.URL = upstream.URL + "/v1/chat/completions"
+		p.URL = upstream.URL + "/v1/responses"
 		return p
 	}})
 	request := func(method, path, contentType, body, selection string, status int) *httptest.ResponseRecorder {
