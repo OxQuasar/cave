@@ -252,7 +252,7 @@ def private_flow(guest, admin, author, other, preview, label):
     personal = author.page("/personal")
     check(personal.link("Hacker House") == BOARD and 'id="homepage-links"' in personal.text,
           "personal homepage is missing the shared-page links section")
-    dock = one(personal.attrs("details", **{"class": "chat-dock"}), "fixed chat panel")
+    dock = one(personal.attrs("details", **{"class": "chat-dock"}), "draft chat panel")
     check("open" in dock, "chat panel did not open automatically")
     run = one([attrs["action"] for attrs in personal.attrs("form", method="post")
                if re.fullmatch(f"/threads/{UUID}/run", attrs.get("action", ""))], "ready homepage chat form")

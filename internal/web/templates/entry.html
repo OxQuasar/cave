@@ -1,0 +1,72 @@
+{{define "home"}}{{template "head" .}}
+  <div class="entry-home">
+    <section class="entry-hero" aria-labelledby="entry-title">
+      <img class="entry-landscape" src="/static/cave.webp" alt="" fetchpriority="high">
+      <div class="entry-hero-copy">
+        <h1 id="entry-title">A homepage<br><em>of your own.</em></h1>
+        <p>Build a private space on the web. Describe a change in your agent chat and watch your page update.</p>
+        <a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}Open my homepage{{else}}Sign in{{end}}<span class="entry-arrow" aria-hidden="true"></span></a>
+      </div>
+    </section>
+    <a class="entry-house" href="/shared/hacker-house">
+      <div class="entry-house-copy">
+        <h2>Hacker House</h2>
+        <p>Explore projects and meet people building together.</p>
+      </div>
+      <span class="entry-house-arrow" aria-hidden="true">↗</span>
+    </a>
+  </div>
+{{template "foot" .}}{{end}}
+
+{{define "entryPhoto"}}<div class="entry-photo" aria-hidden="true"></div>{{end}}
+
+{{define "login"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <div class="entry-auth-content">
+      <h1 id="entry-title">Sign in to <em>Cave</em></h1>
+      <p>We’ll email you a one-time sign-in link. Your personal page and chats are private.</p>
+      <form class="entry-form" method="post" action="/login">
+        <label for="entry-email">Email address</label>
+        <input id="entry-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
+        <button type="submit">Send sign-in link<span class="entry-arrow" aria-hidden="true"></span></button>
+      </form>
+    </div>
+    {{template "entryPhoto"}}
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "loginSent"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <div class="entry-auth-content">
+      <h1 id="entry-title">Check your inbox</h1>
+      <p>Open the email and confirm your sign-in. The link expires in 15 minutes.</p>
+      <a class="entry-text-link" href="/login">Use a different email<span class="entry-arrow" aria-hidden="true"></span></a>
+    </div>
+    {{template "entryPhoto"}}
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "confirmLogin"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <div class="entry-auth-content">
+      <h1 id="entry-title">Confirm sign-in</h1>
+      <p>Sign in as <strong>{{.Data.Email}}</strong>. Continue only if you requested this link for your account.</p>
+      <form class="entry-form" method="post" action="/login/confirm">
+        <input type="hidden" name="token" value="{{.Data.Token}}">
+        <button type="submit">Confirm sign-in<span class="entry-arrow" aria-hidden="true"></span></button>
+      </form>
+    </div>
+    {{template "entryPhoto"}}
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "problem"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <div class="entry-auth-content">
+      <h1 id="entry-title">{{.Title}}</h1>
+      <p>{{.Message}}</p>
+      {{if .Back}}<a class="entry-text-link" href="{{.Back}}">Go back<span class="entry-arrow" aria-hidden="true"></span></a>{{else}}<a class="entry-text-link" href="/">Back to Cave<span class="entry-arrow" aria-hidden="true"></span></a>{{end}}
+    </div>
+    {{template "entryPhoto"}}
+  </section>
+{{template "foot" .}}{{end}}

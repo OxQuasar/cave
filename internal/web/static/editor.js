@@ -127,6 +127,7 @@ function editor() {
                 this.pairBusy = false;
             }
         },
+        get shortHead() { return this.head.slice(0, 8); },
         get hasDraftChanges() { return this.base !== this.head; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get previewAvailable() { return this.previewURL !== null; },

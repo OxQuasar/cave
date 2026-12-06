@@ -178,6 +178,14 @@ func TestTrustedHeadersAndVendorArtifact(t *testing.T) {
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src http://127.0.0.1:8081") || !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe-") {
 		t.Fatalf("wrong CSP: %q", csp)
 	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self';") || !strings.Contains(w.Body.String(), `href="/static/entry.css"`) {
+		t.Fatal("landing page must allow and load its local design assets")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/cave.webp", nil))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/webp" {
+		t.Fatalf("cover image: %d %v", w.Code, w.Header())
+	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/vendor/alpine-csp-3.17.5.min.js", nil))
 	digest := sha256.Sum256(w.Body.Bytes())

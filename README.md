@@ -14,7 +14,7 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with AI chat ready in the bottom-right corner. Use **Links → Hacker House** to reach the shared board. Try `Add an introduction` in your homepage chat, or open the Hacker House editor and start a chat there to edit the shared draft. **Fake AI** deterministically adds the prompt to the HTML so the entire preview and publication workflow runs without a paid API key. It is a demo fixture, not a real model.
+Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with the preview, local Agent controls and draft chat. Use **Shared pages → Hacker House** to reach the shared board. Try `Add an introduction` in your homepage chat, or open the Hacker House editor and start a chat there to edit the shared draft. **Fake AI** deterministically adds the prompt to the HTML so the entire preview and publication workflow runs without a paid API key. It is a demo fixture, not a real model.
 
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:
 
@@ -27,7 +27,7 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
 
 On your personal homepage, select **授权并复制给 Agent** and paste the paragraph into the chat you already use. You can append your first edit request to the same message. The paragraph contains your Cave origin, a ten-minute one-time code and the address of the [HTTP protocol guide](internal/web/static/cave-agent.md). An agent with HTTP or terminal access to that origin can pair, read the current files and apply changes. For a localhost site, the agent needs access to your machine's local service.
 
-Keep the homepage open. The preview refreshes when the agent registers a homepage message and again when changed files are saved. **再次复制说明** copies the same paragraph. **重新授权并复制** issues a new code and replaces the prior connection. **断开连接** revokes access.
+Keep the homepage open. The preview refreshes when the agent registers a homepage message and again when changed files are saved. **再次复制说明** copies the same paragraph. Under **连接设置**, **重新授权并复制** issues a new code and replaces the prior connection. **断开连接** revokes access.
 
 ### Start a dedicated Codex CLI or Claude Code session
 

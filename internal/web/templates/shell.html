@@ -3,108 +3,96 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} · Cave</title>
+  <meta name="theme-color" content="#f8f6f0">
+  <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
+  <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
+  {{if or (eq .Screen "home") (eq .Screen "login") (eq .Screen "loginSent") (eq .Screen "confirmLogin") (eq .Screen "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
+  {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
 </head>
 <body>
+<a class="skip-link" href="#content">Skip to content</a>
 <header class="site-header">
   <nav aria-label="Main">
-    <a class="brand" href="/">Cave</a>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
+    <div class="nav-links">
+      {{if .User.ID}}<a href="/personal" {{if eq .Screen "personal"}}aria-current="page"{{end}}>Workspace</a>{{end}}
+      <a href="/shared/hacker-house" {{if eq .Screen "board"}}aria-current="page"{{end}}>Community</a>
+    </div>
     {{if .User.ID}}
-      <a href="/personal">My homepage</a>
-      <form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>
+      <form class="nav-account" method="post" action="/logout"><button type="submit" class="nav-action">Sign out</button></form>
     {{else}}
-      <a href="/login">Sign in</a>
+      <a class="nav-action" href="/login" {{if eq .Screen "login"}}aria-current="page"{{end}}>Sign in</a>
     {{end}}
   </nav>
 </header>
-<main>
+<main id="content">
 {{end}}
 
 {{define "foot"}}</main>
 </body>
 </html>{{end}}
 
-{{define "home"}}{{template "head" .}}
-  <section class="intro">
-    <p class="kicker">Build together</p>
-    <h1>Cave</h1>
-    <p>Find collaborators, share what you’re building, and try website edits in a draft before they go live.</p>
-    <p><a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}Open my homepage{{else}}Sign in{{end}}</a></p>
-  </section>
-{{template "foot" .}}{{end}}
-
-{{define "problem"}}{{template "head" .}}
-  <h1>{{.Title}}</h1>
-  <p>{{.Message}}</p>
-  {{if .Back}}<a href="{{.Back}}">Go back</a>{{else}}<a href="/">Back to Cave</a>{{end}}
-{{template "foot" .}}{{end}}
-
-{{define "login"}}{{template "head" .}}
-  <h1>Sign in to Cave</h1>
-  <p>We’ll email you a one-time sign-in link. Your personal page and chats are private.</p>
-  <form class="stack panel narrow" method="post" action="/login">
-    <label>Email address <input type="email" name="email" maxlength="254" required autocomplete="email"></label>
-    <div><button type="submit">Send sign-in link</button></div>
-  </form>
-{{template "foot" .}}{{end}}
-
-{{define "loginSent"}}{{template "head" .}}
-  <h1>Check your inbox</h1>
-  <p>Open the email, then confirm sign-in. The link expires in 15 minutes.</p>
-{{template "foot" .}}{{end}}
-
-{{define "confirmLogin"}}{{template "head" .}}
-  <h1>Confirm sign-in</h1>
-  <p>Sign in as <strong>{{.Data.Email}}</strong>. Continue only if you requested this link for your account.</p>
-  <form method="post" action="/login/confirm">
-    <input type="hidden" name="token" value="{{.Data.Token}}">
-    <button type="submit">Confirm sign-in</button>
-  </form>
-{{template "foot" .}}{{end}}
-
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
-  <p class="kicker">Private · only you can see this page</p>
-  <h1>My homepage</h1>
-  <p><a href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor</a></p>
+  <header class="workspace-cover">
+    <div class="cover-content">
+      <p class="cover-privacy"><span class="lock-icon" aria-hidden="true"></span>Private workspace</p>
+      <h1>My homepage</h1>
+      <p class="cover-description">Edit your page in chat and see each change here.</p>
+      <a class="cover-action" href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor<span class="arrow" aria-hidden="true"></span></a>
+    </div>
+  </header>
   {{if .Data.Editor.Notice}}<p role="status" class="notice">{{.Data.Editor.Notice}}</p>{{end}}
+  <nav class="workspace-jumps" aria-label="Workspace sections">
+    <a href="#draft-heading">Page preview</a><a href="#connect-agent-heading">Agent</a><a href="#workspace-chat">Chat</a>
+  </nav>
   <div class="page-workspace" data-agent-cursor="{{.Data.AgentCursor}}" data-agent-origin="{{.Data.Origin}}" {{template "editorState" .Data.Editor}}>
-    <section aria-labelledby="homepage-links">
-      <h2 id="homepage-links">Links</h2>
-      <ul class="plain-list">
-        {{range .Data.Links}}<li><a href="{{.Path}}">{{.Title}}</a></li>
-        {{else}}<li>No shared pages yet.</li>{{end}}
-      </ul>
-    </section>
-    <section class="panel" lang="zh-CN" aria-labelledby="connect-agent-heading">
-      <h2 id="connect-agent-heading">在自己的 Agent 里编辑主页</h2>
-      <p>把连接说明粘贴到已有的 Agent 对话，再告诉它你想改什么。Agent 需要能向此站点发送 HTTP 请求。</p>
-      <p>授权允许该 Agent 保存对你个人主页的修改。新授权会替换旧连接，配对码只能使用一次，10 分钟内有效。</p>
-      <div class="actions">
-        <button type="button" x-show="!pairCode" @click="authorizeAndCopy" :disabled="pairBusy">授权并复制给 Agent</button>
-        <button type="button" x-cloak x-show="pairCode" @click="copyAgentInstructions" :disabled="pairBusy">再次复制说明</button>
-        <button type="button" class="secondary" x-cloak x-show="pairCode" @click="authorizeAndCopy" :disabled="pairBusy">重新授权并复制</button>
-        <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">断开连接</button>
-      </div>
-      <label x-cloak :hidden="!pairCode">发给 Agent 的话
-        <textarea data-agent-instructions readonly rows="4" :value="agentInstructions"></textarea>
-      </label>
-      <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
-      <details>
-        <summary>使用终端启动器</summary>
-        <p>下载 <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a>，在下载目录运行其中一条命令。</p>
-        <dl>
-          <dt>Codex CLI</dt><dd><code>python3 cave-agent.py --agent codex {{.Data.Origin}}</code></dd>
-          <dt>Claude Code</dt><dd><code>python3 cave-agent.py {{.Data.Origin}}</code></dd>
-        </dl>
-        <p>在 Codex 中信任工作区，并在 <code>/hooks</code> 中确认两个 Cave 钩子。</p>
-        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">为启动器生成配对码</button>
-        <p x-cloak x-show="pairCode">在终端输入配对码：<code x-text="pairCode"></code></p>
-      </details>
-    </section>
-    <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
-    {{template "editorPreview" .Data.Editor}}
-    {{template "editorDock" .Data.Editor}}
+    <div class="workspace-main">
+      {{template "editorPreview" .Data.Editor}}
+      <section class="shared-pages" aria-labelledby="homepage-links">
+        <h2 id="homepage-links">Shared pages</h2>
+        <ul class="plain-list">
+          {{range .Data.Links}}<li><a href="{{.Path}}"><span class="page-symbol" aria-hidden="true"></span>{{.Title}}<span class="arrow" aria-hidden="true"></span></a></li>
+          {{else}}<li>No shared pages yet.</li>{{end}}
+        </ul>
+      </section>
+    </div>
+    <div class="workspace-tools">
+      <section class="agent-card" lang="zh-CN" aria-labelledby="connect-agent-heading">
+        <span class="terminal-mark" aria-hidden="true">›_</span>
+        <h2 id="connect-agent-heading">连接本地 Agent</h2>
+        <p>把连接说明粘贴到你正在用的 Agent 对话，就能在那里直接编辑这个主页。</p>
+        <p class="pair-scope">授权会替换旧连接。配对码限用一次，10 分钟内有效。</p>
+        <div class="pair-actions">
+          <button class="pair-primary" type="button" x-show="!pairCode" @click="authorizeAndCopy" :disabled="pairBusy"><span class="copy-icon" aria-hidden="true"></span>授权并复制给 Agent</button>
+          <button class="pair-primary" type="button" x-cloak x-show="pairCode" @click="copyAgentInstructions" :disabled="pairBusy"><span class="copy-icon" aria-hidden="true"></span>再次复制说明</button>
+        </div>
+        <label class="instructions-label" x-cloak :hidden="!pairCode">发给 Agent 的话
+          <textarea data-agent-instructions readonly rows="4" :value="agentInstructions"></textarea>
+        </label>
+        <p class="pair-feedback" x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
+        <details class="agent-options">
+          <summary>连接设置</summary>
+          <p>Agent 需要能向本站发送 HTTP 请求。<a href="/static/cave-agent.md">查看 Agent API 说明</a></p>
+          <div class="actions">
+            <button type="button" class="secondary" x-cloak x-show="pairCode" @click="authorizeAndCopy" :disabled="pairBusy">重新授权并复制</button>
+            <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">断开连接</button>
+          </div>
+        </details>
+        <details class="agent-options">
+          <summary>使用终端启动器</summary>
+          <p>下载 <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a>，在下载目录运行其中一条命令。</p>
+          <dl class="commands">
+            <dt>Codex CLI</dt><dd><code>python3 cave-agent.py --agent codex {{.Data.Origin}}</code></dd>
+            <dt>Claude Code</dt><dd><code>python3 cave-agent.py {{.Data.Origin}}</code></dd>
+          </dl>
+          <p>在 Codex 中信任工作区，并在 <code>/hooks</code> 中确认两个 Cave 钩子。</p>
+          <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">为启动器生成配对码</button>
+          <p x-cloak x-show="pairCode">在终端输入配对码：<code x-text="pairCode"></code></p>
+        </details>
+      </section>
+      <div id="workspace-chat">{{template "editorDock" .Data.Editor}}</div>
+    </div>
   </div>
 {{template "foot" .}}{{end}}

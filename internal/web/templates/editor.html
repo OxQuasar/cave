@@ -1,8 +1,11 @@
 {{define "editor"}}{{template "head" .}}
   {{$page := .Data.Page}}
   <script type="module" src="/static/editor.js"></script>
-  <p class="kicker">{{if eq $page.Kind "shared"}}Shared page · edits are private until approved{{else}}Private page · only you can view or apply changes{{end}}</p>
-  <h1>Edit {{$page.Title}}</h1>
+  <header class="editor-heading">
+    <p class="kicker">{{if eq $page.Kind "shared"}}Shared page · private draft{{else}}Private page{{end}}</p>
+    <h1>Edit {{$page.Title}}</h1>
+    <a class="back-link" href="{{.Data.PagePath}}">Back to page</a>
+  </header>
   {{if .Data.Notice}}<p role="status" class="notice">{{.Data.Notice}}</p>{{end}}
   <div class="page-workspace" {{template "editorState" .Data}}>
     {{template "editorPreview" .Data}}
@@ -12,8 +15,8 @@
 
 {{define "editorDock"}}
   <details class="chat-dock" open>
-    <summary>AI chat</summary>
-    <section class="chat-dock-content" aria-labelledby="chat-heading">{{template "editorChat" .}}</section>
+    <summary><span class="chat-icon" aria-hidden="true"></span>Draft chat</summary>
+    <div class="chat-dock-content">{{template "editorChat" .}}</div>
   </details>
 {{end}}
 
@@ -24,81 +27,99 @@
 {{define "editorChat"}}
   {{$data := .}}
   {{$page := .Page}}
-      <h2 id="chat-heading">Private chats</h2>
-      <p>Editing your draft of <strong>{{$page.Title}}</strong>.</p>
-      <details>
-      <summary>Manage chats</summary>
+  {{if or .Threads .Active.ID}}<details class="chat-history">
+    <summary>Manage chats</summary>
+    {{if .Active.ID}}
       <form method="post" action="/pages/{{$page.ID}}/threads{{if .Home}}?from=home{{end}}">
         <button type="submit" class="secondary">New chat</button>
       </form>
-      {{if .Threads}}
-        <ul class="thread-list">
-        {{range .Threads}}
-          <li><a href="{{if $data.Home}}/personal?thread={{.ID}}{{else}}/threads/{{.ID}}{{end}}" {{if eq .ID $data.Active.ID}}aria-current="page"{{end}}>Chat <code>{{.ID}}</code></a></li>
-        {{end}}
-        </ul>
+    {{end}}
+    {{if .Threads}}
+      <ul class="thread-list">
+      {{range .Threads}}
+        <li><a href="{{if $data.Home}}/personal?thread={{.ID}}{{else}}/threads/{{.ID}}{{end}}" {{if eq .ID $data.Active.ID}}aria-current="page"{{end}}>Chat <code>{{printf "%.8s" .ID}}</code></a></li>
       {{end}}
-      </details>
-      {{if .Active.ID}}
-        <div class="transcript" aria-live="polite">
-        {{range .Messages}}
-          <article class="message"><strong>{{if eq .Role "user"}}You{{else}}Assistant{{end}}</strong><p class="plain">{{.Content}}</p></article>
-        {{end}}
-        <template x-for="message in messages" :key="message.id">
-          <article class="message"><strong x-text="message.role"></strong><p class="plain" x-text="message.text"></p></article>
-        </template>
-        </div>
-        <form x-cloak @submit.prevent="send" class="stack" method="post" action="/threads/{{.Active.ID}}/run">
-          <label>Describe your draft change <textarea x-model="prompt" rows="4" maxlength="4000" required></textarea></label>
-          <div><button type="submit" :disabled="busy">Send</button></div>
-        </form>
-        <p x-cloak x-show="busy" role="status">Assistant is working…</p>
-        <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>
-        <noscript><p>Enable JavaScript to chat. The draft and review controls still work without it.</p></noscript>
-      {{else}}<p>Start a new chat or open an existing one to edit the draft.</p>{{end}}
+      </ul>
+    {{end}}
+  </details>{{end}}
+  {{if .Active.ID}}
+    <div class="transcript" aria-live="polite">
+    {{range .Messages}}
+      <article class="message"><strong>{{if eq .Role "user"}}You{{else}}Assistant{{end}}</strong><p class="plain">{{.Content}}</p></article>
+    {{end}}
+    <template x-for="message in messages" :key="message.id">
+      <article class="message"><strong x-text="message.role"></strong><p class="plain" x-text="message.text"></p></article>
+    </template>
+    </div>
+    <form x-cloak @submit.prevent="send" class="chat-compose" method="post" action="/threads/{{.Active.ID}}/run">
+      <label>Describe your draft change<textarea x-model="prompt" rows="3" maxlength="4000" placeholder="Add an introduction to my page…" required></textarea></label>
+      <button type="submit" :disabled="busy">Send<span class="arrow" aria-hidden="true"></span></button>
+    </form>
+    <p x-cloak x-show="busy" role="status">Assistant is working…</p>
+    <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>
+    <noscript><p>Enable JavaScript to chat about your draft.</p></noscript>
+  {{else}}
+    <p>{{if .Threads}}Open an existing chat or start one to edit your draft.{{else}}Start a private chat to edit your draft.{{end}}</p>
+    <form method="post" action="/pages/{{$page.ID}}/threads{{if .Home}}?from=home{{end}}">
+      <button type="submit">Start a chat<span class="arrow" aria-hidden="true"></span></button>
+    </form>
+  {{end}}
 {{end}}
 
 {{define "editorPreview"}}
-    {{$page := .Page}}
-    <section aria-labelledby="draft-heading">
-      <h2 id="draft-heading">{{if .Home}}My private page{{else}}Draft preview{{end}}</h2>
-      {{if .Home}}<p x-show="hasDraftChanges" x-cloak>You’re viewing a draft. Apply it to save it as your private homepage.</p>{{end}}
-      <p>Draft revision: <code x-text="head">{{.Draft.HeadID}}</code></p>
+  {{$page := .Page}}
+  <section class="preview-card" aria-labelledby="draft-heading">
+    <div class="preview-title">
+      <h2 id="draft-heading">{{if .Home}}Page preview{{else}}Draft preview{{end}}</h2>
+      {{if eq $page.Kind "personal"}}<span class="privacy-label"><span class="lock-icon" aria-hidden="true"></span>Only you</span>{{end}}
+    </div>
+    {{if .Home}}<p class="agent-status" x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>{{end}}
+    <div class="browser-frame">
+      <div class="browser-bar"><span class="window-dots" aria-hidden="true"></span><span>{{.PagePath}}</span></div>
       {{if .PreviewSite}}
         <iframe class="preview" data-draft-frame title="{{if .Home}}Your private page preview{{else}}Current draft preview{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
-                {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
-        <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
-      {{else}}<p>Preview unavailable.</p>{{end}}
-      {{if .Stale}}
-        <div class="panel warning">
-          <h3>This draft is out of date</h3>
-          <p>The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is.</p>
-          <details>
-            <summary>Discard stale draft and restart</summary>
-            <form class="stack" method="post" action="/pages/{{$page.ID}}/draft/restart{{if .Home}}?from=home{{end}}">
-              {{template "editorRevision" .}}
-              <label class="checkbox"><input type="checkbox" name="confirmation" value="discard" required> I understand this replaces my draft with the latest live version. Chats and submitted proposals will be kept.</label>
-              <div><button class="danger" type="submit" :disabled="busy">Discard draft and restart</button></div>
-            </form>
-          </details>
-        </div>
-      {{else}}
+              {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
+        <p class="unavailable" {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
+      {{else}}<p class="unavailable">Preview unavailable.</p>{{end}}
+    </div>
+    <div class="preview-meta">
+      <details class="revision-detail">
+        <summary>Revision <code x-text="shortHead">{{printf "%.8s" .Draft.HeadID}}</code></summary>
+        <code x-text="head">{{.Draft.HeadID}}</code>
+      </details>
+      {{if not .Stale}}
         {{if eq $page.Kind "shared"}}
-          <p>Submit this exact revision for admin review. It won’t change the public page now.</p>
           <form method="post" action="/pages/{{$page.ID}}/draft/submit">
             {{template "editorRevision" .}}
             <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Submit for review</button>
           </form>
         {{else}}
-          <p>Apply this exact revision to your personal page. It will still be private.</p>
           <form method="post" action="/pages/{{$page.ID}}/draft/apply{{if .Home}}?from=home{{end}}">
             {{template "editorRevision" .}}
             <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Apply to my page</button>
           </form>
         {{end}}
       {{end}}
-      {{if not .Home}}<p><a href="{{.PagePath}}">Back to page</a></p>{{end}}
-    </section>
+    </div>
+    {{if .Stale}}
+      <div class="panel warning">
+        <h3>This draft is out of date</h3>
+        <p>The live page has changed. Restart from the latest version before publishing or submitting edits.</p>
+        <details>
+          <summary>Discard stale draft and restart</summary>
+          <form class="stack" method="post" action="/pages/{{$page.ID}}/draft/restart{{if .Home}}?from=home{{end}}">
+            {{template "editorRevision" .}}
+            <label class="checkbox"><input type="checkbox" name="confirmation" value="discard" required> I understand this replaces my draft with the latest live version. Chats and submitted proposals will be kept.</label>
+            <div><button class="danger" type="submit" :disabled="busy">Discard draft and restart</button></div>
+          </form>
+        </details>
+      </div>
+    {{else if eq $page.Kind "shared"}}
+      <p class="draft-note">An admin reviews your changes before they appear on the shared page.</p>
+    {{else}}
+      <p class="draft-note" x-show="hasDraftChanges" x-cloak>Apply this draft to save it as your private homepage.</p>
+    {{end}}
+  </section>
 {{end}}
 
 {{define "editorRevision"}}
