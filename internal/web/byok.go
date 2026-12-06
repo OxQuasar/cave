@@ -17,11 +17,13 @@ import (
 
 const (
 	openAIKeyPath       = personalPath + "/openai-key"
+	codexTokenPath      = personalPath + "/codex-token"
+	aiSettings          = personalPath + "#ai-settings"
 	maxOpenAIKeys       = 1024
 	defaultChatProvider = "default"
 	openAIAPIKey        = "OpenAI API key"
-	chatGPTPlan         = "ChatGPT plan"
-	chatGPTPlanExpired  = "ChatGPT plan expired"
+	codexOAuth          = "Codex OAuth"
+	codexExpired        = "Codex token expired"
 )
 
 // Accept project and legacy API keys, not OAuth tokens or arbitrary headers.
@@ -37,8 +39,8 @@ type openAIKeys struct {
 
 type openAICredential struct {
 	value   string
-	model   string    // Non-empty only for a ChatGPT plan.
-	expires time.Time // Optional provider lifetime, independent of the Cave session.
+	account string    // Optional account header for a Codex token.
+	expires time.Time // Nonzero only for a Codex token.
 }
 
 type openAIKey struct {
@@ -49,11 +51,11 @@ type openAIKey struct {
 }
 
 func (c openAICredential) kind() string {
-	if c.model != "" {
+	if !c.expires.IsZero() {
 		if c.value == "" {
-			return chatGPTPlanExpired
+			return codexExpired
 		}
-		return chatGPTPlan
+		return codexOAuth
 	}
 	if c.value != "" {
 		return openAIAPIKey
@@ -64,11 +66,10 @@ func (c openAICredential) kind() string {
 // openAIRun resolves the same key before every model turn. Revoking it does
 // not undo an already-started request, but it prevents later paid tool turns.
 type openAIRun struct {
-	keys         *openAIKeys
-	session      sessionInfo
-	selection    string
-	newProvider  func(string) ai.Provider
-	planProvider func(string, string) ai.Provider
+	keys        *openAIKeys
+	session     sessionInfo
+	selection   string
+	newProvider func(string) ai.Provider
 }
 
 func (p openAIRun) Turn(ctx context.Context, history []ai.Message, onText func(string) error) (ai.Turn, error) {
@@ -76,8 +77,8 @@ func (p openAIRun) Turn(ctx context.Context, history []ai.Message, onText func(s
 	if c.value == "" || selection != p.selection {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
-	if c.model != "" {
-		return p.planProvider(c.value, c.model).Turn(ctx, history, onText)
+	if !c.expires.IsZero() {
+		return ai.OpenAICodex(c.value, c.account).Turn(ctx, history, onText)
 	}
 	return p.newProvider(c.value).Turn(ctx, history, onText)
 }
@@ -141,14 +142,12 @@ func (k *openAIKeys) remove(hash [sha256.Size]byte) {
 	k.delete(hash)
 }
 
-func (k *openAIKeys) removeKind(hash [sha256.Size]byte, plan bool) bool {
+func (k *openAIKeys) removeKind(hash [sha256.Size]byte, codex bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if e := k.entries[hash]; e != nil && (e.model != "") == plan {
+	if e := k.entries[hash]; e != nil && (!e.expires.IsZero()) == codex {
 		k.delete(hash)
-		return true
 	}
-	return false
 }
 
 // delete requires mu.
@@ -178,9 +177,13 @@ func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User
 		a.problem(w, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", personalPath)
 		return
 	}
-	saved, err := a.setOpenAIKey(r.Context(), requestSession(r), key)
+	a.saveCredential(w, r, u, openAICredential{value: key})
+}
+
+func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential openAICredential) {
+	saved, err := a.setOpenAIKey(r.Context(), requestSession(r), credential)
 	if errors.Is(err, store.ErrNotFound) {
-		a.problem(w, http.StatusUnauthorized, u, "Sign in again to set an API key.", "/login")
+		a.problem(w, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
 		return
 	}
 	if err != nil {
@@ -188,33 +191,24 @@ func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	if !saved {
-		a.problem(w, http.StatusServiceUnavailable, u, "Cave could not set the key for this session. Sign in again or try later.", personalPath)
+		a.problem(w, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", personalPath)
 		return
 	}
-	http.Redirect(w, r, personalPath+"#ai-settings", http.StatusSeeOther)
+	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
 }
 
 // Parse the body before locking. Recheck the session under the same lock
 // that revokes it so a delayed form submission cannot reinsert a signed-out key.
-func (a *app) setOpenAIKey(ctx context.Context, s sessionInfo, key string) (bool, error) {
+func (a *app) setOpenAIKey(ctx context.Context, s sessionInfo, credential openAICredential) (bool, error) {
 	a.keyChanges.Lock()
 	defer a.keyChanges.Unlock()
 	if _, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC()); err != nil {
 		return false, err
 	}
-	if !a.openAIKeys.save(s, openAICredential{value: key}) {
-		return false, nil
-	}
-	a.cancelChatGPT(s.hash)
-	return true, nil
+	return a.openAIKeys.save(s, credential), nil
 }
 
 func (a *app) removeOpenAIKey(w http.ResponseWriter, r *http.Request, _ store.User) {
-	hash := requestSession(r).hash
-	a.keyChanges.Lock()
-	if a.openAIKeys.removeKind(hash, false) {
-		a.cancelChatGPT(hash)
-	}
-	a.keyChanges.Unlock()
+	a.openAIKeys.removeKind(requestSession(r).hash, false)
 	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
 }

@@ -12,11 +12,13 @@ import (
 )
 
 func TestOpenAIResponsesDraft(t *testing.T) {
-	for _, plan := range []bool{false, true} {
-		t.Run(fmt.Sprintf("plan=%v", plan), func(t *testing.T) {
+	for _, codex := range []bool{false, true} {
+		t.Run(fmt.Sprintf("codex=%v", codex), func(t *testing.T) {
 			p := OpenAI("fixture-key")
-			if plan {
-				p = OpenAIPlan("fixture-oauth-token", "gpt-6.2-sol")
+			account := ""
+			if codex {
+				account = "fixture-account"
+				p = OpenAICodex("fixture-oauth-token", account)
 			}
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -26,15 +28,15 @@ func TestOpenAIResponsesDraft(t *testing.T) {
 				}
 				tools, _ := json.Marshal(body["tools"])
 				_, cap := body["max_output_tokens"]
-				if cap == plan || strings.Contains(string(tools), `"namespace"`) != plan || !strings.Contains(string(tools), `"strict":false`) {
+				_, instructions := body["instructions"]
+				if cap == codex || instructions != codex || r.Header.Get("ChatGPT-Account-ID") != account || !strings.Contains(string(tools), `"strict":false`) {
 					t.Error("invalid auth-specific options")
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if calls.Add(1) == 1 {
 					call := map[string]any{"type": "function_call", "call_id": "call_edit", "name": "apply", "arguments": draftWrite}
 					output := []map[string]any{}
-					if plan {
-						call["namespace"] = draftNamespace
+					if codex {
 						output = append(output, map[string]any{"type": "reasoning", "id": "rs_1", "encrypted_content": "opaque", "summary": []any{}})
 					}
 					items, _ := json.Marshal(append(output, call))
@@ -43,7 +45,7 @@ func TestOpenAIResponsesDraft(t *testing.T) {
 				}
 				input, _ := json.Marshal(body["input"])
 				s := string(input)
-				if !strings.Contains(s, `"type":"function_call_output"`) || !strings.Contains(s, `"call_id":"call_edit"`) || !strings.Contains(s, `"role":"developer"`) || strings.Contains(s, `"encrypted_content":"opaque"`) != plan {
+				if !strings.Contains(s, `"type":"function_call_output"`) || !strings.Contains(s, `"call_id":"call_edit"`) || !strings.Contains(s, `"role":"developer"`) || strings.Contains(s, `"encrypted_content":"opaque"`) != codex {
 					t.Errorf("invalid stateless tool replay: %s", s)
 				}
 				sendFrames(w, `{"type":"response.output_text.delta","delta":"Done."}`,
@@ -73,7 +75,7 @@ func TestResponsesIncompleteDoesNotExecuteTool(t *testing.T) {
 		if tail != "" {
 			frames += "data: " + tail + "\n\n"
 		}
-		if turn, err := streamResponses(newSSE(strings.NewReader(frames)), &streamState{ctx: context.Background()}, false); err == nil || len(turn.Calls) != 0 {
+		if turn, err := streamResponses(newSSE(strings.NewReader(frames)), &streamState{ctx: context.Background()}); err == nil || len(turn.Calls) != 0 {
 			t.Fatalf("incomplete stream returned a consumable turn: %+v, %v", turn, err)
 		}
 	}

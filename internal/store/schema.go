@@ -15,44 +15,18 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, statements := range [][]string{schemaV1, schemaV2} {
-			version := i + 1
-			var applied bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
-				return err
-			}
-			if applied {
-				continue
-			}
-			for j, statement := range statements {
-				if _, err := tx.ExecContext(ctx, statement); err != nil {
-					return fmt.Errorf("migration %d, statement %d: %w", version, j+1, err)
-				}
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES ($1)`, version); err != nil {
-				return err
+		var applied bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = 1)`).Scan(&applied); err != nil || applied {
+			return err
+		}
+		for i, statement := range schemaV1 {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("migration 1, statement %d: %w", i+1, err)
 			}
 		}
-		return nil
+		_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES (1)`)
+		return err
 	})
-}
-
-var schemaV2 = []string{
-	`CREATE TABLE chatgpt_installation (
-		singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-		host_id uuid NOT NULL DEFAULT gen_random_uuid()
-	)`,
-}
-
-// ChatGPTHostID gets or creates the local installation's non-secret random ID.
-// Call only when local ChatGPT connections are enabled. No credentials live here.
-func (s *Store) ChatGPTHostID(ctx context.Context) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO chatgpt_installation DEFAULT VALUES
-		ON CONFLICT (singleton) DO UPDATE SET singleton = EXCLUDED.singleton
-		RETURNING host_id::text`).Scan(&id)
-	return id, err
 }
 
 var schemaV1 = []string{

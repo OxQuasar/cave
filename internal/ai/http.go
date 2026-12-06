@@ -17,13 +17,14 @@ import (
 
 // HTTPProvider speaks SiliconFlow CN Messages ("messages") or Chat Completions
 // ("chat"), OpenRouter ("openrouter"), or OpenAI ("responses"). URL must be
-// trusted (HTTPS, or HTTP loopback fixtures). ChatGPT plans omit MaxTokens.
+// trusted (HTTPS, or HTTP loopback fixtures). Codex requests omit MaxTokens.
 type HTTPProvider struct {
 	Client                    *http.Client
 	URL, Key, Model, Protocol string
 	MaxTokens                 int
 	OpenRouterUpstream        string // Optional OpenRouter upstream provider slug to pin.
-	chatGPTPlan               bool
+	codex                     bool
+	codexAccount              string
 }
 
 var _ Provider = HTTPProvider{}
@@ -43,7 +44,7 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	if err := ctx.Err(); err != nil {
 		return Turn{}, err
 	}
-	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || (p.MaxTokens <= 0 && !p.chatGPTPlan) {
+	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || (p.MaxTokens <= 0 && !p.codex) {
 		return Turn{}, errors.New("AI HTTP provider requires a key, model and positive token limit")
 	}
 	if len(messages) == 0 {
@@ -88,6 +89,9 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	req.Header.Set("Authorization", "Bearer "+p.Key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
+	if p.codex && p.codexAccount != "" {
+		req.Header.Set("ChatGPT-Account-ID", p.codexAccount)
+	}
 	client := http.DefaultClient
 	if p.Client != nil {
 		client = p.Client
@@ -112,7 +116,7 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	case "messages":
 		return streamMessages(sse, &state)
 	case "responses":
-		return streamResponses(sse, &state, p.chatGPTPlan)
+		return streamResponses(sse, &state)
 	default:
 		return streamChat(sse, &state, p.Protocol == "openrouter")
 	}

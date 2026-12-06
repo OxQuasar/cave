@@ -12,14 +12,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/OxQuasar/cave/internal/ai"
-	"github.com/OxQuasar/cave/internal/siwc"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -29,10 +27,7 @@ type Config struct {
 	Log                *slog.Logger
 	PreviewLink        func(pageID, revisionID string) string
 	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread, ai.Provider)
-	ChatGPTHostID      string                   // Non-secret installation ID. Empty disables the local flow.
 	openAIProvider     func(string) ai.Provider // Allows a local fixture without changing the public endpoint.
-	chatGPTProvider    func(token, model string) ai.Provider
-	chatGPTClient      chatGPTClient
 }
 
 //go:embed templates/*.html static
@@ -47,10 +42,7 @@ type app struct {
 	cookieName           string
 	secure               bool
 	openAIKeys           openAIKeys
-	keyChanges           sync.Mutex // Orders credential changes, OAuth state, and session revocation.
-	appHost              string
-	chatGPTCallback      *url.URL
-	chatGPTAttempts      map[string]*chatGPTAttempt // guarded by keyChanges
+	keyChanges           sync.Mutex // Orders key saves against session revocation.
 }
 
 type view struct {
@@ -67,12 +59,6 @@ func New(s *store.Store, c Config) http.Handler {
 	}
 	if c.openAIProvider == nil {
 		c.openAIProvider = func(key string) ai.Provider { return ai.OpenAI(key) }
-	}
-	if c.chatGPTProvider == nil {
-		c.chatGPTProvider = func(token, model string) ai.Provider { return ai.OpenAIPlan(token, model) }
-	}
-	if c.chatGPTClient == nil {
-		c.chatGPTClient = siwc.Client{}
 	}
 	a := &app{store: s, config: c}
 	if err := a.configure(); err != nil {
@@ -100,6 +86,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
 	mux.HandleFunc("POST "+openAIKeyPath, a.route(true, a.saveOpenAIKey))
 	mux.HandleFunc("POST "+openAIKeyPath+"/remove", a.route(true, a.removeOpenAIKey))
+	mux.HandleFunc("POST "+codexTokenPath, a.route(true, a.saveCodexToken))
+	mux.HandleFunc("POST "+codexTokenPath+"/remove", a.route(true, a.removeCodexToken))
 	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
 	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
 	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
@@ -117,13 +105,6 @@ func (a *app) configure() error {
 		return fmt.Errorf("AppURL must be an HTTP(S) origin")
 	}
 	a.origin = u.String()
-	a.appHost = u.Host
-	if a.config.ChatGPTHostID != "" {
-		a.chatGPTCallback, err = ChatGPTCallbackURL(a.origin)
-		if err != nil {
-			return err
-		}
-	}
 	a.secure = u.Scheme == "https"
 	a.cookieName = "__Host-cave_session"
 	if !a.secure {
@@ -199,20 +180,12 @@ func securityHeaders(w http.ResponseWriter, csp string) {
 func (a *app) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w, a.csp)
-		oauth := strings.HasPrefix(path.Clean(r.URL.Path), chatGPTPath) || strings.HasPrefix(r.URL.Path, chatGPTPath)
-		if oauth {
-			w.Header().Set("Referrer-Policy", "no-referrer")
-		}
 		if r.Method == http.MethodPost {
 			origins := r.Header.Values("Origin")
 			if len(origins) != 1 || origins[0] != a.origin {
 				http.Error(w, "A same-origin request is required", http.StatusForbidden)
 				return
 			}
-		}
-		if oauth {
-			a.chatGPTRoute(w, r)
-			return
 		}
 		next.ServeHTTP(w, r)
 	})

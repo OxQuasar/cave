@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const draftNamespace = "draft"
+const codexInstructions = "Follow the instructions in the leading developer message."
 
 func (p HTTPProvider) encodeResponses(params map[string]any, history []Message) {
 	input := make([]any, 0, len(history))
@@ -27,11 +27,7 @@ func (p HTTPProvider) encodeResponses(params map[string]any, history []Message) 
 				input = append(input, map[string]any{"role": role, "content": m.Content})
 			}
 			for _, call := range m.Calls {
-				item := map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": string(call.Input)}
-				if p.chatGPTPlan {
-					item["namespace"] = draftNamespace
-				}
-				input = append(input, item)
+				input = append(input, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": string(call.Input)})
 			}
 		}
 	}
@@ -39,11 +35,12 @@ func (p HTTPProvider) encodeResponses(params map[string]any, history []Message) 
 	for _, def := range draftTools {
 		tools = append(tools, map[string]any{"type": "function", "name": def.Name, "description": def.Description, "parameters": def.InputSchema, "strict": false})
 	}
-	if p.chatGPTPlan {
-		params["tools"] = []map[string]any{{"type": "namespace", "name": draftNamespace, "description": "Read and edit the authorized Cave webpage draft.", "tools": tools}}
+	params["tools"] = tools
+	if p.codex {
+		params["instructions"] = codexInstructions
+		params["include"] = []string{"reasoning.encrypted_content"}
 		params["reasoning"] = map[string]string{"effort": "low"}
 	} else {
-		params["tools"] = tools
 		params["max_output_tokens"] = p.MaxTokens
 		params["reasoning"] = map[string]string{"effort": "none"}
 	}
@@ -66,7 +63,7 @@ type responsesEvent struct {
 
 // Use the ordered terminal output for tool calls and reasoning replay, not
 // partial argument deltas. Only text/refusal deltas are rendered live.
-func streamResponses(sse *sseReader, s *streamState, plan bool) (Turn, error) {
+func streamResponses(sse *sseReader, s *streamState) (Turn, error) {
 	for {
 		kind, data, err := sse.next(s.ctx)
 		if err != nil {
@@ -82,14 +79,14 @@ func streamResponses(sse *sseReader, s *streamState, plan bool) (Turn, error) {
 				return Turn{}, err
 			}
 		case "response.completed":
-			return finishResponses(s, e, plan)
+			return finishResponses(s, e)
 		case "response.failed", "response.incomplete", "response.cancelled", "error":
 			return Turn{Usage: normalizedUsage(e.Response.Usage.Input, e.Response.Usage.Output, "")}, errors.New("Responses request did not complete")
 		}
 	}
 }
 
-func finishResponses(s *streamState, e responsesEvent, plan bool) (Turn, error) {
+func finishResponses(s *streamState, e responsesEvent) (Turn, error) {
 	failed := Turn{Usage: normalizedUsage(e.Response.Usage.Input, e.Response.Usage.Output, "")}
 	invalid := errors.New("invalid Responses terminal output")
 	if e.Response.Status != "completed" || len(e.Response.Output) == 0 {
@@ -131,7 +128,7 @@ func finishResponses(s *streamState, e responsesEvent, plan bool) (Turn, error) 
 			}
 		case "function_call":
 			// Call status is optional, but an explicit nonterminal status is invalid.
-			if (item.Status != "" && item.Status != "completed") || (!plan && item.Namespace != "") || (plan && item.Namespace != draftNamespace) {
+			if (item.Status != "" && item.Status != "completed") || item.Namespace != "" {
 				return failed, invalid
 			}
 			calls = append(calls, ToolCall{ID: item.CallID, Name: item.Name, Input: json.RawMessage(item.Arguments)})

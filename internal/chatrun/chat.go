@@ -214,7 +214,7 @@ func openAIRunError(err error) string {
 	if errors.As(err, &status) {
 		switch status.Code {
 		case http.StatusUnauthorized:
-			return "OpenAI rejected your API key or ChatGPT connection. Check AI settings on your homepage."
+			return "OpenAI rejected your API key or Codex token. Check AI settings on your homepage."
 		case http.StatusPaymentRequired, http.StatusTooManyRequests:
 			return "OpenAI rejected the request. Check your plan or API usage limits before trying again."
 		case http.StatusForbidden, http.StatusNotFound:

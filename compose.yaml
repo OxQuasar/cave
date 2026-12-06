@@ -12,8 +12,6 @@ services:
       CAVE_SMTP_ADDR: mailpit:1025
       CAVE_ADMIN_EMAIL: ${CAVE_ADMIN_EMAIL:-admin@cave.test}
       CAVE_AI_PROVIDER: fake
-      # Only for the local demo: the app port below must stay loopback-published.
-      CAVE_CHATGPT: ${CAVE_CHATGPT:-loopback-published}
     ports:
       - "127.0.0.1:${CAVE_APP_PORT:-8080}:8080"
       - "127.0.0.1:${CAVE_PREVIEW_PORT:-8081}:8081"

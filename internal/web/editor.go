@@ -15,10 +15,8 @@ import (
 )
 
 type personalView struct {
-	Editor        editorView
-	Links         []pageLink
-	ChatGPT       bool
-	ChatGPTNotice bool
+	Editor editorView
+	Links  []pageLink
 }
 
 type pageLink struct{ Title, Path string }
@@ -111,13 +109,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	chatGPT := a.chatGPTCallback != nil && r.Host == a.appHost
-	if chatGPT {
-		w.Header().Set("Content-Security-Policy", a.csp+"; img-src 'self'")
-	}
-	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{
-		Editor: data, Links: links, ChatGPT: chatGPT, ChatGPTNotice: r.URL.Query().Get("chatgpt") == "connected",
-	}})
+	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{Editor: data, Links: links}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -220,9 +212,9 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
 }
 
-func (v editorView) OwnOpenAI() bool      { return v.AIKind == openAIAPIKey }
-func (v editorView) ChatGPTPlan() bool    { return v.AIKind == chatGPTPlan }
-func (v editorView) ChatGPTExpired() bool { return v.AIKind == chatGPTPlanExpired }
+func (v editorView) OwnOpenAI() bool    { return v.AIKind == openAIAPIKey }
+func (v editorView) CodexActive() bool  { return v.AIKind == codexOAuth }
+func (v editorView) CodexExpired() bool { return v.AIKind == codexExpired }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
@@ -270,11 +262,11 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	var provider ai.Provider
 	if selection != defaultChatProvider {
 		if credential.value == "" {
-			http.Error(w, "Your ChatGPT plan connection expired. Reconnect or choose another provider in AI settings.", http.StatusPreconditionFailed)
+			http.Error(w, "Your Codex access token expired. Replace or remove it in AI settings.", http.StatusPreconditionFailed)
 			return
 		}
 		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection,
-			newProvider: a.config.openAIProvider, planProvider: a.config.chatGPTProvider}
+			newProvider: a.config.openAIProvider}
 	}
 	a.config.Chat(w, r, u, t, provider)
 }

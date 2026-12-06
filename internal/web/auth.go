@@ -219,7 +219,6 @@ func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {
 		return err
 	}
 	a.openAIKeys.remove(s.hash)
-	a.cancelChatGPT(s.hash)
 	return nil
 }
 

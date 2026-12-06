@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -58,6 +57,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err := st.Seed(initCtx, os.Getenv("CAVE_ADMIN_EMAIL")); err != nil {
 		return fmt.Errorf("seed Hacker House: %w", err)
 	}
+	cancel()
 
 	appURL := env("CAVE_APP_URL", "http://localhost:8080")
 	previewURL := env("CAVE_PREVIEW_URL", "http://127.0.0.1:8081")
@@ -89,7 +89,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	chat := chatrun.Service{Store: st, Provider: fund.Provider, PreviewLink: pv.Link, Log: log}
-	webConfig := web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log, PreviewLink: pv.Link, Chat: chat.ServeRun}
+	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log, PreviewLink: pv.Link, Chat: chat.ServeRun})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
@@ -98,11 +98,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return fmt.Errorf("listen for app: %w", err)
 	}
 	defer l1.Close()
-	if err := configureChatGPT(initCtx, st, &webConfig, l1.Addr().(*net.TCPAddr), os.Getenv("CAVE_CHATGPT")); err != nil {
-		return err
-	}
-	cancel()
-	app := web.New(st, webConfig)
 	l2, err := net.Listen("tcp", previewAddr)
 	if err != nil {
 		return fmt.Errorf("listen for preview: %w", err)
@@ -126,36 +121,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer s1.Close()
 	defer s2.Close()
 	return errors.Join(serveErr, s1.Shutdown(shutdown), s2.Shutdown(shutdown))
-}
-
-func configureChatGPT(ctx context.Context, st *store.Store, c *web.Config, listener *net.TCPAddr, mode string) error {
-	switch mode {
-	case "", "off":
-		return nil
-	case "local", "loopback-published":
-	default:
-		return errors.New("CAVE_CHATGPT must be off, local, or loopback-published")
-	}
-	callback, err := web.ChatGPTCallbackURL(c.AppURL)
-	if err != nil {
-		return err
-	}
-	port := 80
-	if callback.Port() != "" {
-		port, _ = strconv.Atoi(callback.Port()) // ChatGPTCallbackURL has validated the port.
-	}
-	// Compose forwards only from the host's 127.0.0.1; the container listener
-	// is on a bridge and may use a different port. Never use this mode for a
-	// publicly reachable or reverse-proxied app.
-	if mode == "local" && (!listener.IP.Equal(net.IPv4(127, 0, 0, 1)) || listener.Port != port) {
-		return errors.New("CAVE_CHATGPT=local requires CAVE_APP_ADDR on 127.0.0.1 at the CAVE_APP_URL port")
-	}
-	id, err := st.ChatGPTHostID(ctx)
-	if err != nil {
-		return fmt.Errorf("load ChatGPT installation ID: %w", err)
-	}
-	c.ChatGPTHostID = "urn:uuid:" + id
-	return nil
 }
 
 func server(h http.Handler, maxWrite time.Duration) *http.Server {
