@@ -1,0 +1,135 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// Migrate installs the schema once, serialized across app instances.
+func (s *Store) Migrate(ctx context.Context) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(8675916045829061)`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
+			return err
+		}
+		var applied bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = 1)`).Scan(&applied); err != nil || applied {
+			return err
+		}
+		for i, statement := range schemaV1 {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("migration 1, statement %d: %w", i+1, err)
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES (1)`)
+		return err
+	})
+}
+
+var schemaV1 = []string{
+	`CREATE TABLE users (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		email text NOT NULL UNIQUE CHECK (email <> '')
+	)`,
+	`CREATE TABLE login_tokens (
+		token_hash bytea PRIMARY KEY,
+		email text NOT NULL,
+		expires_at timestamptz NOT NULL
+	)`,
+	`CREATE TABLE sessions (
+		session_hash bytea PRIMARY KEY,
+		user_id uuid NOT NULL REFERENCES users(id),
+		expires_at timestamptz NOT NULL
+	)`,
+	`CREATE TABLE pages (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		slug text NOT NULL UNIQUE,
+		title text NOT NULL,
+		kind text NOT NULL CHECK (kind IN ('personal', 'shared')),
+		owner_id uuid UNIQUE REFERENCES users(id),
+		live_id uuid NOT NULL,
+		CHECK ((kind = 'personal') = (owner_id IS NOT NULL))
+	)`,
+	`CREATE TABLE revisions (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		author_id uuid REFERENCES users(id),
+		files jsonb NOT NULL CHECK (jsonb_typeof(files) = 'object' AND files ? 'index.html'),
+		UNIQUE (page_id, id)
+	)`,
+	`ALTER TABLE pages ADD FOREIGN KEY (id, live_id) REFERENCES revisions(page_id, id) DEFERRABLE INITIALLY DEFERRED`,
+	`CREATE TABLE seed_admins (
+		page_id uuid NOT NULL REFERENCES pages(id),
+		email text NOT NULL,
+		PRIMARY KEY (email, page_id)
+	)`,
+	`CREATE TABLE page_admins (
+		page_id uuid NOT NULL REFERENCES pages(id),
+		user_id uuid NOT NULL REFERENCES users(id),
+		PRIMARY KEY (page_id, user_id)
+	)`,
+	`CREATE TABLE projects (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		author_id uuid NOT NULL REFERENCES users(id),
+		title text NOT NULL,
+		description text NOT NULL,
+		needs text NOT NULL,
+		contact text NOT NULL,
+		hidden boolean NOT NULL DEFAULT false,
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
+	`CREATE INDEX projects_by_page ON projects (page_id, created_at, id)`,
+	`CREATE TABLE drafts (
+		page_id uuid NOT NULL REFERENCES pages(id),
+		user_id uuid NOT NULL REFERENCES users(id),
+		base_id uuid NOT NULL,
+		head_id uuid NOT NULL,
+		PRIMARY KEY (page_id, user_id),
+		FOREIGN KEY (page_id, base_id) REFERENCES revisions(page_id, id),
+		FOREIGN KEY (page_id, head_id) REFERENCES revisions(page_id, id)
+	)`,
+	`CREATE TABLE proposals (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		author_id uuid NOT NULL REFERENCES users(id),
+		base_id uuid NOT NULL,
+		candidate_id uuid NOT NULL,
+		status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		FOREIGN KEY (page_id, base_id) REFERENCES revisions(page_id, id),
+		FOREIGN KEY (page_id, candidate_id) REFERENCES revisions(page_id, id),
+		CHECK (base_id <> candidate_id)
+	)`,
+	`CREATE INDEX proposals_by_page ON proposals (page_id, created_at, id)`,
+	`CREATE UNIQUE INDEX proposals_pending_revision ON proposals (page_id, author_id, base_id, candidate_id) WHERE status = 'pending'`,
+	`CREATE TABLE threads (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id uuid NOT NULL REFERENCES users(id),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
+	`CREATE INDEX threads_by_user_page ON threads (user_id, page_id, created_at, id)`,
+	`CREATE TABLE messages (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		thread_id uuid NOT NULL REFERENCES threads(id),
+		role text NOT NULL CHECK (role <> ''),
+		content text NOT NULL
+	)`,
+	`CREATE INDEX messages_by_thread ON messages (thread_id, id)`,
+	`CREATE TABLE event_budget (
+		singleton boolean PRIMARY KEY CHECK (singleton),
+		currency text CHECK (currency <> '')
+	)`,
+	`INSERT INTO event_budget(singleton) VALUES (true)`,
+	`CREATE TABLE budget_reservations (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id uuid NOT NULL REFERENCES users(id),
+		profile text NOT NULL CHECK (profile <> ''),
+		reserved_units bigint NOT NULL CHECK (reserved_units >= 0),
+		actual_units bigint CHECK (actual_units >= 0)
+	)`,
+}

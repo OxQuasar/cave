@@ -1,0 +1,200 @@
+package web
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func TestPostRequiresExactOrigin(t *testing.T) {
+	const origin = "https://cave.example"
+	h := New(nil, Config{AppURL: "https://Cave.Example:443/", PreviewURL: "https://preview.example"})
+	// Rejections must happen before any session/store access, including on public
+	// auth endpoints and POST requests to routes not yet registered.
+	token, _, err := newToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/login", "/login/confirm", "/logout", "/threads/id/run", "/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
+		for _, origins := range [][]string{nil, {"null"}, {"https://preview.example"}, {"http://cave.example"}, {origin + ":444"}, {origin + ".evil.example"}, {origin + "/"}, {origin + ", " + origin}, {origin, origin}} {
+			r := httptest.NewRequest(http.MethodPost, origin+path, nil)
+			r.Header["Origin"] = origins
+			r.Header.Set("Referer", origin+"/") // A forged or omitted Origin never falls back to Referer.
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: token})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+				t.Fatalf("POST %s Origin=%q => %d, headers %v", path, origins, w.Code, w.Header())
+			}
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, origin+"/threads/id/run", strings.NewReader(`{"prompt":"hi"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("same-origin unsigned chat => %d, want 401", w.Code)
+	}
+}
+
+func TestMagicLinkGETIsConfirmationOnly(t *testing.T) {
+	token, hash, err := newToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hash) != sha256.Size || !bytes.Equal(hash, tokenHash(token)) || bytes.Equal(hash, []byte(token)) {
+		t.Fatal("token did not round-trip to a distinct SHA-256 digest")
+	}
+	if tokenHash(token+"=") != nil || tokenHash(strings.Repeat("*", len(token))) != nil {
+		t.Fatal("accepted a malformed token")
+	}
+	const email = "participant@example.com"
+	linkToken := token + "." + tokenEncoding.EncodeToString([]byte(email))
+	seen, digest := loginTokenHash(linkToken)
+	_, modified := loginTokenHash(token + "." + tokenEncoding.EncodeToString([]byte("other@example.com")))
+	if seen != email || len(digest) != sha256.Size || len(modified) != sha256.Size || bytes.Equal(digest, modified) {
+		t.Fatal("the confirmation address must be bound to the token hash")
+	}
+	h := New(nil, Config{AppURL: "http://localhost:8080"})
+	for range 2 { // Neither a scanner nor a recipient GET can call the store.
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/login/confirm?token="+linkToken+"&next=//elsewhere.example", nil))
+		if w.Code != http.StatusOK || len(w.Result().Cookies()) > 0 || w.Header().Get("Location") != "" {
+			t.Fatalf("confirmation GET: %d %v", w.Code, w.Header())
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `method="post" action="/login/confirm"`) || !strings.Contains(body, `name="token" value="`+linkToken+`"`) || !strings.Contains(body, email) {
+			t.Fatalf("confirmation does not show the address and explicitly POST the token: %s", w.Body)
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/login/confirm?token="+linkToken, nil)
+	r.Header.Set("Origin", "http://localhost:8080")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("query token must not be consumed by POST: %d", w.Code)
+	}
+}
+
+func TestSessionCookiesAndPreviewIsolation(t *testing.T) {
+	for _, env := range []struct {
+		app, preview, name string
+		secure             bool
+	}{
+		{"http://localhost:8080", "http://127.0.0.1:8081", "cave_session", false},
+		{"https://cave.example", "https://preview.example", "__Host-cave_session", true},
+	} {
+		a := &app{config: Config{AppURL: env.app, PreviewURL: env.preview}}
+		if err := a.configure(); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		c := a.sessionCookie("opaque", now)
+		if c.Name != env.name || c.Secure != env.secure || c.Domain != "" || c.Path != "/" || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || !c.Expires.Equal(now.Add(sessionTTL)) {
+			t.Fatalf("wrong cookie for %s: %+v", env.app, c)
+		}
+		if c := a.sessionCookie("", now); c.MaxAge != -1 || c.Name != env.name || c.Domain != "" || c.Secure != env.secure {
+			t.Fatalf("wrong expiry cookie: %+v", c)
+		}
+		for _, raw := range []string{env.app + "/grant", "//preview.example/grant", "javascript:alert(1)", env.preview + ".evil.example/grant"} {
+			a.config.PreviewLink = func(string, string) string { return raw }
+			if got := a.revisionURL("page", "revision"); got != "" {
+				t.Fatalf("unsafe preview URL: %q", got)
+			}
+		}
+		a.config.PreviewLink = func(page, revision string) string { return env.preview + "/grant/" + page + "/" + revision }
+		if got, want := a.revisionURL("page", "revision"), env.preview+"/grant/page/revision"; got != want {
+			t.Fatalf("revision preview = %q, want %q", got, want)
+		}
+	}
+	for _, c := range []Config{
+		{AppURL: "http://public.example"}, {AppURL: "https://cave.example/elsewhere"},
+		{AppURL: "https://cave.example", PreviewURL: "https://cave.example:8443"},
+		{AppURL: "https://cave.example", PreviewURL: "https://cave.example.:8443"},
+		{AppURL: "https://cave.example", PreviewURL: "http://127.0.0.1:8081"},
+		{AppURL: "http://127.0.0.1:8080", PreviewURL: "http://127.1:8081"},
+	} {
+		if err := (&app{config: c}).configure(); err == nil {
+			t.Fatalf("accepted unsafe configuration: %+v", c)
+		}
+	}
+}
+
+func TestTrustedShellTemplates(t *testing.T) {
+	user := store.User{ID: "user"}
+	page := store.Page{ID: "page", Title: "Hacker House", Kind: "shared"}
+	tests := []struct {
+		name string
+		v    view
+		want []string
+	}{
+		{"home", view{Title: "Cave"}, []string{`href="/hacker-house"`}},
+		{"board", view{User: user, Data: boardView{Page: page, Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
+			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
+		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/hacker-house/projects"`, `action="/hacker-house/projects/project"`, `action="/hacker-house/projects/project/hide"`, `&lt;img`}},
+		{"personal", view{User: user, Data: personalView{page, "https://preview.example/grant"}}, []string{`/pages/page/editor`, `sandbox="allow-scripts"`}},
+		{"editor", view{User: user, Data: editorView{Page: page, Active: store.Thread{ID: "thread"}, Draft: store.Draft{BaseID: "base-id", HeadID: "head-id"}, PreviewSite: "https://preview.example", Messages: []store.Message{{Role: "user", Content: "<script>alert(1)</script>"}}}}, []string{`src="/static/editor.js"`, `x-data="caveEditor"`, `action="/threads/thread/run"`, `action="/pages/page/draft/submit"`, `name="base_id" value="base-id"`, `name="head_id" value="head-id" :value="head"`, `&lt;script&gt;`}},
+		{"editor", view{User: user, Data: editorView{Page: page, Draft: store.Draft{HeadID: "stale-id"}, Stale: true}}, []string{`action="/pages/page/draft/restart"`, `name="confirmation" value="discard" required`, `name="head_id" value="stale-id" :value="head"`}},
+		{"editor", view{User: user, Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Draft: store.Draft{HeadID: "head-id"}}}, []string{`action="/pages/mine/draft/apply"`, `name="head_id" value="head-id" :value="head"`}},
+		{"proposals", view{User: user, Data: proposalsView{page, []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{`/pages/page/proposals/pinned`, `candidate`, `pending`}},
+		{"review", view{User: user, Data: reviewView{Page: page, Proposal: store.Proposal{PageID: "page", ID: "pinned", CandidateID: "candidate", Status: "pending"}, Diff: `+ <script>alert(1)</script>`, Stale: true, PreviewURL: "https://preview.example/candidate"}}, []string{`&lt;script&gt;`, `src="https://preview.example/candidate"`, `value="approve" disabled`, `value="reject"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := templates.ExecuteTemplate(&buf, tt.name, tt.v); err != nil {
+				t.Fatal(err)
+			}
+			body := buf.String()
+			for _, want := range tt.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, forbidden := range []string{"allow-same-origin", "#ZgotmplZ", "<script>alert(1)</script>", "<img src=x onerror"} {
+				if strings.Contains(body, forbidden) {
+					t.Errorf("unexpected %q", forbidden)
+				}
+			}
+		})
+	}
+}
+
+func TestTrustedHeadersAndVendorArtifact(t *testing.T) {
+	h := New(nil, Config{AppURL: "http://localhost:8080", PreviewURL: "http://127.0.0.1:8081"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("shell: %d %v", w.Code, w.Header())
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src http://127.0.0.1:8081") || !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe-") {
+		t.Fatalf("wrong CSP: %q", csp)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/vendor/alpine-csp-3.17.5.min.js", nil))
+	digest := sha256.Sum256(w.Body.Bytes())
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "javascript") || hex.EncodeToString(digest[:]) != "48c170c92032e527cbae71b8ce75cf1f96ca06fa869a6120ef0fe438d8e92c36" {
+		t.Fatalf("vendored asset: %d %v sha256:%x", w.Code, w.Header(), digest)
+	}
+}
+
+func TestProjectContactValidation(t *testing.T) {
+	for _, good := range []string{"https://team.example/contact?src=board", "http://team.example", "mailto:person@example.com"} {
+		if !validContact(good) {
+			t.Errorf("rejected %q", good)
+		}
+	}
+	for _, bad := range []string{"", "/local", "//external.example", "javascript:alert(1)", "data:text/html,hi", "https:external.example", "https://trusted.example@elsewhere.example", `https:\\example.test`, "mailto:person@example.com?bcc=x"} {
+		if validContact(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

@@ -1,0 +1,230 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/OxQuasar/cave/internal/draft"
+)
+
+const draftColumns = `page_id::text, user_id::text, base_id::text, head_id::text`
+
+func scanDraft(row scanner) (Draft, error) {
+	var d Draft
+	err := row.Scan(&d.PageID, &d.UserID, &d.BaseID, &d.HeadID)
+	return d, err
+}
+
+func (s *Store) GetDraft(ctx context.Context, pageID, userID string) (Draft, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
+		p, err := participantPage(ctx, tx, pageID, userID, pagePin)
+		if err != nil {
+			return Draft{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO drafts (page_id, user_id, base_id, head_id)
+			VALUES ($1, $2, $3, $3) ON CONFLICT (page_id, user_id) DO NOTHING`, pageID, userID, p.LiveID); err != nil {
+			return Draft{}, err
+		}
+		d, err := scanDraft(tx.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM drafts WHERE page_id = $1 AND user_id = $2`, pageID, userID))
+		return d, lookupError(err)
+	})
+}
+
+// RestartDraft discards the draft pointer, not any revision or proposal. It is
+// only allowed for a stale base and the head the caller explicitly confirmed.
+func (s *Store) RestartDraft(ctx context.Context, pageID, userID, expectedHead string) (Draft, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
+		p, err := participantPage(ctx, tx, pageID, userID, pagePin)
+		if err != nil {
+			return Draft{}, err
+		}
+		d, err := scanDraft(tx.QueryRowContext(ctx, `UPDATE drafts SET base_id = $4, head_id = $4
+			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id <> $4
+			RETURNING `+draftColumns, pageID, userID, expectedHead, p.LiveID))
+		if errors.Is(err, sql.ErrNoRows) {
+			return Draft{}, ErrConflict
+		}
+		return d, lookupError(err)
+	})
+}
+
+func seedRevision(ctx context.Context, tx *sql.Tx, pageID, revisionID string, files map[string]string) error {
+	body, err := encodeFiles(files)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO revisions (id, page_id, files) VALUES ($1, $2, $3::jsonb)`, revisionID, pageID, string(body))
+	return err
+}
+
+func encodeFiles(files map[string]string) ([]byte, error) {
+	if err := draft.Validate(files); err != nil {
+		return nil, err
+	}
+	return json.Marshal(files)
+}
+
+func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]string) (Revision, error) {
+	body, err := encodeFiles(files)
+	if err != nil {
+		return Revision{}, err
+	}
+	return transact(ctx, s.db, func(tx *sql.Tx) (Revision, error) {
+		p, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePin)
+		if err != nil {
+			return Revision{}, err
+		}
+		r := Revision{PageID: p.ID}
+		if err := tx.QueryRowContext(ctx, `INSERT INTO revisions (page_id, author_id, files)
+			VALUES ($1, $2, $3::jsonb) RETURNING id::text`, p.ID, d.UserID, string(body)).Scan(&r.ID); err != nil {
+			return Revision{}, err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET head_id = $5
+			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id = $4`, p.ID, d.UserID, d.HeadID, d.BaseID, r.ID)
+		if err := changed(result, err, ErrConflict); err != nil {
+			return Revision{}, err
+		}
+		// Return our own copy of the snapshot, not the caller's map.
+		if err := json.Unmarshal(body, &r.Files); err != nil {
+			return Revision{}, err
+		}
+		return r, nil
+	})
+}
+
+// Revision reads a page-scoped snapshot; the caller must first check access.
+func (s *Store) Revision(ctx context.Context, pageID, revisionID string) (Revision, error) {
+	var r Revision
+	var body []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT id::text, page_id::text, files::text FROM revisions WHERE page_id = $1 AND id = $2`,
+		pageID, revisionID).Scan(&r.ID, &r.PageID, &body); err != nil {
+		return Revision{}, lookupError(err)
+	}
+	if err := json.Unmarshal(body, &r.Files); err != nil {
+		return Revision{}, fmt.Errorf("decode revision %s: %w", r.ID, err)
+	}
+	return r, nil
+}
+
+func lockDraft(ctx context.Context, tx *sql.Tx, expected Draft) (Draft, error) {
+	d, err := scanDraft(tx.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM drafts
+		WHERE page_id = $1 AND user_id = $2 FOR UPDATE`, expected.PageID, expected.UserID))
+	if err != nil {
+		return Draft{}, lookupError(err)
+	}
+	if d != expected {
+		return Draft{}, ErrConflict
+	}
+	return d, nil
+}
+
+const proposalColumns = `id::text, page_id::text, author_id::text, base_id::text, candidate_id::text, status`
+
+func scanProposal(row scanner) (Proposal, error) {
+	var p Proposal
+	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status)
+	return p, lookupError(err)
+}
+
+func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
+		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePin)
+		if err != nil {
+			return Proposal{}, err
+		}
+		if page.Kind != "shared" {
+			return Proposal{}, ErrForbidden
+		}
+		d, err := lockDraft(ctx, tx, d)
+		if err != nil {
+			return Proposal{}, err
+		}
+		if d.BaseID != page.LiveID || d.BaseID == d.HeadID {
+			return Proposal{}, ErrConflict
+		}
+		p, err := scanProposal(tx.QueryRowContext(ctx, `INSERT INTO proposals (page_id, author_id, base_id, candidate_id)
+			SELECT candidate.page_id, candidate.author_id, base.id, candidate.id
+			FROM revisions candidate JOIN revisions base ON base.page_id = candidate.page_id
+			WHERE candidate.page_id = $1 AND candidate.author_id = $2 AND base.id = $3 AND candidate.id = $4
+			AND candidate.files <> base.files
+			ON CONFLICT DO NOTHING RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
+		if errors.Is(err, ErrNotFound) {
+			return Proposal{}, ErrConflict
+		}
+		return p, err
+	})
+}
+
+func (s *Store) Proposals(ctx context.Context, pageID, reviewerID string) ([]Proposal, error) {
+	if _, err := reviewerPage(ctx, s.db, pageID, reviewerID, pageRead); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 ORDER BY created_at DESC, id`, pageID)
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	return collect(rows, scanProposal)
+}
+
+func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID, reviewerID string) (Proposal, error) {
+	if _, err := reviewerPage(ctx, s.db, pageID, reviewerID, pageRead); err != nil {
+		return Proposal{}, err
+	}
+	return scanProposal(s.db.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2`, pageID, proposalID))
+}
+
+func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID string, approve bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := reviewerPage(ctx, tx, pageID, reviewerID, pagePublish); err != nil {
+			return err
+		}
+		p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, pageID, proposalID))
+		if err != nil {
+			return err
+		}
+		if p.Status != "pending" {
+			return ErrConflict
+		}
+		status := "rejected"
+		if approve {
+			if err := publish(ctx, tx, pageID, p.BaseID, p.CandidateID); err != nil {
+				return err
+			}
+			status = "approved"
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, pageID, proposalID, status)
+		return changed(result, err, ErrConflict)
+	})
+}
+
+func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePublish)
+		if err != nil {
+			return err
+		}
+		if page.Kind != "personal" {
+			return ErrForbidden
+		}
+		d, err := lockDraft(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		if d.BaseID == d.HeadID {
+			return ErrConflict
+		}
+		if err := publish(ctx, tx, d.PageID, d.BaseID, d.HeadID); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET base_id = head_id WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
+		return changed(result, err, ErrConflict)
+	})
+}
+
+func publish(ctx context.Context, tx *sql.Tx, pageID, baseID, candidateID string) error {
+	result, err := tx.ExecContext(ctx, `UPDATE pages SET live_id = $3 WHERE id = $1 AND live_id = $2`, pageID, baseID, candidateID)
+	return changed(result, err, ErrConflict)
+}

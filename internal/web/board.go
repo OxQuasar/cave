@@ -1,0 +1,116 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+const boardPath = "/hacker-house"
+
+type boardView struct {
+	Page     store.Page
+	Projects []store.Project
+	Blank    store.Project
+	Admin    bool
+	LiveURL  string
+}
+
+func (a *app) sharedPage(r *http.Request) (store.Page, error) {
+	p, err := a.store.GetPageBySlug(r.Context(), "hacker-house")
+	if err == nil && p.Kind != "shared" {
+		return store.Page{}, store.ErrNotFound
+	}
+	return p, err
+}
+
+func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	v := boardView{Page: p}
+	if a.preview != "" {
+		v.LiveURL = a.preview + "/live/" + url.PathEscape(p.Slug) + "/"
+	}
+	if u.ID != "" {
+		v.Admin, err = a.store.IsAdmin(r.Context(), p.ID, u.ID)
+		if err != nil {
+			a.fail(w, r, u, err, "/")
+			return
+		}
+	}
+	v.Projects, err = a.store.Projects(r.Context(), p.ID, v.Admin)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	a.render(w, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
+}
+
+func validContact(contact string) bool {
+	if len(contact) > 2048 || strings.ContainsAny(contact, " \\\t\r\n") {
+		return false
+	}
+	u, err := url.Parse(contact)
+	if err != nil || u.User != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "https", "http":
+		return u.Hostname() != ""
+	case "mailto":
+		return u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(contact, "#%") && validEmail(u.Opaque)
+	default:
+		return false
+	}
+}
+
+func validText(s string, maxRunes int) bool {
+	return s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00') && utf8.RuneCountInString(s) <= maxRunes
+}
+
+func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	if !readForm(w, r) {
+		a.problem(w, http.StatusBadRequest, u, "Invalid project form.", boardPath)
+		return
+	}
+	project := store.Project{
+		ID: r.PathValue("projectID"), PageID: p.ID, AuthorID: u.ID,
+		Title:       strings.TrimSpace(r.PostForm.Get("title")),
+		Description: strings.TrimSpace(r.PostForm.Get("description")),
+		Needs:       strings.TrimSpace(r.PostForm.Get("needs")),
+		Contact:     strings.TrimSpace(r.PostForm.Get("contact")),
+	}
+	if !validText(project.Title, 100) || !validText(project.Description, 1000) ||
+		!validText(project.Needs, 500) || !validContact(project.Contact) {
+		a.problem(w, http.StatusBadRequest, u, "Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.", boardPath)
+		return
+	}
+	if _, err := a.store.SaveProject(r.Context(), project); err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	http.Redirect(w, r, boardPath, http.StatusSeeOther)
+}
+
+func (a *app) hideProject(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err == nil {
+		err = a.store.HideProject(r.Context(), p.ID, r.PathValue("projectID"), u.ID)
+	}
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	http.Redirect(w, r, boardPath, http.StatusSeeOther)
+}

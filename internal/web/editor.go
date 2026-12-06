@@ -1,0 +1,348 @@
+package web
+
+import (
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+type personalView struct {
+	Page    store.Page
+	LiveURL string
+}
+
+type editorView struct {
+	Page        store.Page
+	Draft       store.Draft
+	Threads     []store.Thread
+	Active      store.Thread
+	Messages    []store.Message
+	PreviewURL  string
+	PreviewSite string
+	Stale       bool
+	Notice      string
+}
+
+type proposalsView struct {
+	Page      store.Page
+	Proposals []store.Proposal
+}
+
+type reviewView struct {
+	Page                      store.Page
+	Proposal                  store.Proposal
+	Diff, BaseFiles, NewFiles string
+	PreviewURL                string
+	Stale                     bool
+}
+
+func editorPath(pageID string) string   { return "/pages/" + pageID + "/editor" }
+func reviewPath(pageID string) string   { return "/pages/" + pageID + "/proposals" }
+func threadPath(threadID string) string { return "/threads/" + threadID }
+
+// revisionURL is called only after authorizing the page/revision. Never allow
+// an injected URL to send a signed grant to a different origin.
+func (a *app) revisionURL(pageID, revisionID string) string {
+	if a.config.PreviewLink == nil || a.preview == "" {
+		return ""
+	}
+	raw := a.config.PreviewLink(pageID, revisionID)
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || strings.ContainsRune(raw, '\\') || u.Scheme+"://"+u.Host != a.preview {
+		return ""
+	}
+	return raw
+}
+
+func (a *app) participant(r *http.Request, pageID string, u store.User) (store.Page, error) {
+	p, err := a.store.GetPage(r.Context(), pageID)
+	if err == nil && p.Kind != "shared" && (p.Kind != "personal" || p.OwnerID != u.ID) {
+		return store.Page{}, store.ErrNotFound
+	}
+	return p, err
+}
+
+func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.store.PersonalPage(r.Context(), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	a.render(w, http.StatusOK, "personal", view{Title: p.Title, User: u, Data: personalView{p, a.revisionURL(p.ID, p.LiveID)}})
+}
+
+func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.showEditor(w, r, u, r.PathValue("pageID"), store.Thread{})
+}
+
+func (a *app) thread(w http.ResponseWriter, r *http.Request, u store.User) {
+	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	a.showEditor(w, r, u, t.PageID, t)
+}
+
+func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, pageID string, t store.Thread) {
+	ctx := r.Context()
+	// GetDraft authorizes and pins live during initialization. Read the page
+	// afterward so the stale check can't compare against an older live ID.
+	d, err := a.store.GetDraft(ctx, pageID, u.ID)
+	if errors.Is(err, store.ErrForbidden) {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	p, err := a.participant(r, d.PageID, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	threads, err := a.store.Threads(ctx, p.ID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	var messages []store.Message
+	if t.ID != "" {
+		// Only callers that resolved this thread by owner can supply it.
+		messages, err = a.store.Messages(ctx, t.ID)
+		if err != nil {
+			a.fail(w, r, u, err, editorPath(p.ID))
+			return
+		}
+	}
+	var notice string
+	switch r.URL.Query().Get("notice") {
+	case "submitted":
+		notice = "The selected revision was submitted. The live page did not change."
+	case "applied":
+		notice = "The selected revision is now live on your private page."
+	case "restarted":
+		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
+	}
+	data := editorView{
+		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
+		Stale: d.BaseID != p.LiveID, Notice: notice,
+		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
+	}
+	a.render(w, http.StatusOK, "editor", view{Title: "Edit " + p.Title, User: u, Data: data})
+}
+
+func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.participant(r, r.PathValue("pageID"), u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	t, err := a.store.NewThread(r.Context(), p.ID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, editorPath(p.ID))
+		return
+	}
+	http.Redirect(w, r, threadPath(t.ID), http.StatusSeeOther)
+}
+
+func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
+	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
+	if err == nil {
+		_, err = a.participant(r, t.PageID, u)
+	}
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	if a.config.Chat == nil {
+		http.Error(w, "Chat is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	a.config.Chat(w, r, u, t)
+}
+
+func revisionID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, ch := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if ch != '-' {
+				return false
+			}
+		} else if !strings.ContainsRune("0123456789abcdef", ch) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) {
+	ctx := r.Context()
+	p, err := a.participant(r, r.PathValue("pageID"), u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	back := editorPath(p.ID)
+	if !readForm(w, r) {
+		a.problem(w, http.StatusBadRequest, u, "Invalid revision form.", back)
+		return
+	}
+	if id := r.PostForm.Get("thread_id"); id != "" {
+		t, err := a.store.Thread(ctx, id, u.ID)
+		if err == nil && t.PageID != p.ID {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			a.fail(w, r, u, err, back)
+			return
+		}
+		back = threadPath(t.ID)
+	}
+	// Do not fetch the latest draft or rewrite these IDs. The store atomically
+	// compares the revision shown to the participant with the current draft.
+	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
+	if !revisionID(d.BaseID) || !revisionID(d.HeadID) {
+		a.problem(w, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
+		return
+	}
+	var notice string
+	switch r.PathValue("action") {
+	case "submit":
+		_, err = a.store.Submit(ctx, d)
+		notice = "submitted"
+	case "apply":
+		err = a.store.ApplyPersonal(ctx, d)
+		notice = "applied"
+	case "restart":
+		if r.PostForm.Get("confirmation") != "discard" {
+			a.problem(w, http.StatusBadRequest, u, "Confirm that you want to discard the stale draft edits.", back)
+			return
+		}
+		_, err = a.store.RestartDraft(ctx, p.ID, u.ID, d.HeadID)
+		notice = "restarted"
+	default:
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, back+"?notice="+notice, http.StatusSeeOther)
+}
+
+func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
+	ctx, pageID := r.Context(), r.PathValue("pageID")
+	ps, err := a.store.Proposals(ctx, pageID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	p, err := a.store.GetPage(ctx, pageID)
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	a.render(w, http.StatusOK, "proposals", view{Title: "Proposals · " + p.Title, User: u, Data: proposalsView{p, ps}})
+}
+
+func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
+	ctx, pageID := r.Context(), r.PathValue("pageID")
+	proposal, err := a.store.ReviewProposal(ctx, pageID, r.PathValue("proposalID"), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	back := reviewPath(proposal.PageID)
+	p, err := a.store.GetPage(ctx, proposal.PageID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	base, err := a.store.Revision(ctx, p.ID, proposal.BaseID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	candidate, err := a.store.Revision(ctx, p.ID, proposal.CandidateID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	before, after := changedSources(base.Files, candidate.Files)
+	v := reviewView{
+		Page: p, Proposal: proposal, Diff: draft.Diff(base.Files, candidate.Files),
+		BaseFiles: before, NewFiles: after,
+		PreviewURL: a.revisionURL(p.ID, candidate.ID), Stale: proposal.BaseID != p.LiveID,
+	}
+	a.render(w, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
+}
+
+// The compact diff can truncate long lines. Provide complete, escaped source
+// for changed files so a reviewer can inspect the omitted portions.
+func changedSources(base, candidate map[string]string) (string, string) {
+	var paths []string
+	for path, old := range base {
+		if next, ok := candidate[path]; !ok || old != next {
+			paths = append(paths, path)
+		}
+	}
+	for path := range candidate {
+		if _, ok := base[path]; !ok {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	show := func(files map[string]string) string {
+		var text strings.Builder
+		for _, path := range paths {
+			text.WriteString("=== " + path + " ===\n")
+			if body, ok := files[path]; ok {
+				text.WriteString(body)
+			} else {
+				text.WriteString("[file absent]")
+			}
+			text.WriteString("\n\n")
+		}
+		return text.String()
+	}
+	return show(base), show(candidate)
+}
+
+func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !readForm(w, r) {
+		a.problem(w, http.StatusBadRequest, u, "Invalid review form.", boardPath)
+		return
+	}
+	decision := r.PostForm.Get("decision")
+	if decision != "approve" && decision != "reject" {
+		a.problem(w, http.StatusBadRequest, u, "Choose approve or reject.", boardPath)
+		return
+	}
+	// Use the canonical IDs from the authorized proposal for the redirect, not
+	// untrusted path segments that could contain URL delimiters.
+	ctx := r.Context()
+	p, err := a.store.ReviewProposal(ctx, r.PathValue("pageID"), r.PathValue("proposalID"), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, boardPath)
+		return
+	}
+	back := reviewPath(p.PageID) + "/" + p.ID
+	if err := a.store.Decide(ctx, p.PageID, p.ID, u.ID, decision == "approve"); err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}

@@ -1,0 +1,191 @@
+package web
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+const (
+	loginTTL   = 15 * time.Minute
+	sessionTTL = 7 * 24 * time.Hour
+	tokenBytes = 32
+)
+
+var tokenEncoding = base64.RawURLEncoding.Strict()
+
+func newToken() (string, []byte, error) {
+	var secret [tokenBytes]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return "", nil, err
+	}
+	hash := sha256.Sum256(secret[:])
+	return tokenEncoding.EncodeToString(secret[:]), hash[:], nil
+}
+
+func tokenHash(token string) []byte {
+	if len(token) != tokenEncoding.EncodedLen(tokenBytes) {
+		return nil
+	}
+	secret, err := tokenEncoding.DecodeString(token)
+	if err != nil || len(secret) != tokenBytes {
+		return nil
+	}
+	hash := sha256.Sum256(secret)
+	return hash[:]
+}
+
+// Bind the account shown on GET to the exact bearer token accepted on POST.
+// Altering the encoded address changes the digest and cannot select another
+// account. This keeps confirmation read-only and needs no extra store API.
+func loginTokenHash(value string) (string, []byte) {
+	secret, address, ok := strings.Cut(value, ".")
+	if !ok || len(address) > tokenEncoding.EncodedLen(254) || tokenHash(secret) == nil {
+		return "", nil
+	}
+	raw, err := tokenEncoding.DecodeString(address)
+	if err != nil || !validEmail(string(raw)) {
+		return "", nil
+	}
+	hash := sha256.Sum256([]byte(value))
+	return string(raw), hash[:]
+}
+
+type loginConfirmation struct{ Token, Email string }
+
+func (a *app) sessionUser(r *http.Request) (store.User, error) {
+	c, err := r.Cookie(a.cookieName)
+	if err != nil {
+		return store.User{}, nil
+	}
+	hash := tokenHash(c.Value)
+	if hash == nil {
+		return store.User{}, nil
+	}
+	u, err := a.store.SessionUser(r.Context(), hash, time.Now().UTC())
+	if errors.Is(err, store.ErrNotFound) {
+		return store.User{}, nil
+	}
+	return u, err
+}
+
+func (a *app) sessionCookie(token string, now time.Time) *http.Cookie {
+	c := &http.Cookie{
+		Name: a.cookieName, Value: token, Path: "/", HttpOnly: true,
+		Secure: a.secure, SameSite: http.SameSiteLaxMode,
+		Expires: now.UTC().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds()),
+	}
+	if token == "" {
+		c.Expires, c.MaxAge = time.Unix(1, 0).UTC(), -1
+	}
+	return c
+}
+
+func validEmail(email string) bool {
+	if len(email) > 254 || strings.ContainsAny(email, "\r\n\x00") {
+		return false
+	}
+	parsed, err := mail.ParseAddress(email)
+	return err == nil && parsed.Name == "" && parsed.Address == email
+}
+
+func (a *app) login(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.render(w, http.StatusOK, "login", view{Title: "Sign in", User: u})
+}
+
+func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !readForm(w, r) {
+		a.problem(w, http.StatusBadRequest, u, "Invalid sign-in form.", "/login")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(r.PostForm.Get("email")))
+	if !validEmail(email) {
+		a.problem(w, http.StatusBadRequest, u, "Enter a valid email address.", "/login")
+		return
+	}
+	if a.config.Mailer == nil {
+		a.problem(w, http.StatusServiceUnavailable, u, "Email sign-in is unavailable.", "/login")
+		return
+	}
+	secret, _, err := newToken()
+	token := secret + "." + tokenEncoding.EncodeToString([]byte(email))
+	if err == nil {
+		_, hash := loginTokenHash(token)
+		err = a.store.CreateLogin(r.Context(), email, hash, time.Now().UTC().Add(loginTTL))
+	}
+	if err != nil {
+		a.fail(w, r, u, err, "/login")
+		return
+	}
+	link := a.origin + "/login/confirm?" + url.Values{"token": {token}}.Encode()
+	if err := a.config.Mailer(email, "Sign in to Cave", "Open this link to confirm sign-in. It expires in 15 minutes and can be used once.\n\n"+link+"\n"); err != nil {
+		// Mailer errors may include the message or link; do not log them.
+		a.config.Log.Warn("Cave sign-in email could not be sent")
+		a.problem(w, http.StatusServiceUnavailable, u, "Cave could not send the sign-in email. Try again later.", "/login")
+		return
+	}
+	a.render(w, http.StatusOK, "loginSent", view{Title: "Check your inbox", User: u})
+}
+
+func (a *app) confirmLogin(w http.ResponseWriter, r *http.Request, u store.User) {
+	token := r.URL.Query().Get("token")
+	email, hash := loginTokenHash(token)
+	if hash == nil {
+		a.invalidLogin(w, u)
+		return
+	}
+	// This GET does not consume the token (or create any session). Email link
+	// scanners may visit it before the recipient opens it. Strip the token from
+	// subsequent Referers without making the form POST's Origin opaque.
+	w.Header().Set("Referrer-Policy", "strict-origin")
+	a.render(w, http.StatusOK, "confirmLogin", view{Title: "Confirm sign-in", User: u, Data: loginConfirmation{Token: token, Email: email}})
+}
+
+func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !readForm(w, r) {
+		a.invalidLogin(w, u)
+		return
+	}
+	_, hash := loginTokenHash(r.PostForm.Get("token"))
+	if hash == nil {
+		a.invalidLogin(w, u)
+		return
+	}
+	token, sessionHash, err := newToken()
+	now := time.Now().UTC()
+	if err == nil {
+		_, err = a.store.ConsumeLogin(r.Context(), hash, sessionHash, now, now.Add(sessionTTL))
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		a.invalidLogin(w, u)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, u, err, "/login")
+		return
+	}
+	http.SetCookie(w, a.sessionCookie(token, now))
+	http.Redirect(w, r, "/hacker-house", http.StatusSeeOther)
+}
+
+func (a *app) invalidLogin(w http.ResponseWriter, u store.User) {
+	a.problem(w, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", "/login")
+}
+
+func (a *app) logout(w http.ResponseWriter, r *http.Request, u store.User) {
+	c, _ := r.Cookie(a.cookieName) // A verified session is required by the router.
+	if err := a.store.DeleteSession(r.Context(), tokenHash(c.Value)); err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	http.SetCookie(w, a.sessionCookie("", time.Now().UTC()))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
