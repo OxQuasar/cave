@@ -251,6 +251,12 @@ func TestHTTPProviderUsageAndReasoningSeparation(t *testing.T) {
 			`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":"visible"}}`,
 			`{"type":"content_block_stop","index":1}`, `{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`, msgStop,
 		}, nil, false},
+		{"messages-only-interim-usage", "messages", []string{
+			msgStart,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"visible"}}`, msgBlockStop,
+			`{"type":"message_delta","delta":{},"usage":{"output_tokens":2}}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`, msgStop,
+		}, nil, false},
 		{"chat-reasoning-text-only", "chat", []string{`{"choices":[{"delta":{"content":"visible","reasoning_content":"private"},"finish_reason":"stop"}]}`, "[DONE]"}, nil, false},
 		{"missing-count", "openrouter", []string{`{"choices":[{"delta":{"content":"visible"},"finish_reason":"stop"}],"usage":{"completion_tokens":0,"cost":0}}`, "[DONE]"}, &Usage{PromptTokens: -1, Cost: "0"}, false},
 		{"chat-reported-usage-without-terminal", "openrouter", []string{chatToolArg1, chatToolArg2, chatToolFinish, chatUsageEvent}, &Usage{PromptTokens: 13, CompletionTokens: 18, Cost: "0.000005123456789123456789"}, true},

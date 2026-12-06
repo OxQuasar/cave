@@ -32,7 +32,8 @@ func (s *Store) Reserve(ctx context.Context, userID, profile, currency string, u
 		if err := tx.QueryRowContext(ctx, `SELECT
 			COALESCE(sum(COALESCE(actual_units, reserved_units)) FILTER (WHERE user_id = $1), 0) + $2::bigint <= $3::bigint
 			AND COALESCE(sum(COALESCE(actual_units, reserved_units)), 0) + $2::bigint <= $4::bigint
-			FROM budget_reservations`, userID, units, userCap, eventCap).Scan(&fits); err != nil {
+			AND NOT COALESCE(bool_or(actual_units > reserved_units AND profile = $5), false)
+			FROM budget_reservations`, userID, units, userCap, eventCap, profile).Scan(&fits); err != nil {
 			return "", lookupError(err)
 		}
 		if !fits {
