@@ -184,8 +184,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Sandbox gives the page an opaque origin. 'self' is not the asset
 		// scope: use the configured origin plus the authenticated prefix.
 		prefix := s.origin + "/" + route + "/" + scope + "/"
-		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
-			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix)
+		policy := s.policy + "; script-src 'unsafe-inline' " + prefix +
+			"; style-src 'unsafe-inline' " + prefix + "; connect-src " + prefix
+		// The venue photograph travels with the reviewed Hacker House revision.
+		if rev.PageSlug == "hacker-house" {
+			policy += "; img-src data:"
+		}
+		h.Set("Content-Security-Policy", policy)
 	default:
 		// Opaque-origin modules (including imports) need non-credentialed
 		// CORS. Only successful static asset responses are shared this way.

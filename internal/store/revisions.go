@@ -77,7 +77,7 @@ func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]strin
 		if err != nil {
 			return Revision{}, err
 		}
-		r := Revision{PageID: p.ID}
+		r := Revision{PageID: p.ID, PageSlug: p.Slug}
 		if err := tx.QueryRowContext(ctx, `INSERT INTO revisions (page_id, author_id, files)
 			VALUES ($1, $2, $3::jsonb) RETURNING id::text`, p.ID, d.UserID, string(body)).Scan(&r.ID); err != nil {
 			return Revision{}, err
@@ -99,8 +99,9 @@ func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]strin
 func (s *Store) Revision(ctx context.Context, pageID, revisionID string) (Revision, error) {
 	var r Revision
 	var body []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT id::text, page_id::text, files::text FROM revisions WHERE page_id = $1 AND id = $2`,
-		pageID, revisionID).Scan(&r.ID, &r.PageID, &body); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT r.id::text, r.page_id::text, p.slug, r.files::text
+		FROM revisions r JOIN pages p ON p.id = r.page_id WHERE r.page_id = $1 AND r.id = $2`,
+		pageID, revisionID).Scan(&r.ID, &r.PageID, &r.PageSlug, &body); err != nil {
 		return Revision{}, lookupError(err)
 	}
 	if err := json.Unmarshal(body, &r.Files); err != nil {

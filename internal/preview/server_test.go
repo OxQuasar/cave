@@ -267,6 +267,29 @@ func TestSandboxHeadersMIMEAndCORS(t *testing.T) {
 	assertHardening(t, request(s, "GET", prefix+"index.html"))
 }
 
+func TestHackerHouseAllowsEmbeddedImagesInDraftAndLive(t *testing.T) {
+	s, source := newFixture(t)
+	for _, id := range []string{draftID, liveID} {
+		ref := revisionRef{sharedID, id}
+		revision := source.files[ref]
+		revision.PageSlug = "hacker-house"
+		source.files[ref] = revision
+	}
+	for _, target := range []string{
+		strings.TrimPrefix(s.Link(sharedID, draftID), previewOrigin),
+		"/live/hacker-house/",
+	} {
+		w := request(s, "GET", target)
+		if w.Code != http.StatusOK || !strings.Contains("; "+w.Header().Get("Content-Security-Policy")+";", "; img-src data:;") {
+			t.Fatal("Hacker House must allow embedded images without external image origins")
+		}
+	}
+	personal := request(s, "GET", strings.TrimPrefix(s.Link(personalID, personalLive), previewOrigin))
+	if personal.Code != http.StatusOK || strings.Contains(personal.Header().Get("Content-Security-Policy"), "img-src") {
+		t.Fatal("personal previews must retain their default image policy")
+	}
+}
+
 func assertHardening(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()
 	for name, value := range map[string]string{

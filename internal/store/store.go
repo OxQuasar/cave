@@ -25,8 +25,8 @@ type Project struct {
 }
 type Draft struct{ PageID, UserID, BaseID, HeadID string }
 type Revision struct {
-	ID, PageID string
-	Files      map[string]string
+	ID, PageID, PageSlug string
+	Files                map[string]string
 }
 type Proposal struct{ ID, PageID, AuthorID, BaseID, CandidateID, Status string }
 type Thread struct{ ID, UserID, PageID string }
