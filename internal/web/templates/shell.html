@@ -1,35 +1,42 @@
 {{define "head"}}<!doctype html>
-<html lang="en">
+<html lang="{{.Lang.T "en" "zh-CN"}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f8f6f0">
+  <meta name="theme-color" content="#f9f9f5">
   <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
-  {{if or (eq .Screen "home") (eq .Screen "login") (eq .Screen "loginSent") (eq .Screen "confirmLogin") (eq .Screen "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
+  {{if or (eq .Screen "home") (eq .Screen "agentGuide") (eq .Screen "login") (eq .Screen "loginSent") (eq .Screen "confirmLogin") (eq .Screen "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
   {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>
-<a class="skip-link" href="#content">Skip to content</a>
+<a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
 <header class="site-header">
-  <nav aria-label="Main">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
+  <nav aria-label="{{.Lang.T "Main" "主导航"}}">
+    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
     <div class="nav-links">
+      <a href="/"{{if eq .Screen "home"}} aria-current="page"{{end}}>{{.Lang.T "Directory" "目录"}}</a>
+      <a href="/shared/hacker-house"{{if eq .Screen "board"}} aria-current="page"{{end}}>{{.Lang.T "Community" "社区"}}</a>
       {{if .User.ID}}
-        <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>My page</a>
+        <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My page" "我的主页"}}</a>
         {{if .PersonalTab}}
-          <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>Links</a>
-          <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>AI settings</a>
+          <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>{{.Lang.T "Links" "共享链接"}}</a>
+          <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
         {{end}}
       {{end}}
-      {{if not .PersonalTab}}<a href="/shared/hacker-house"{{if eq .Screen "board"}} aria-current="page"{{end}}>Community</a>{{end}}
     </div>
-    {{if .User.ID}}
-      <form class="nav-account" method="post" action="/logout"><button type="submit" class="nav-action">Sign out</button></form>
-    {{else}}
-      <a class="nav-action" href="/login" {{if eq .Screen "login"}}aria-current="page"{{end}}>Sign in</a>
-    {{end}}
+    <div class="header-tools">
+      <div class="language-switch" role="group" aria-label="{{.Lang.T "Language" "界面语言"}}">
+        <a href="{{.LangENURL}}" lang="en" hreflang="en"{{if ne .Lang "zh-CN"}} aria-current="true"{{end}}>English</a>
+        <a href="{{.LangZHURL}}" lang="zh-CN" hreflang="zh-CN"{{if eq .Lang "zh-CN"}} aria-current="true"{{end}}>中文</a>
+      </div>
+      {{if .User.ID}}
+        <form method="post" action="/logout"><button type="submit" class="nav-action">{{.Lang.T "Sign out" "退出登录"}}</button></form>
+      {{else}}
+        <a class="nav-action" href="/login"{{if eq .Screen "login"}} aria-current="page"{{end}}>{{.Lang.T "Sign in" "登录"}}</a>
+      {{end}}
+    </div>
   </nav>
 </header>
 <main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{end}}>
@@ -42,18 +49,18 @@
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
   <div class="personal-workspace" data-agent-cursor="{{.Data.AgentCursor}}" {{template "editorState" .Data}}>
-    <section class="personal-toolbar" aria-label="Private page controls">
+    <section class="personal-toolbar" aria-label="{{$.Lang.T "Private page controls" "私有主页操作"}}">
       <div class="actions">
-        <strong>Private page</strong>
+        <strong>{{$.Lang.T "Private page" "私有主页"}}</strong>
         {{if not .Data.Stale}}
-          <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">Unsaved draft</span>
-          <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">Saved version</span>
+          <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">{{$.Lang.T "Unsaved draft" "待保存的草稿"}}</span>
+          <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">{{$.Lang.T "Saved version" "已保存版本"}}</span>
           {{template "applyPersonal" .Data}}
           {{template "imageUpload" .Data}}
         {{end}}
-        <a href="/pages/{{.Data.Page.ID}}/editor">Open private editor</a>
+        <a href="/pages/{{.Data.Page.ID}}/editor">{{$.Lang.T "Open private editor" "打开私有编辑器"}}</a>
         <span x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></span>
-        {{with .Data.Notice}}<span role="status" class="notice">{{.}}</span>{{end}}
+        {{with .Data.Notice}}<span role="status" class="notice">{{$.Lang.Message .}}</span>{{end}}
       </div>
       {{if .Data.Stale}}{{template "restartDraft" .Data}}{{end}}
     </section>
@@ -65,78 +72,81 @@
 {{template "foot" .}}{{end}}
 
 {{define "personalLinks"}}{{template "head" .}}
-  <h1 id="homepage-links">Links</h1>
-  <ul class="plain-list">
+  <h1 id="homepage-links">{{$.Lang.T "Links" "共享链接"}}</h1>
+  <ul class="plain-list link-index">
     {{range .Data}}<li><a href="{{.Path}}">{{.Title}}</a></li>
-    {{else}}<li>No shared pages yet.</li>{{end}}
+    {{else}}<li>{{$.Lang.T "No shared pages yet." "还没有共享页面。"}}</li>{{end}}
   </ul>
 {{template "foot" .}}{{end}}
 
 {{define "personalSettings"}}{{template "head" .}}
-  <h1 id="ai-settings-heading">AI settings</h1>
-  <section class="panel narrow" aria-labelledby="ai-settings-heading">
+  <h1 id="ai-settings-heading">{{$.Lang.T "AI settings" "AI 设置"}}</h1>
+  <script type="module" src="/static/editor.js"></script>
+  <div class="settings-layout">
+  <section class="panel" aria-labelledby="credentials-heading">
+    <h2 id="credentials-heading">{{$.Lang.T "Chat credentials" "聊天凭据"}}</h2>
     {{if .Data.OwnOpenAI}}
-      <p role="status">Your OpenAI API key is set for this session.</p>
+      <p role="status">{{$.Lang.T "Your OpenAI API key is set for this session." "本次登录已配置 OpenAI API 密钥。"}}</p>
     {{else if .Data.CodexActive}}
-      <p role="status">Using your Codex access token for this session.</p>
+      <p role="status">{{$.Lang.T "Using your Codex access token for this session." "本次登录正在使用你的 Codex 访问令牌。"}}</p>
     {{else if .Data.CodexExpired}}
-      <p role="status">Your Codex access token expired. Replace or remove it to resume chat.</p>
+      <p role="status">{{$.Lang.T "Your Codex access token expired. Replace or remove it to resume chat." "Codex 访问令牌已过期。请更换或移除令牌，以恢复聊天。"}}</p>
     {{else if eq .Data.AIProfile "off"}}
-      <p role="status">No AI credential connected. Add a Codex token or OpenAI API key to chat.</p>
+      <p role="status">{{$.Lang.T "No AI credential connected. Add a Codex token or OpenAI API key to chat." "尚未连接 AI。添加 Codex 令牌或 OpenAI API 密钥后即可聊天。"}}</p>
     {{else if eq .Data.AIProfile "fake"}}
-      <p role="status">Cave demo is on. It returns canned replies until you add your own credential.</p>
+      <p role="status">{{$.Lang.T "Cave demo is on. It returns canned replies until you add your own credential." "当前为 Cave 演示模式。添加自己的凭据前，聊天会使用预设回复。"}}</p>
     {{else}}
-      <p role="status">Using Cave’s default AI provider.</p>
+      <p role="status">{{$.Lang.T "Using Cave’s default AI provider." "正在使用 Cave 的默认 AI 服务。"}}</p>
     {{end}}
-    <h2>Use a Codex access token</h2>
-    <p id="codex-token-help">Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.</p>
+    <h3>{{$.Lang.T "Use a Codex access token" "使用 Codex 访问令牌"}}</h3>
+    <p id="codex-token-help">{{if eq $.Lang "zh-CN"}}从本机的 Codex 登录文件复制 <code>tokens.access_token</code>。请勿粘贴整个文件或刷新令牌。请仅在受信任的 Cave 实例上使用。访问令牌仅保存在本次登录的服务器内存中，会替换已配置的 API 密钥，过期后需手动更新。{{else}}Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.{{end}}</p>
     <form class="stack" method="post" action="/personal/codex-token" autocomplete="off">
-      <label>Codex OAuth access token <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
-      <div><button type="submit">Use Codex token</button></div>
+      <label>{{$.Lang.T "Codex OAuth access token" "Codex OAuth 访问令牌"}} <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
+      <div><button type="submit">{{$.Lang.T "Use Codex token" "使用 Codex 令牌"}}</button></div>
     </form>
     {{if or .Data.CodexActive .Data.CodexExpired}}
       <form class="key-removal" method="post" action="/personal/codex-token/remove">
-        <button type="submit" class="secondary">Remove token</button>
+        <button type="submit" class="secondary">{{$.Lang.T "Remove token" "移除令牌"}}</button>
       </form>
     {{end}}
     <hr>
-    <h2>Bring your own OpenAI API key</h2>
-    <p>With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token.</p>
-    <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI.</p>
+    <h3>{{$.Lang.T "Bring your own OpenAI API key" "使用自己的 OpenAI API 密钥"}}</h3>
+    <p>{{$.Lang.T "With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥。"}}</p>
+    <p id="api-key-help">{{$.Lang.T "Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI." "密钥保存在服务器内存中，移除密钥、退出登录、会话过期或重启服务时会清除。保存密钥会替换本次登录的 Codex 令牌，保存时不会调用 OpenAI。"}}</p>
     <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
-      <label>OpenAI API key <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
-      <div><button type="submit">{{if .Data.OwnOpenAI}}Replace key{{else}}Use my key{{end}}</button></div>
+      <label>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}} <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
+      <div><button type="submit">{{if .Data.OwnOpenAI}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if .Data.OwnOpenAI}}
       <form class="key-removal" method="post" action="/personal/openai-key/remove">
-        <button type="submit" class="secondary">Remove key</button>
+        <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
     {{end}}
   </section>
-  <script type="module" src="/static/editor.js"></script>
-  <section class="panel narrow" aria-labelledby="local-agent-heading">
+  <section class="panel" aria-labelledby="local-agent-heading">
     <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
-         data-agent-connection="{{if .Data.Agent.Paired}}Connected until {{.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC"}}.{{else}}Not connected.{{end}}">
-      <h2 id="local-agent-heading">Pair a local agent</h2>
-      <p>Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My page to save them. A pairing survives Cave sign-out and expires within 24 hours.</p>
-      <p x-text="agentConnection">{{if .Data.Agent.Paired}}Connected until {{.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC"}}.{{else}}Not connected.{{end}}</p>
+         data-agent-connection="{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}">
+      <h2 id="local-agent-heading">{{$.Lang.T "Pair a local agent" "连接本地 Agent"}}</h2>
+      <p>{{$.Lang.T "Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My page to save them. A pairing survives Cave sign-out and expires within 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑同一份私有草稿，再到「我的主页」应用修改。退出 Cave 后配对仍然有效，最长有效期为 24 小时。"}}</p>
+      <p x-text="agentConnection">{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}</p>
       <div class="actions">
-        <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">Authorize and copy</button>
-        <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">Disconnect</button>
+        <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
+        <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">{{$.Lang.T "Disconnect" "断开连接"}}</button>
       </div>
-      <div x-cloak x-show="pairCode" class="stack">
-        <label>Paste these instructions into your existing agent chat <textarea data-agent-instructions rows="4" readonly :value="agentInstructions"></textarea></label>
-        <div><button type="button" class="secondary" @click="copyAgentInstructions">Copy instructions</button></div>
+      <div x-cloak :hidden="!pairCode" class="stack">
+        <label>{{$.Lang.T "Paste these instructions into your existing agent chat" "将这段说明粘贴到你的 Agent 对话"}} <textarea data-agent-instructions rows="4" readonly :value="agentInstructions"></textarea></label>
+        <div><button type="button" class="secondary" @click="copyAgentInstructions">{{$.Lang.T "Copy instructions" "复制说明"}}</button></div>
       </div>
       <details>
-        <summary>Use the terminal launcher</summary>
-        <p><a href="/static/cave-agent.py" download>Download the Python launcher</a>, then run one of these commands:</p>
+        <summary>{{$.Lang.T "Use the terminal launcher" "使用终端启动器"}}</summary>
+        <p><a href="/static/cave-agent.py" download>{{$.Lang.T "Download the Python launcher" "下载 Python 启动器"}}</a>{{$.Lang.T ", then run one of these commands:" "，然后运行其中一条命令。"}}</p>
         <pre>python3 cave-agent.py --agent codex {{.Data.Origin}}
 python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
-        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">Generate launcher code</button>
-        <p x-cloak x-show="pairCode">One-time code (10 minutes): <code x-text="pairCode"></code></p>
+        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">{{$.Lang.T "Generate launcher code" "生成配对码"}}</button>
+        <p x-cloak x-show="pairCode">{{$.Lang.T "One-time code (10 minutes):" "一次性配对码（10 分钟内有效）"}} <code x-text="pairCode"></code></p>
       </details>
       <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
     </div>
   </section>
+  </div>
 {{template "foot" .}}{{end}}

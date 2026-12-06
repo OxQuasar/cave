@@ -27,6 +27,7 @@ type pageLink struct{ Title, Path string }
 type aiStatus struct{ AIKind, AIProfile string }
 
 type editorView struct {
+	Lang        language
 	Page        store.Page
 	Draft       store.Draft
 	Threads     []store.Thread
@@ -114,7 +115,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	data.AgentCursor = cursor
-	a.render(w, http.StatusOK, "personal", view{Title: "My page", User: u, PersonalTab: "page", Data: data})
+	a.render(w, r, http.StatusOK, "personal", view{Title: "My page", User: u, PersonalTab: "page", Data: data})
 }
 
 func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -127,7 +128,7 @@ func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	a.render(w, http.StatusOK, "personalLinks", view{Title: "Links", User: u, PersonalTab: "links", Data: links})
+	a.render(w, r, http.StatusOK, "personalLinks", view{Title: "Links", User: u, PersonalTab: "links", Data: links})
 }
 
 func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -137,7 +138,7 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	credential, _ := a.openAIKeys.get(requestSession(r))
-	a.render(w, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
+	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
 		Data: settingsView{aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}, a.origin, agent}})
 }
 
@@ -160,7 +161,7 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	a.render(w, http.StatusOK, "editor", view{Title: "Edit " + data.Page.Title, User: u, Data: data})
+	a.render(w, r, http.StatusOK, "editor", view{Title: requestLanguage(r).T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data})
 }
 
 func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.Thread, home bool) (editorView, error) {
@@ -213,7 +214,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	}
 	credential, selection := a.openAIKeys.get(requestSession(r))
 	return editorView{
-		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
+		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
 		AISelection: selection, aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile},
@@ -262,11 +263,11 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
-		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		http.Error(w, requestLanguage(r).T("Content-Type must be application/json", "Content-Type 必须为 application/json"), http.StatusUnsupportedMediaType)
 		return
 	}
 	if a.config.Chat == nil {
-		http.Error(w, "Chat is unavailable", http.StatusServiceUnavailable)
+		http.Error(w, requestLanguage(r).T("Chat is unavailable", "对话功能暂不可用"), http.StatusServiceUnavailable)
 		return
 	}
 	session := requestSession(r)
@@ -278,7 +279,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	credential, selection := a.openAIKeys.get(session)
 	a.keyChanges.Unlock()
 	if errors.Is(err, store.ErrNotFound) || err == nil && !expiry.After(time.Now().UTC()) {
-		http.Error(w, "Sign in again to chat", http.StatusUnauthorized)
+		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
 		return
 	}
 	if err != nil {
@@ -292,17 +293,17 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		expected = defaultChatProvider
 	}
 	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
-		http.Error(w, "No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", http.StatusPreconditionFailed)
+		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 Codex 访问令牌或 OpenAI API 密钥。"), http.StatusPreconditionFailed)
 		return
 	}
 	if expected != selection {
-		http.Error(w, "Your AI provider changed. Reload the page and check AI settings before sending again.", http.StatusPreconditionFailed)
+		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
 		return
 	}
 	var provider ai.Provider
 	if selection != defaultChatProvider {
 		if credential.value == "" {
-			http.Error(w, "Your Codex access token expired. Replace or remove it in AI settings.", http.StatusPreconditionFailed)
+			http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
 			return
 		}
 		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection,
@@ -340,7 +341,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		back = personalPath
 	}
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid revision form.", back)
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
 		return
 	}
 	if id := r.PostForm.Get("thread_id"); id != "" {
@@ -358,7 +359,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	// compares the revision shown to the participant with the current draft.
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
 	if !revisionID(d.BaseID) || !revisionID(d.HeadID) {
-		a.problem(w, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
+		a.problem(w, r, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
 		return
 	}
 	var notice string
@@ -371,7 +372,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		notice = "applied"
 	case "restart":
 		if r.PostForm.Get("confirmation") != "discard" {
-			a.problem(w, http.StatusBadRequest, u, "Confirm that you want to discard the stale draft edits.", back)
+			a.problem(w, r, http.StatusBadRequest, u, "Confirm that you want to discard the stale draft edits.", back)
 			return
 		}
 		_, err = a.store.RestartDraft(ctx, p.ID, u.ID, d.HeadID)
@@ -402,7 +403,7 @@ func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	a.render(w, http.StatusOK, "proposals", view{Title: "Proposals · " + p.Title, User: u, Data: proposalsView{Page: p, Proposals: ps, PagePath: pagePath(p)}})
+	a.render(w, r, http.StatusOK, "proposals", view{Title: requestLanguage(r).T("Proposals · ", "提案 · ") + p.Title, User: u, Data: proposalsView{Page: p, Proposals: ps, PagePath: pagePath(p)}})
 }
 
 func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -446,7 +447,7 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		BaseFiles: before, NewFiles: after, AddedImages: added,
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 	}
-	a.render(w, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
+	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
 }
 
 // The compact diff can truncate long lines. Provide complete, escaped source
@@ -482,12 +483,12 @@ func changedSources(base, candidate map[string]string) (string, string) {
 
 func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid review form.", personalPath)
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", personalPath)
 		return
 	}
 	decision := r.PostForm.Get("decision")
 	if decision != "approve" && decision != "reject" {
-		a.problem(w, http.StatusBadRequest, u, "Choose approve or reject.", personalPath)
+		a.problem(w, r, http.StatusBadRequest, u, "Choose approve or reject.", personalPath)
 		return
 	}
 	// Use the canonical IDs from the authorized proposal for the redirect, not

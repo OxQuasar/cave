@@ -1,3 +1,22 @@
+function uiText(english, chinese) {
+    return document.documentElement.lang.startsWith("zh") ? chinese : english;
+}
+
+// These messages arrive as plain-text precondition failures or streamed chat errors.
+const chatErrorsZh = new Map([
+    ["No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 Codex 访问令牌或 OpenAI API 密钥。"],
+    ["Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 服务已变更。请重新载入页面，检查 AI 设置后再发送。"],
+    ["Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"],
+    ["Chat is paused because a credit limit was reached.", "已达到额度上限，对话已暂停。"],
+    ["A run is active or the draft changed. Reload the editor and try again.", "已有任务正在运行，或草稿已变更。请重新载入编辑器后再试。"],
+    ["The run timed out. Any saved changes are still in your draft.", "任务已超时。已保存的修改仍保留在草稿中。"],
+    ["Chat could not finish. Any saved changes are still in your draft.", "对话意外中断。已保存的修改仍保留在草稿中。"],
+    ["Your OpenAI connection changed or expired. Reload and check AI settings on your homepage.", "OpenAI 连接已变更或过期。请重新载入页面并检查主页的 AI 设置。"],
+    ["OpenAI rejected your API key or Codex token. Check AI settings on your homepage.", "OpenAI 拒绝了当前 API 密钥或 Codex 令牌。请检查主页的 AI 设置。"],
+    ["OpenAI rejected the request. Check your plan or API usage limits before trying again.", "OpenAI 拒绝了请求。请检查套餐或 API 用量限制后再试。"],
+    ["OpenAI did not grant access to the model. Check your ChatGPT plan or API project permissions.", "OpenAI 未授权访问此模型。请检查 ChatGPT 套餐或 API 项目权限。"],
+]);
+
 // The fetch response uses SSE framing, but EventSource cannot send POST bodies.
 async function* readEvents(body) {
     const reader = body.pipeThrough(new TextDecoderStream()).getReader();
@@ -16,7 +35,7 @@ async function* readEvents(body) {
                 const stop = start + end;
                 // A CR at a chunk boundary might be the first half of a CRLF.
                 if (buffer[stop] === "\r" && stop === buffer.length - 1) break;
-                if (end > limit) throw new Error("Chat response exceeded the stream limit.");
+                if (end > limit) throw new Error(uiText("Chat response exceeded the stream limit.", "对话回复超过了大小限制。"));
                 const line = buffer.slice(start, stop);
                 start = stop + (buffer[stop] === "\r" && buffer[stop + 1] === "\n" ? 2 : 1);
                 if (!line) {
@@ -32,13 +51,13 @@ async function* readEvents(body) {
                     if (name === "event") event = value;
                     if (name === "data") {
                         dataSize += value.length + 1;
-                        if (dataSize > limit) throw new Error("Chat response exceeded the stream limit.");
+                        if (dataSize > limit) throw new Error(uiText("Chat response exceeded the stream limit.", "对话回复超过了大小限制。"));
                         data.push(value);
                     }
                 }
             }
             buffer = buffer.slice(start);
-            if (buffer.length > limit) throw new Error("Chat response exceeded the stream limit.");
+            if (buffer.length > limit) throw new Error(uiText("Chat response exceeded the stream limit.", "对话回复超过了大小限制。"));
         }
     } finally {
         await reader.cancel().catch(() => {});
@@ -99,14 +118,17 @@ function editor() {
                 agentCursor = event.lastEventId;
                 if (this.head !== data.revision_id) this.updatePreview(data);
                 this.base = data.base_id;
-                if (data.kind === "message") this.agentStatus = "Message received. Your local agent is working…";
-                if (data.kind === "failed") this.agentStatus = "Local agent edit interrupted. Check the agent window for details.";
-                if (data.kind === "complete") this.agentStatus = "Local agent finished with no page changes.";
-                if (data.kind === "draft_updated") this.agentStatus = "Local agent updated your draft. Apply to save it.";
+                if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
+                if (data.kind === "failed") this.agentStatus = uiText("Local agent edit interrupted. Check the agent window for details.", "本地 Agent 的编辑已中断，请到 Agent 窗口查看详情。");
+                if (data.kind === "complete") this.agentStatus = uiText("Local agent finished with no page changes.", "本地 Agent 已完成，本次没有页面修改。");
+                if (data.kind === "draft_updated") this.agentStatus = uiText("Local agent updated your draft. Apply to save it.", "本地 Agent 已更新草稿。应用草稿即可保存到主页。");
             });
         },
         get agentInstructions() {
             if (!this.pairCode) return "";
+            if (document.documentElement.lang.startsWith("zh")) {
+                return `请在当前对话中连接我的 Cave 私人主页（${agentOrigin}）。先阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode} 完成连接。每次我提出修改时，请按说明读取并更新当前草稿。如果我还没提出修改，只需确认已连接。配对码和令牌仅用于本站，请勿在回复中显示。我会在 Cave 中应用修改。`;
+            }
             return `Pair this chat with my private Cave homepage at ${agentOrigin}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. For each edit request, follow the guide to read and update the current draft. If I haven't asked for an edit yet, just confirm pairing. Keep the code and token out of replies and use them only on this site. I will apply changes in Cave.`;
         },
         async authorizeAndCopy() {
@@ -116,11 +138,11 @@ function editor() {
             if (!this.pairCode) return;
             try {
                 await navigator.clipboard.writeText(this.agentInstructions);
-                this.pairStatus = "Copied. Paste the instructions into your agent chat.";
+                this.pairStatus = uiText("Copied. Paste the instructions into your agent chat.", "已复制。请将说明粘贴到 Agent 对话中。");
             } catch {
-                this.pairStatus = "Copy the instructions above and paste them into your agent chat.";
+                this.pairStatus = uiText("Copy the instructions above and paste them into your agent chat.", "请复制上方的说明，并粘贴到 Agent 对话中。");
                 await this.$nextTick();
-                const field = this.$el.querySelector("[data-agent-instructions]");
+                const field = this.$root.querySelector("[data-agent-instructions]");
                 field.focus();
                 field.select();
             }
@@ -137,14 +159,14 @@ function editor() {
                 if (!response.ok) throw new Error("Pairing request failed");
                 if (action === "pair") {
                     this.pairCode = (await response.json()).code;
-                    this.agentConnection = "Pairing code ready. Reload AI settings after connecting to see the expiry.";
+                    this.agentConnection = uiText("Pairing code ready. Reload AI settings after connecting to see the expiry.", "配对码已生成。连接后刷新 AI 设置，可查看到期时间。");
                 } else {
-                    this.pairStatus = "Local agent disconnected.";
-                    this.agentConnection = "Not connected.";
+                    this.pairStatus = uiText("Local agent disconnected.", "本地 Agent 已断开。");
+                    this.agentConnection = uiText("Not connected.", "尚未连接。");
                 }
                 return true;
             } catch {
-                this.pairStatus = "Could not update the connection. Check that you’re signed in and try again.";
+                this.pairStatus = uiText("Could not update the connection. Check that you’re signed in and try again.", "无法更新连接。请确认已登录，然后重试。");
                 return false;
             } finally {
                 this.pairBusy = false;
@@ -156,7 +178,7 @@ function editor() {
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {
             if (typeof data.revision_id !== "string" || !revisionID.test(data.revision_id)) {
-                throw new Error("Chat returned an invalid draft revision. Reload to see the current draft.");
+                throw new Error(uiText("Chat returned an invalid draft revision. Reload to see the current draft.", "返回的草稿版本无效。请重新载入页面以查看当前草稿。"));
             }
             if (this.previewOrigin) {
                 let url;
@@ -199,18 +221,18 @@ function editor() {
                 });
                 if (response.status === 401) {
                     this.signInRequired = true;
-                    throw new Error("You’re not signed in to Cave. Sign in to send your message.");
+                    throw new Error(uiText("You’re not signed in to Cave. Sign in to send your message.", "请先登录 Cave，再发送消息。"));
                 }
                 if (response.status === 412) {
-                    throw new Error((await response.text()).trim() || "Check AI settings before sending again.");
+                    throw new Error((await response.text()).trim() || uiText("Check AI settings before sending again.", "请检查 AI 设置后再发送。"));
                 }
-                if (response.status === 409) throw new Error("A chat or draft update is already running. Reload to see the current draft.");
+                if (response.status === 409) throw new Error(uiText("A chat or draft update is already running. Reload to see the current draft.", "对话或草稿正在更新。请重新载入页面以查看当前草稿。"));
                 const contentType = response.headers.get("Content-Type") || "";
                 if (!response.ok || !response.body || contentType.split(";")[0].trim() !== "text/event-stream") {
-                    throw new Error("Chat could not start. Try again or reload the editor.");
+                    throw new Error(uiText("Chat could not start. Try again or reload the editor.", "无法开始对话。请重试或重新载入编辑器。"));
                 }
                 started = true;
-                this.messages.push({ id: replyIndex - 1, role: "You", text: prompt });
+                this.messages.push({ id: replyIndex - 1, role: uiText("You", "你"), text: prompt });
                 this.scrollTranscript();
                 for await (const [name, json] of readEvents(response.body)) {
                     switch (name) {
@@ -218,7 +240,7 @@ function editor() {
                             const { text } = JSON.parse(json);
                             if (typeof text === "string" && text) {
                                 if (!this.messages[replyIndex]) {
-                                    this.messages.push({ id: replyIndex, role: "Assistant", text: "" });
+                                    this.messages.push({ id: replyIndex, role: uiText("Assistant", "助手"), text: "" });
                                 }
                                 this.messages[replyIndex].text += text;
                                 this.scrollTranscript();
@@ -229,18 +251,20 @@ function editor() {
                             this.updatePreview(JSON.parse(json));
                             break;
                         case "done":
-                            if (!this.messages[replyIndex]) this.error = "The AI finished without a text reply. Check the draft for any changes.";
+                            if (!this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
                             return;
                         case "error": {
                             const { message } = JSON.parse(json);
-                            throw new Error(typeof message === "string" && message ? message : "Chat could not finish.");
+                            throw new Error(typeof message === "string" && message ? message : uiText("Chat could not finish.", "对话意外中断。"));
                         }
                     }
                 }
-                throw new Error("The chat stream ended early. Reload to see saved messages and edits.");
+                throw new Error(uiText("The chat stream ended early. Reload to see saved messages and edits.", "对话连接已中断。请重新载入页面以查看已保存的消息和修改。"));
             } catch (err) {
                 if (!started) this.prompt ||= prompt;
-                this.error = err instanceof Error ? err.message : "Chat could not finish.";
+                const message = err instanceof Error ? err.message : uiText("Chat could not finish.", "对话意外中断。");
+                const translated = chatErrorsZh.get(message);
+                this.error = translated ? uiText(message, translated) : message;
             } finally {
                 this.busy = false;
                 // Reconcile the final revision and replay any intervening events.

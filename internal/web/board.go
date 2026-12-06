@@ -22,6 +22,23 @@ type boardView struct {
 	Path     string
 }
 
+type directoryView struct {
+	Projects []store.Project
+}
+
+func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
+	var directory directoryView
+	if a.store != nil {
+		projects, err := a.store.RecentPublicProjects(r.Context(), "hacker-house", 6)
+		if err != nil {
+			a.fail(w, r, u, err, "/")
+			return
+		}
+		directory.Projects = projects
+	}
+	a.render(w, r, http.StatusOK, "home", view{Title: "Cave", User: u, Data: directory})
+}
+
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
 	if err == nil && p.Kind != "shared" {
@@ -52,7 +69,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	a.render(w, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
+	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
 }
 
 func validContact(contact string) bool {
@@ -85,7 +102,7 @@ func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) 
 	}
 	back := sharedPath(p.Slug)
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid project form.", back)
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid project form.", back)
 		return
 	}
 	project := store.Project{
@@ -97,7 +114,7 @@ func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) 
 	}
 	if !validText(project.Title, 100) || !validText(project.Description, 1000) ||
 		!validText(project.Needs, 500) || !validContact(project.Contact) {
-		a.problem(w, http.StatusBadRequest, u, "Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.", back)
+		a.problem(w, r, http.StatusBadRequest, u, "Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.", back)
 		return
 	}
 	if _, err := a.store.SaveProject(r.Context(), project); err != nil {

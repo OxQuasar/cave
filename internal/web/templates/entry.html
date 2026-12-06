@@ -1,72 +1,135 @@
 {{define "home"}}{{template "head" .}}
-  <div class="entry-home">
-    <section class="entry-hero" aria-labelledby="entry-title">
-      <img class="entry-landscape" src="/static/cave.webp" alt="" fetchpriority="high">
-      <div class="entry-hero-copy">
-        <h1 id="entry-title">A homepage<br><em>of your own.</em></h1>
-        <p>Build a private space on the web. Describe a change in your agent chat and watch your page update.</p>
-        <a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}Open my homepage{{else}}Sign in{{end}}<span class="entry-arrow" aria-hidden="true"></span></a>
+  <div class="directory">
+    <header class="directory-mast">
+      <div>
+        <h1>{{.Lang.T "Community directory" "社区目录"}}</h1>
+        <p>{{.Lang.T "Find collaborators, share a project, or work on your own page." "找合作者、发布项目，或编辑自己的主页。"}}</p>
       </div>
+      <a class="button" href="{{if .User.ID}}/shared/hacker-house#post-project{{else}}/login?next=post{{end}}">{{.Lang.T "Post a project" "发布项目"}}</a>
+    </header>
+
+    <div class="directory-index">
+      <section aria-labelledby="directory-community">
+        <h2 id="directory-community"><span class="index-symbol symbol-board" aria-hidden="true"></span>{{.Lang.T "Community" "社区"}}</h2>
+        <ul>
+          <li><a href="/shared/hacker-house">Hacker House</a></li>
+          <li><a href="/shared/hacker-house#project-board">{{.Lang.T "Browse projects" "浏览项目"}}</a></li>
+          <li><a href="/shared/hacker-house#shared-live">{{.Lang.T "Live community page" "社区主页"}}</a></li>
+        </ul>
+      </section>
+      <section aria-labelledby="directory-personal">
+        <h2 id="directory-personal"><span class="index-symbol symbol-page" aria-hidden="true"></span>{{.Lang.T "Personal workspace" "个人工作区"}}</h2>
+        <ul>
+          <li><a href="/personal">{{.Lang.T "My homepage" "我的主页"}}</a></li>
+          <li><a href="{{if .User.ID}}/personal#chat-heading{{else}}/login?next=chat{{end}}">{{.Lang.T "Draft chat" "草稿对话"}}</a></li>
+          <li><a href="{{if .User.ID}}/personal/links#homepage-links{{else}}/login?next=links{{end}}">{{.Lang.T "Shared page links" "共享页面链接"}}</a></li>
+        </ul>
+      </section>
+      <section aria-labelledby="directory-tools">
+        <h2 id="directory-tools"><span class="index-symbol symbol-terminal" aria-hidden="true"></span>{{.Lang.T "Agent tools" "Agent 工具"}}</h2>
+        <ul>
+          <li><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Pair a local agent" "连接本地 Agent"}}</a></li>
+          <li><a href="{{if .User.ID}}/personal/ai-settings{{else}}/login?next=settings{{end}}">{{.Lang.T "AI settings" "AI 设置"}}</a></li>
+          <li><a href="/help/agent">{{.Lang.T "Agent API guide" "Agent API 指南"}}</a></li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="directory-listings" aria-labelledby="recent-projects">
+      <header class="listings-heading">
+        <h2 id="recent-projects">{{.Lang.T "Recent projects" "最近发布的项目"}}</h2>
+        <a href="/shared/hacker-house#project-board">{{.Lang.T "View project board" "查看项目板"}} <span aria-hidden="true">→</span></a>
+      </header>
+      {{if and .Data .Data.Projects}}
+        <ul class="listing-rows">
+          {{range .Data.Projects}}
+            <li>
+              <a href="/shared/hacker-house#project-{{.ID}}">{{.Title}}</a>
+              <p><span>{{$.Lang.T "Looking for" "正在寻找"}}</span> {{.Needs}}</p>
+            </li>
+          {{end}}
+        </ul>
+      {{else}}
+        <div class="listings-empty">
+          <div>
+            <strong>{{.Lang.T "No projects posted yet." "还没有人发布项目。"}}</strong>
+            <p>{{.Lang.T "Share what you’re building and the kind of help you’re looking for." "介绍一下你正在做的项目，以及想找什么样的合作者。"}}</p>
+          </div>
+          <a href="{{if .User.ID}}/shared/hacker-house#post-project{{else}}/login?next=post{{end}}">{{.Lang.T "Post the first project" "发布第一个项目"}} <span aria-hidden="true">→</span></a>
+        </div>
+      {{end}}
     </section>
-    <a class="entry-house" href="/shared/hacker-house">
-      <div class="entry-house-copy">
-        <h2>Hacker House</h2>
-        <p>Explore projects and meet people building together.</p>
-      </div>
-      <span class="entry-house-arrow" aria-hidden="true">↗</span>
-    </a>
   </div>
 {{template "foot" .}}{{end}}
 
-{{define "entryPhoto"}}<div class="entry-photo" aria-hidden="true"></div>{{end}}
-
 {{define "login"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <div class="entry-auth-content">
-      <h1 id="entry-title">Sign in to <em>Cave</em></h1>
-      <p>We’ll email you a one-time sign-in link. Your personal page and chats are private.</p>
-      <form class="entry-form" method="post" action="/login">
-        <label for="entry-email">Email address</label>
-        <input id="entry-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
-        <button type="submit">Send sign-in link<span class="entry-arrow" aria-hidden="true"></span></button>
-      </form>
-    </div>
-    {{template "entryPhoto"}}
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <h1 id="entry-title">{{.Lang.T "Sign in to Cave" "登录 Cave"}}</h1>
+    <p>{{.Lang.T "We’ll email you a one-time sign-in link. Your personal page and chats are private." "我们会向你的邮箱发送一次性登录链接。个人主页和聊天记录仅自己可见。"}}</p>
+    <form class="entry-form" method="post" action="/login">
+      {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <label for="entry-email">{{.Lang.T "Email address" "电子邮箱"}}</label>
+      <input id="entry-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
+      <button type="submit">{{.Lang.T "Send sign-in link" "发送登录链接"}}</button>
+    </form>
   </section>
 {{template "foot" .}}{{end}}
 
 {{define "loginSent"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <div class="entry-auth-content">
-      <h1 id="entry-title">Check your inbox</h1>
-      <p>Open the email and confirm your sign-in. The link expires in 15 minutes.</p>
-      <a class="entry-text-link" href="/login">Use a different email<span class="entry-arrow" aria-hidden="true"></span></a>
-    </div>
-    {{template "entryPhoto"}}
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <h1 id="entry-title">{{.Lang.T "Check your inbox" "查看收件箱"}}</h1>
+    <p>{{.Lang.T "Open the email and confirm your sign-in. The link expires in 15 minutes." "打开邮件并确认登录。链接在 15 分钟内有效。"}}</p>
+    <a class="entry-followup" href="/login{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Use a different email" "使用其他邮箱"}}</a>
   </section>
 {{template "foot" .}}{{end}}
 
 {{define "confirmLogin"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <div class="entry-auth-content">
-      <h1 id="entry-title">Confirm sign-in</h1>
-      <p>Sign in as <strong>{{.Data.Email}}</strong>. Continue only if you requested this link for your account.</p>
-      <form class="entry-form" method="post" action="/login/confirm">
-        <input type="hidden" name="token" value="{{.Data.Token}}">
-        <button type="submit">Confirm sign-in<span class="entry-arrow" aria-hidden="true"></span></button>
-      </form>
-    </div>
-    {{template "entryPhoto"}}
+    <h1 id="entry-title">{{.Lang.T "Confirm sign-in" "确认登录"}}</h1>
+    <p>{{.Lang.T "Sign in as" "即将使用以下账号登录"}} <strong>{{.Data.Email}}</strong></p>
+    <p>{{.Lang.T "Continue only if you requested this link for your account." "如果登录链接是你本人申请的，请继续。"}}</p>
+    <form class="entry-form" method="post" action="/login/confirm">
+      {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <input type="hidden" name="token" value="{{.Data.Token}}">
+      <button type="submit">{{.Lang.T "Confirm sign-in" "确认登录"}}</button>
+    </form>
   </section>
 {{template "foot" .}}{{end}}
 
 {{define "problem"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <div class="entry-auth-content">
-      <h1 id="entry-title">{{.Title}}</h1>
-      <p>{{.Message}}</p>
-      {{if .Back}}<a class="entry-text-link" href="{{.Back}}">Go back<span class="entry-arrow" aria-hidden="true"></span></a>{{else}}<a class="entry-text-link" href="/">Back to Cave<span class="entry-arrow" aria-hidden="true"></span></a>{{end}}
-    </div>
-    {{template "entryPhoto"}}
+    <h1 id="entry-title">{{.Title}}</h1>
+    <p role="alert">{{.Message}}</p>
+    {{if .Back}}<a class="entry-followup" href="{{.Back}}">{{.Lang.T "Go back" "返回上一页"}}</a>{{else}}<a class="entry-followup" href="/">{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>{{end}}
   </section>
+{{template "foot" .}}{{end}}
+
+{{define "agentGuide"}}{{template "head" .}}
+  <article class="entry-guide">
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <h1>{{.Lang.T "Agent API guide" "Agent API 指南"}}</h1>
+    <p>{{.Lang.T "A paired agent can read and edit your private homepage draft. Review its edits in My page and choose Apply to my page to save them." "配对后的 Agent 可以读取并编辑你的私人主页草稿。前往「我的主页」预览修改，选择「应用到我的主页」即可保存。"}}</p>
+    <section>
+      <h2>{{.Lang.T "Connect your agent" "连接你的 Agent"}}</h2>
+      <p><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Open AI settings" "打开 AI 设置"}}</a>{{.Lang.T " and copy the pairing instructions into your agent chat. The agent needs HTTP access to the site named in those instructions." "，复制配对说明并粘贴到你的 Agent 对话中。Agent 需要能够通过 HTTP 访问说明中指定的站点。"}}</p>
+      <p>{{.Lang.T "For each POST, set" "每次发送 POST 请求时，设置"}} <code>Content-Type: application/json</code> {{.Lang.T "and set the" "并将"}} <code>Origin</code> {{.Lang.T "header to the exact origin in the instructions. Send credentials only to that origin and disable redirects." "请求头设为说明中的站点源地址。凭据仅发送到该源地址，并关闭自动重定向。"}}</p>
+    </section>
+    <section>
+      <h2>{{.Lang.T "Requests" "接口"}}</h2>
+      <dl>
+        <dt><code>POST /api/agent/exchange</code></dt>
+        <dd>{{.Lang.T "Send the one-time pairing" "提交一次性配对码"}} <code>code</code>{{.Lang.T ". Keep the returned token in private session state. For subsequent requests use" "。将返回的令牌保存在私有会话中，后续请求使用"}} <code>Authorization: Bearer TOKEN</code>{{.Lang.T "." "。"}}</dd>
+        <dt><code>POST /api/agent/messages</code></dt>
+        <dd>{{.Lang.T "Register each homepage message with a new lowercase UUID in" "每条主页消息使用一个新的小写 UUID 作为"}} <code>turn_id</code> {{.Lang.T "and the user’s text in" "，用户原文放入"}} <code>prompt</code>{{.Lang.T ". Read the returned revision_id, files and optional image_paths. Reuse the same ID and payload if a network request must be retried." "。读取响应中的 revision_id、files 和可选的 image_paths。网络重试时使用原来的 ID 和请求内容。"}}</dd>
+        <dt><code>POST /api/agent/finish</code></dt>
+        <dd>{{.Lang.T "Send the same" "提交本轮的"}} <code>turn_id</code>{{.Lang.T ", " "、"}}<code>revision_id</code> {{.Lang.T "and the complete" "及完整的"}} <code>files</code> {{.Lang.T "map, including index.html (1 MiB total). Omitting a text file deletes it. Use uploaded image paths from image_paths as references. For a chat-only turn, return the original files." "文件映射，必须包含 index.html，总大小上限为 1 MiB。省略的文本文件将被删除。图片使用 image_paths 中已上传的路径引用。仅聊天时，原样返回文件。"}}</dd>
+        <dt><code>POST /api/agent/rebase</code></dt>
+        <dd>{{.Lang.T "If finish returns 409, send the original" "如果 finish 返回 409，提交原来的"}} <code>turn_id</code>{{.Lang.T ". Reapply the edits to the returned draft and retry finish once with the new revision. If there is another conflict, keep the local edits and ask the user to check their draft." "。在返回的草稿上重新应用修改，并使用新版本重试一次 finish。如再次冲突，保留本地修改，请用户检查草稿。"}}</dd>
+      </dl>
+      <p>{{.Lang.T "To end an interrupted turn, call finish with turn_id, the latest revision_id and failed set to true. If access returns 401, get a new pairing code in AI settings." "如需结束中断的操作，请调用 finish，提交 turn_id、最近读取的 revision_id，并将 failed 设为 true。如收到 401，请在 AI 设置中重新获取配对码。"}}</p>
+    </section>
+    <a class="entry-followup" href="/static/cave-agent.md">{{.Lang.T "Read the agent protocol (Markdown, English)" "阅读 Agent 协议原文（英文 Markdown）"}}</a>
+  </article>
 {{template "foot" .}}{{end}}

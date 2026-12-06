@@ -227,6 +227,9 @@ def project_flow(guest, admin, author, other, label):
     check(all(value in public for value in fields.values()), "new project was not public immediately")
     edit = one([attrs["action"] for attrs in author.page(BOARD).attrs("form", method="post")
                 if re.fullmatch(f"{PROJECTS}/{UUID}", attrs.get("action", ""))], "author project edit form")
+    project_anchor = "#project-" + edit.rsplit("/", 1)[1]
+    check(guest.page("/").link(fields["title"]) == BOARD + project_anchor,
+          "directory did not link the new public project to its board entry")
     updated = dict(fields, title=f"{label} edited")
     author.post(edit, updated, location=BOARD)
     public = guest.page(BOARD).text
@@ -240,6 +243,7 @@ def project_flow(guest, admin, author, other, label):
     check(updated["title"] in public and denied["title"] not in public, "denied mutation changed the project")
     admin.post(edit + "/hide", {}, location=BOARD)
     check(updated["title"] not in guest.page(BOARD).text, "hidden project is still public")
+    check(updated["title"] not in guest.page("/").text, "directory still lists a hidden project")
     check(updated["title"] in admin.page(BOARD).text, "hidden project disappeared from moderation view")
 
 
