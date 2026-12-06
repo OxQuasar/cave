@@ -1,0 +1,113 @@
+// Package store persists Cave state in PostgreSQL. Raw reads of pages,
+// revisions, messages, and hidden projects require caller-side access checks.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync/atomic"
+)
+
+var (
+	ErrNotFound  = errors.New("not found")
+	ErrForbidden = errors.New("forbidden")
+	ErrConflict  = errors.New("conflict")
+	ErrBudget    = errors.New("budget denied")
+)
+
+type User struct{ ID, Email string }
+type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID string }
+type Project struct {
+	ID, PageID, AuthorID, Title, Description, Needs, Contact string
+	Hidden                                                   bool
+}
+type Draft struct{ PageID, UserID, BaseID, HeadID string }
+type Revision struct {
+	ID, PageID string
+	Files      map[string]string
+}
+type Proposal struct{ ID, PageID, AuthorID, BaseID, CandidateID, Status string }
+type Thread struct{ ID, UserID, PageID string }
+type Message struct{ Role, Content string }
+
+type Store struct {
+	db          *sql.DB
+	threadHolds atomic.Int64
+}
+
+func New(db *sql.DB) *Store { return &Store{db: db} }
+
+type scanner interface{ Scan(...any) error }
+type queryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func transact[T any](ctx context.Context, db *sql.DB, run func(*sql.Tx) (T, error)) (T, error) {
+	var zero T
+	// Row-lock waiters must see fresh state in their next statement even if the
+	// connection or database is configured with a different default isolation.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return zero, err
+	}
+	defer tx.Rollback()
+	result, err := run(tx)
+	if err != nil {
+		return zero, err
+	}
+	if err := tx.Commit(); err != nil {
+		return zero, err
+	}
+	return result, nil
+}
+
+func (s *Store) write(ctx context.Context, run func(*sql.Tx) error) error {
+	_, err := transact(ctx, s.db, func(tx *sql.Tx) (struct{}, error) {
+		return struct{}{}, run(tx)
+	})
+	return err
+}
+
+func hasSQLState(err error, code string) bool {
+	var state interface{ SQLState() string }
+	return errors.As(err, &state) && state.SQLState() == code
+}
+
+func lookupError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) || hasSQLState(err, "22P02") { // Invalid UUID input.
+		return ErrNotFound
+	}
+	return err
+}
+
+func changed(result sql.Result, err error, none error) error {
+	if err != nil {
+		return lookupError(err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return none
+	}
+	if n != 1 {
+		return fmt.Errorf("expected one affected row, got %d", n)
+	}
+	return nil
+}
+
+func collect[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, error) {
+	defer rows.Close()
+	results := []T{}
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, item)
+	}
+	return results, rows.Err()
+}

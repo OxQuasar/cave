@@ -1,0 +1,252 @@
+// Package web serves Cave's trusted HTML and authenticates browser actions.
+// Generated page files and chat execution belong to the injected services.
+package web
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+type Config struct {
+	AppURL, PreviewURL string
+	Mailer             func(to, subject, body string) error
+	Log                *slog.Logger
+	PreviewLink        func(pageID, revisionID string) string
+	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread)
+}
+
+//go:embed templates/*.html static
+var assets embed.FS
+
+var templates = template.Must(template.ParseFS(assets, "templates/*.html"))
+
+type app struct {
+	store                *store.Store
+	config               Config
+	origin, preview, csp string
+	cookieName           string
+	secure               bool
+}
+
+type view struct {
+	Title   string
+	User    store.User
+	Message string
+	Back    string
+	Data    any
+}
+
+func New(s *store.Store, c Config) http.Handler {
+	if c.Log == nil {
+		c.Log = slog.Default()
+	}
+	a := &app{store: s, config: c}
+	if err := a.configure(); err != nil {
+		c.Log.Error("invalid Cave web configuration", "error", err)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			securityHeaders(w, "default-src 'none'; frame-ancestors 'none'")
+			http.Error(w, "Cave is unavailable", http.StatusServiceUnavailable)
+		})
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /static/{asset...}", a.static)
+	mux.HandleFunc("GET /{$}", a.route(false, a.home))
+	mux.HandleFunc("GET /login", a.route(false, a.login))
+	mux.HandleFunc("POST /login", a.route(false, a.sendLogin))
+	mux.HandleFunc("GET /login/confirm", a.route(false, a.confirmLogin))
+	mux.HandleFunc("POST /login/confirm", a.route(false, a.consumeLogin))
+	mux.HandleFunc("POST /logout", a.route(true, a.logout))
+	mux.HandleFunc("GET /hacker-house", a.route(false, a.board))
+	mux.HandleFunc("POST /hacker-house/projects", a.route(true, a.saveProject))
+	mux.HandleFunc("POST /hacker-house/projects/{projectID}", a.route(true, a.saveProject))
+	mux.HandleFunc("POST /hacker-house/projects/{projectID}/hide", a.route(true, a.hideProject))
+	mux.HandleFunc("GET /personal", a.route(true, a.personal))
+	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
+	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
+	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
+	mux.HandleFunc("POST /threads/{id}/run", a.route(true, a.runThread))
+	mux.HandleFunc("POST /pages/{pageID}/draft/{action}", a.route(true, a.draftAction))
+	mux.HandleFunc("GET /pages/{pageID}/proposals", a.route(true, a.proposals))
+	mux.HandleFunc("GET /pages/{pageID}/proposals/{proposalID}", a.route(true, a.review))
+	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}", a.route(true, a.decide))
+	return a.protect(mux)
+}
+
+func (a *app) configure() error {
+	u, err := parseOrigin(a.config.AppURL)
+	if err != nil {
+		return fmt.Errorf("AppURL must be an HTTP(S) origin")
+	}
+	a.origin = u.String()
+	a.secure = u.Scheme == "https"
+	a.cookieName = "__Host-cave_session"
+	if !a.secure {
+		host := u.Hostname()
+		if host != "localhost" && host != "127.0.0.1" {
+			return fmt.Errorf("AppURL requires HTTPS except on loopback")
+		}
+		a.cookieName = "cave_session"
+	}
+	frameSrc := "'none'"
+	if a.config.PreviewURL != "" {
+		p, err := parseOrigin(a.config.PreviewURL)
+		if err != nil || p.Hostname() == u.Hostname() {
+			return fmt.Errorf("PreviewURL must be an HTTP(S) origin on a separate host")
+		}
+		if a.secure && p.Scheme != "https" {
+			return fmt.Errorf("an HTTPS AppURL requires an HTTPS PreviewURL")
+		}
+		a.preview = p.String()
+		frameSrc = a.preview
+	}
+	a.csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; " +
+		"script-src 'self'; style-src 'self'; connect-src 'self'; frame-src " + frameSrc
+	return nil
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func parseOrigin(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" ||
+		u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" ||
+		u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return nil, errors.New("invalid HTTP origin")
+	}
+	host, port, hasPort := strings.Cut(strings.ToLower(u.Host), ":")
+	if host != "127.0.0.1" {
+		labels := strings.Split(host, ".")
+		for _, label := range labels {
+			if !dnsLabel.MatchString(label) {
+				return nil, errors.New("invalid host")
+			}
+		}
+		// Reject alternate numeric IPv4 spellings that browsers normalize to
+		// the same cookie host (e.g. 127.1 or 0x7f000001).
+		if len(host) > 253 || labels[len(labels)-1][0] < 'a' {
+			return nil, errors.New("invalid host")
+		}
+	}
+	// Browser Origin serialization omits a default port.
+	if hasPort {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return nil, errors.New("invalid port")
+		}
+		if !(u.Scheme == "https" && n == 443 || u.Scheme == "http" && n == 80) {
+			host += ":" + strconv.FormatUint(n, 10)
+		}
+	}
+	return &url.URL{Scheme: u.Scheme, Host: host}, nil
+}
+
+func securityHeaders(w http.ResponseWriter, csp string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Security-Policy", csp)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	// Browsers send a non-opaque Origin on same-origin HTML form POSTs. The
+	// separate preview host and public contact links receive no Referer.
+	w.Header().Set("Referrer-Policy", "same-origin")
+}
+
+func (a *app) protect(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		securityHeaders(w, a.csp)
+		if r.Method == http.MethodPost {
+			origins := r.Header.Values("Origin")
+			if len(origins) != 1 || origins[0] != a.origin {
+				http.Error(w, "A same-origin request is required", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// route resolves the current session without wrapping the ResponseWriter, so
+// an injected chat handler can flush SSE directly.
+func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, err := a.sessionUser(r)
+		if err != nil {
+			a.fail(w, r, u, err, "")
+			return
+		}
+		if required && u.ID == "" {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+			} else {
+				http.Error(w, "Sign in first", http.StatusUnauthorized)
+			}
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+func (a *app) static(w http.ResponseWriter, r *http.Request) {
+	asset := r.PathValue("asset")
+	file, err := fs.Stat(assets, "static/"+asset)
+	if err != nil || !file.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	if asset == "vendor/alpine-csp-3.17.5.min.js" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	http.ServeFileFS(w, r, assets, "static/"+asset)
+}
+
+func (a *app) render(w http.ResponseWriter, status int, name string, v view) {
+	var buf bytes.Buffer
+	if err := templates.ExecuteTemplate(&buf, name, v); err != nil {
+		a.config.Log.Error("render Cave template", "template", name, "error", err)
+		http.Error(w, "Cave could not render this page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}
+
+func (a *app) fail(w http.ResponseWriter, r *http.Request, u store.User, err error, back string) {
+	status, message := http.StatusInternalServerError, "Cave could not complete the request."
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		status, message = http.StatusNotFound, "This item does not exist or is not available to you."
+	case errors.Is(err, store.ErrForbidden):
+		status, message = http.StatusForbidden, "You do not have permission to do that."
+	case errors.Is(err, store.ErrConflict):
+		status, message = http.StatusConflict, "This action no longer matches the current state, or there are no new changes. Reload and check the revision before trying again."
+	default:
+		a.config.Log.Error("Cave request failed", "route", r.Pattern, "error", err)
+	}
+	a.problem(w, status, u, message, back)
+}
+
+func (a *app) problem(w http.ResponseWriter, status int, u store.User, message, back string) {
+	a.render(w, status, "problem", view{Title: http.StatusText(status), User: u, Message: message, Back: back})
+}
+
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	// Read only submitted controls, never query parameters with the same names.
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	return r.ParseForm() == nil
+}
+
+func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.render(w, http.StatusOK, "home", view{Title: "Cave", User: u})
+}

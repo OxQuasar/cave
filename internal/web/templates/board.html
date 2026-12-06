@@ -1,0 +1,59 @@
+{{define "board"}}{{template "head" .}}
+  <p class="kicker">Shared page</p>
+  <h1>{{.Data.Page.Title}}</h1>
+  <p>Find projects looking for help, or share what you’re building.</p>
+  {{if .User.ID}}
+    <p class="actions"><a href="/pages/{{.Data.Page.ID}}/editor">Open shared-page editor</a>
+    {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">Review proposals</a>{{end}}</p>
+  {{end}}
+  <section aria-labelledby="project-board">
+    <h2 id="project-board">Project board</h2>
+    <p>Posts and contact links are public. New posts and edits are published immediately.</p>
+    {{$user := .User}}
+    {{$admin := .Data.Admin}}
+    <div class="project-grid">
+    {{range .Data.Projects}}
+      <article class="panel">
+        <h3>{{.Title}} {{if .Hidden}}<span class="badge">Hidden</span>{{end}}</h3>
+        <p class="plain">{{.Description}}</p>
+        <p class="plain"><strong>Help needed:</strong> {{.Needs}}</p>
+        <p><a href="{{.Contact}}" rel="noreferrer">Contact project</a></p>
+        {{if eq .AuthorID $user.ID}}
+          <details>
+            <summary>Edit your post</summary>
+            <form class="stack" method="post" action="/hacker-house/projects/{{.ID}}">
+              {{template "projectFields" .}}
+              <div><button type="submit">Publish changes</button></div>
+            </form>
+          </details>
+        {{end}}
+        {{if and $admin (not .Hidden)}}
+          <form method="post" action="/hacker-house/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
+        {{end}}
+      </article>
+    {{else}}
+      <p>No projects have been posted yet.</p>
+    {{end}}
+    </div>
+    {{if .User.ID}}
+      <h3>Post a project</h3>
+      <form class="stack panel narrow" method="post" action="/hacker-house/projects">
+        {{template "projectFields" .Data.Blank}}
+        <div><button type="submit">Publish project</button></div>
+      </form>
+    {{else}}<p><a href="/login">Sign in to post a project</a></p>{{end}}
+  </section>
+  {{with .Data.LiveURL}}
+    <section aria-labelledby="shared-live">
+      <h2 id="shared-live">Live community page</h2>
+      <iframe class="preview" title="Live Hacker House page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+    </section>
+  {{end}}
+{{template "foot" .}}{{end}}
+
+{{define "projectFields"}}
+  <label>Title <input name="title" value="{{with .}}{{.Title}}{{end}}" maxlength="100" required></label>
+  <label>Short description <textarea name="description" maxlength="1000" rows="3" required>{{with .}}{{.Description}}{{end}}</textarea></label>
+  <label>What help do you need? <textarea name="needs" maxlength="500" rows="2" required>{{with .}}{{.Needs}}{{end}}</textarea></label>
+  <label>Public contact link <input type="url" name="contact" value="{{with .}}{{.Contact}}{{end}}" placeholder="https://…" maxlength="2048" required></label>
+{{end}}

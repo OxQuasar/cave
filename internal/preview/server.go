@@ -1,0 +1,230 @@
+// Package preview serves generated files on an isolated, untrusted origin.
+package preview
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+// Source supplies page metadata and immutable, page-scoped snapshots.
+// Only Server decides which snapshots it may read for an HTTP request.
+type Source interface {
+	GetPageBySlug(context.Context, string) (store.Page, error)
+	Revision(context.Context, string, string) (store.Revision, error)
+}
+
+// Server is the root handler for the dedicated preview listener.
+type Server struct {
+	source       Source
+	origin, host string
+	policy       string
+	key          []byte
+	now          func() time.Time
+}
+
+const basePolicy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; " +
+	"form-action 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; frame-ancestors "
+
+// New accepts root HTTP(S) origins on different hostnames and a dedicated
+// HMAC key of at least 32 bytes. HTTP origins are intended for local testing.
+func New(source Source, appURL, previewURL string, key []byte) (*Server, error) {
+	if source == nil || len(key) < sha256.Size {
+		return nil, errors.New("preview requires a source and a key of at least 32 bytes")
+	}
+	app, err := parseOrigin(appURL)
+	if err != nil {
+		return nil, fmt.Errorf("app origin: %w", err)
+	}
+	preview, err := parseOrigin(previewURL)
+	if err != nil {
+		return nil, fmt.Errorf("preview origin: %w", err)
+	}
+	if app.Hostname() == preview.Hostname() {
+		return nil, errors.New("app and preview require different hostnames; cookies are not isolated by port")
+	}
+	if app.Scheme == "https" && preview.Scheme != "https" {
+		return nil, errors.New("an HTTPS app requires an HTTPS preview origin")
+	}
+	return &Server{
+		source: source, origin: preview.String(), host: preview.Host, policy: basePolicy + app.String(),
+		key: append([]byte(nil), key...), now: time.Now,
+	}, nil
+}
+
+var (
+	dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	slug     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+)
+
+// Only accept authorities safe to interpolate as single CSP source expressions.
+// Use DNS names for CSP matching, with 127.0.0.1 available for local development.
+func parseOrigin(raw string) (*url.URL, error) {
+	invalid := errors.New("expected a root HTTP(S) URL with a DNS name or 127.0.0.1 and optional port")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Opaque != "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawPath != "" || u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") {
+		return nil, invalid
+	}
+	name, port, hasPort := strings.Cut(strings.ToLower(u.Host), ":")
+	if name != "127.0.0.1" {
+		labels := strings.Split(name, ".")
+		for _, label := range labels {
+			if !dnsLabel.MatchString(label) {
+				return nil, invalid
+			}
+		}
+		// Exclude alternate numeric IPv4 spellings that browsers normalize.
+		if len(name) > 253 || labels[len(labels)-1][0] < 'a' {
+			return nil, invalid
+		}
+	}
+	host := name
+	if hasPort {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return nil, invalid
+		}
+		if !(u.Scheme == "http" && n == 80 || u.Scheme == "https" && n == 443) {
+			host += ":" + strconv.FormatUint(n, 10)
+		}
+	}
+	return &url.URL{Scheme: u.Scheme, Host: host}, nil
+}
+
+// ServeHTTP resolves /p/{grant}/ and /live/{slug}/ against a single snapshot
+// per request. Serve directly rather than via a path-cleaning mux.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-DNS-Prefetch-Control", "off")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), payment=()")
+	h.Set("Content-Security-Policy", s.policy)
+
+	if r.Host != s.host {
+		respondError(w, r, http.StatusMisdirectedRequest)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.Set("Allow", "GET, HEAD")
+		respondError(w, r, http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.IsAbs() || r.URL.Host != "" || r.URL.Opaque != "" || r.URL.RawPath != "" || !strings.HasPrefix(r.URL.Path, "/") {
+		respondError(w, r, http.StatusNotFound)
+		return
+	}
+	route, rest, _ := strings.Cut(r.URL.Path[1:], "/")
+	scope, file, hasSlash := strings.Cut(rest, "/")
+	if !hasSlash || (route != "p" && route != "live") {
+		respondError(w, r, http.StatusNotFound)
+		return
+	}
+	if file == "" {
+		file = "index.html"
+	}
+	if !draft.ValidPath(file) {
+		respondError(w, r, http.StatusNotFound)
+		return
+	}
+
+	var pageID, revisionID string
+	if route == "p" {
+		var ok bool
+		pageID, revisionID, ok = s.verifyGrant(scope)
+		if !ok {
+			respondError(w, r, http.StatusNotFound)
+			return
+		}
+	} else {
+		if !slug.MatchString(scope) {
+			respondError(w, r, http.StatusNotFound)
+			return
+		}
+		p, err := s.source.GetPageBySlug(r.Context(), scope)
+		if err != nil {
+			respondSourceError(w, r, err)
+			return
+		}
+		if p.Kind != "shared" || !uuid.MatchString(p.ID) || !uuid.MatchString(p.LiveID) {
+			respondError(w, r, http.StatusNotFound)
+			return
+		}
+		pageID, revisionID = p.ID, p.LiveID
+	}
+
+	rev, err := s.source.Revision(r.Context(), pageID, revisionID)
+	if err != nil {
+		respondSourceError(w, r, err)
+		return
+	}
+	body, ok := rev.Files[file]
+	if !ok || rev.PageID != pageID || rev.ID != revisionID {
+		respondError(w, r, http.StatusNotFound)
+		return
+	}
+
+	ext := path.Ext(file)
+	switch ext {
+	case ".html":
+		// Sandbox gives the page an opaque origin. 'self' is not the asset
+		// scope: use the configured origin plus the authenticated prefix.
+		prefix := s.origin + "/" + route + "/" + scope + "/"
+		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
+			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix)
+	default:
+		// Opaque-origin modules (including imports) need non-credentialed
+		// CORS. Only successful static asset responses are shared this way.
+		h.Set("Access-Control-Allow-Origin", "*")
+	}
+	respond(w, r, http.StatusOK, contentType(ext), body)
+}
+
+// Keep these MIME types limited to the extensions allowed by draft.ValidPath.
+func contentType(ext string) string {
+	switch ext {
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	default:
+		return "text/plain; charset=utf-8"
+	}
+}
+
+func respondSourceError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
+		respondError(w, r, http.StatusNotFound)
+		return
+	}
+	respondError(w, r, http.StatusServiceUnavailable)
+}
+
+func respondError(w http.ResponseWriter, r *http.Request, status int) {
+	respond(w, r, status, contentType(".txt"), http.StatusText(status)+"\n")
+}
+
+func respond(w http.ResponseWriter, r *http.Request, status int, mime, body string) {
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
+	}
+}

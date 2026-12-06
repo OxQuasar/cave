@@ -1,0 +1,139 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+var eventFiles = map[string]string{
+	"index.html": `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Hacker House</title>
+<link rel="stylesheet" href="style.css"><main><h1>Hacker House</h1><p>Find collaborators and build something together.</p></main>
+<script src="script.js" defer></script></html>
+`,
+	"style.css": "body { font: 1rem system-ui, sans-serif; color: #1c2333; background: #f8fafc; }\nmain { max-width: 42rem; margin: 3rem auto; padding: 1rem; }\n",
+	"script.js": "// Add browser interactions here.\n",
+}
+
+var personalFiles = map[string]string{
+	"index.html": `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>My page</title>
+<link rel="stylesheet" href="style.css"><main><h1>My page</h1><p>A private space to try an idea.</p></main>
+<script src="script.js" defer></script></html>
+`,
+	"style.css": "body { font: 1rem system-ui, sans-serif; margin: 2rem; }\n",
+	"script.js": "// Add browser interactions here.\n",
+}
+
+func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+// Seed is additive and idempotent: it doesn't overwrite event files or create a
+// user/session. An existing user gets membership now; otherwise first login does.
+func (s *Store) Seed(ctx context.Context, adminEmail string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var pageID, liveID string
+		err := tx.QueryRowContext(ctx, `
+			INSERT INTO pages (slug, title, kind, live_id)
+			VALUES ('hacker-house', 'Hacker House', 'shared', gen_random_uuid())
+			ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`).Scan(&pageID, &liveID)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = 'hacker-house' AND kind = 'shared'`).Scan(&pageID)
+		} else if err == nil {
+			err = seedRevision(ctx, tx, pageID, liveID, eventFiles)
+		}
+		if err != nil {
+			return err
+		}
+		email := normalizeEmail(adminEmail)
+		if email == "" {
+			return nil
+		}
+		if err := lockEmail(ctx, tx, email); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO seed_admins (page_id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`, pageID, email); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO page_admins (page_id, user_id)
+			SELECT $1, id FROM users WHERE email = $2 ON CONFLICT DO NOTHING`, pageID, email)
+		return err
+	})
+}
+
+func lockEmail(ctx context.Context, tx *sql.Tx, email string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902103, hashtext($1))`, email)
+	return err
+}
+
+func (s *Store) CreateLogin(ctx context.Context, email string, tokenHash []byte, expires time.Time) error {
+	email = normalizeEmail(email)
+	if email == "" || len(tokenHash) == 0 {
+		return ErrForbidden
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ($1,$2,$3)`, tokenHash, email, expires.UTC())
+	return err
+}
+
+func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash []byte, now, sessionExpiry time.Time) (User, error) {
+	if len(sessionHash) == 0 || !sessionExpiry.After(now) {
+		return User{}, ErrForbidden
+	}
+	return transact(ctx, s.db, func(tx *sql.Tx) (User, error) {
+		var email string
+		if err := tx.QueryRowContext(ctx, `
+			DELETE FROM login_tokens WHERE token_hash = $1 AND expires_at > $2 RETURNING email`, tokenHash, now.UTC()).Scan(&email); err != nil {
+			return User{}, lookupError(err)
+		}
+		if err := lockEmail(ctx, tx, email); err != nil {
+			return User{}, err
+		}
+		var user User
+		if err := tx.QueryRowContext(ctx, `
+			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+			RETURNING id::text, email`, email).Scan(&user.ID, &user.Email); err != nil {
+			return User{}, err
+		}
+		if err := ensurePersonalPage(ctx, tx, user.ID); err != nil {
+			return User{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO page_admins (page_id, user_id)
+			SELECT page_id, $2 FROM seed_admins WHERE email = $1 ON CONFLICT DO NOTHING`, email, user.ID); err != nil {
+			return User{}, err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (session_hash, user_id, expires_at) VALUES ($1,$2,$3)`, sessionHash, user.ID, sessionExpiry.UTC())
+		return user, err
+	})
+}
+
+func ensurePersonalPage(ctx context.Context, tx *sql.Tx, userID string) error {
+	var pageID, liveID string
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO pages (slug, title, kind, owner_id, live_id)
+		VALUES ($1, 'My page', 'personal', $2, gen_random_uuid())
+		ON CONFLICT (owner_id) DO NOTHING RETURNING id::text, live_id::text`, "personal-"+userID, userID).Scan(&pageID, &liveID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return seedRevision(ctx, tx, pageID, liveID, personalFiles)
+}
+
+func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Time) (User, error) {
+	var user User
+	err := s.db.QueryRowContext(ctx, `
+		SELECT u.id::text, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email)
+	return user, lookupError(err)
+}
+
+func (s *Store) DeleteSession(ctx context.Context, sessionHash []byte) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE session_hash = $1`, sessionHash)
+	return err
+}

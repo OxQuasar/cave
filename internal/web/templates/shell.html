@@ -1,0 +1,74 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Cave</title>
+  <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
+</head>
+<body>
+<header class="site-header">
+  <nav aria-label="Main">
+    <a class="brand" href="/">Cave</a>
+    <a href="/hacker-house">Hacker House</a>
+    {{if .User.ID}}
+      <a href="/personal">My private page</a>
+      <form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>
+    {{else}}
+      <a href="/login">Sign in</a>
+    {{end}}
+  </nav>
+</header>
+<main>
+{{end}}
+
+{{define "foot"}}</main>
+</body>
+</html>{{end}}
+
+{{define "home"}}{{template "head" .}}
+  <section class="intro">
+    <p class="kicker">Build together</p>
+    <h1>Cave</h1>
+    <p>Find collaborators, share what you’re building, and try website edits in a draft before they go live.</p>
+    <p><a class="button" href="/hacker-house">Visit Hacker House</a></p>
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "problem"}}{{template "head" .}}
+  <h1>{{.Title}}</h1>
+  <p>{{.Message}}</p>
+  {{if .Back}}<a href="{{.Back}}">Go back</a>{{else}}<a href="/">Back to Cave</a>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "login"}}{{template "head" .}}
+  <h1>Sign in to Cave</h1>
+  <p>We’ll email you a one-time sign-in link. Your personal page and chats are private.</p>
+  <form class="stack panel narrow" method="post" action="/login">
+    <label>Email address <input type="email" name="email" maxlength="254" required autocomplete="email"></label>
+    <div><button type="submit">Send sign-in link</button></div>
+  </form>
+{{template "foot" .}}{{end}}
+
+{{define "loginSent"}}{{template "head" .}}
+  <h1>Check your inbox</h1>
+  <p>Open the email, then confirm sign-in. The link expires in 15 minutes.</p>
+{{template "foot" .}}{{end}}
+
+{{define "confirmLogin"}}{{template "head" .}}
+  <h1>Confirm sign-in</h1>
+  <p>Sign in as <strong>{{.Data.Email}}</strong>. Continue only if you requested this link for your account.</p>
+  <form method="post" action="/login/confirm">
+    <input type="hidden" name="token" value="{{.Data.Token}}">
+    <button type="submit">Confirm sign-in</button>
+  </form>
+{{template "foot" .}}{{end}}
+
+{{define "personal"}}{{template "head" .}}
+  <p class="kicker">Private · only you can see this page</p>
+  <h1>{{.Data.Page.Title}}</h1>
+  <p><a class="button" href="/pages/{{.Data.Page.ID}}/editor">Open private editor</a></p>
+  <h2>Live version</h2>
+  {{with .Data.LiveURL}}<iframe class="preview" title="Your private live page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+  {{else}}<p>Preview unavailable.</p>{{end}}
+{{template "foot" .}}{{end}}
