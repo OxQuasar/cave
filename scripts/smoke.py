@@ -295,6 +295,13 @@ def local_agent_flow(guest, author, other, preview):
                 return json.load(reply)
 
     home = author.page("/personal")
+    check(home.attr("div", "data-agent-origin", **{"class": "page-workspace"}) == author.origin,
+          "agent handoff would use the wrong site")
+    check(any("data-agent-instructions" in attrs and "readonly" in attrs for attrs in home.attrs("textarea")),
+          "agent instructions are missing the manual copy field")
+    guide = guest.get("/static/cave-agent.md").decode()
+    check(all(path in guide for path in ("/api/agent/exchange", "/api/agent/messages", "/api/agent/finish", "/api/agent/rebase")),
+          "agent protocol guide is incomplete")
     page = home.link("Open private editor").split("/")[2]
     other_home = other.page("/personal")
     old_other = other_home.attr("div", "data-head", **{"class": "page-workspace"})

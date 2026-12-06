@@ -49,7 +49,7 @@ async function* readEvents(body) {
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 function editor() {
-    let frame, agentStream, agentCursor;
+    let frame, agentStream, agentCursor, agentOrigin;
     return {
         busy: false, prompt: "", error: "", messages: [],
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "",
@@ -63,6 +63,7 @@ function editor() {
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
             agentCursor = state.agentCursor;
+            agentOrigin = state.agentOrigin;
             this.watchAgent();
         },
         destroy() {
@@ -86,6 +87,26 @@ function editor() {
                 if (data.kind === "published") this.agentStatus = "Local agent changes are live on your private homepage.";
             });
         },
+        get agentInstructions() {
+            if (!this.pairCode) return "";
+            return `请在当前对话中连接我的 Cave 个人主页（${agentOrigin}）。请先读取 ${agentOrigin}/static/cave-agent.md，然后用一次性配对码 ${this.pairCode} 完成连接并读取当前页面。若我附了修改要求，请直接完成；否则只确认连接。从此在这个对话里，每次收到我关于主页的消息，请先登记消息，再按返回的版本读取、编辑和提交文件；纯聊天时保留原文件。只将凭据用于这个站点，回复中省略配对码和令牌。`;
+        },
+        async authorizeAndCopy() {
+            if (await this.setPairing("pair")) await this.copyAgentInstructions();
+        },
+        async copyAgentInstructions() {
+            if (!this.pairCode) return;
+            try {
+                await navigator.clipboard.writeText(this.agentInstructions);
+                this.pairStatus = "已复制。请粘贴到你正在使用的 Agent 对话。";
+            } catch {
+                this.pairStatus = "请手动复制上方文字，粘贴到 Agent 对话。";
+                await this.$nextTick();
+                const field = this.$el.closest(".page-workspace").querySelector("[data-agent-instructions]");
+                field.focus();
+                field.select();
+            }
+        },
         pairAgent() { return this.setPairing("pair"); },
         disconnectAgent() { return this.setPairing("disconnect"); },
         async setPairing(action) {
@@ -95,11 +116,13 @@ function editor() {
             this.pairStatus = "";
             try {
                 const response = await fetch("/personal/agent/" + action, { method: "POST", redirect: "error" });
-                if (!response.ok) throw new Error("Could not update the connection. Check your login and try again.");
+                if (!response.ok) throw new Error("Pairing request failed");
                 if (action === "pair") this.pairCode = (await response.json()).code;
-                else this.pairStatus = "Local agent disconnected.";
-            } catch (err) {
-                this.pairStatus = err.message;
+                else this.pairStatus = "已断开 Agent 连接。";
+                return true;
+            } catch {
+                this.pairStatus = "更新连接失败，请确认已登录后重试。";
+                return false;
             } finally {
                 this.pairBusy = false;
             }

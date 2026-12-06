@@ -23,9 +23,15 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
   docker compose -p cave-other up --build -d --wait
 ```
 
-## Edit your private homepage from Codex CLI or Claude Code
+## Edit your private homepage from an existing agent chat
 
-On your personal homepage, open **Connect a local agent**, download the Python launcher, and choose **Authorize and get pairing code**. Use a macOS or Linux terminal with Python 3.9+ and your preferred CLI installed and signed in. Run the matching command from the download folder, using the Cave origin shown on your homepage:
+On your personal homepage, select **授权并复制给 Agent** and paste the paragraph into the chat you already use. You can append your first edit request to the same message. The paragraph contains your Cave origin, a ten-minute one-time code and the address of the [HTTP protocol guide](internal/web/static/cave-agent.md). An agent with HTTP or terminal access to that origin can pair, read the current files and apply changes. For a localhost site, the agent needs access to your machine's local service.
+
+Keep the homepage open. The preview refreshes when the agent registers a homepage message and again when changed files are saved. **再次复制说明** copies the same paragraph. **重新授权并复制** issues a new code and replaces the prior connection. **断开连接** revokes access.
+
+### Start a dedicated Codex CLI or Claude Code session
+
+On your personal homepage, open **使用终端启动器**, download the Python launcher, and choose **为启动器生成配对码**. Use a macOS or Linux terminal with Python 3.9+ and your preferred CLI installed and signed in. Run the matching command from the download folder, using the Cave origin shown on your homepage:
 
 ```sh
 python3 cave-agent.py --agent codex https://your-cave-site

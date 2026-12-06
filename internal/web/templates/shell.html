@@ -69,7 +69,7 @@
   <h1>My homepage</h1>
   <p><a href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor</a></p>
   {{if .Data.Editor.Notice}}<p role="status" class="notice">{{.Data.Editor.Notice}}</p>{{end}}
-  <div class="page-workspace" data-agent-cursor="{{.Data.AgentCursor}}" {{template "editorState" .Data.Editor}}>
+  <div class="page-workspace" data-agent-cursor="{{.Data.AgentCursor}}" data-agent-origin="{{.Data.Origin}}" {{template "editorState" .Data.Editor}}>
     <section aria-labelledby="homepage-links">
       <h2 id="homepage-links">Links</h2>
       <ul class="plain-list">
@@ -77,21 +77,32 @@
         {{else}}<li>No shared pages yet.</li>{{end}}
       </ul>
     </section>
-    <details>
-      <summary>Connect a local agent</summary>
-      <p>Use Codex CLI or Claude Code to edit your private homepage. Messages in the paired session sync to Cave and completed edits are applied automatically.</p>
-      <p>Download <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a> and run the command for your agent in its folder.</p>
-      <dl>
-        <dt>Codex CLI</dt><dd><code>python3 cave-agent.py --agent codex {{.Data.Origin}}</code></dd>
-        <dt>Claude Code</dt><dd><code>python3 cave-agent.py {{.Data.Origin}}</code></dd>
-      </dl>
-      <p>In Codex, trust the workspace and review the two Cave hooks in <code>/hooks</code> before chatting.</p>
-      <button type="button" @click="pairAgent" :disabled="pairBusy">Authorize and get pairing code</button>
-      <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">Disconnect agent</button>
-      <p>Each code replaces the previous connection and expires in 10 minutes.</p>
-      <p x-cloak x-show="pairCode">Paste into the local launcher: <code x-text="pairCode"></code></p>
+    <section class="panel" lang="zh-CN" aria-labelledby="connect-agent-heading">
+      <h2 id="connect-agent-heading">在自己的 Agent 里编辑主页</h2>
+      <p>把连接说明粘贴到已有的 Agent 对话，再告诉它你想改什么。Agent 需要能向此站点发送 HTTP 请求。</p>
+      <p>授权允许该 Agent 保存对你个人主页的修改。新授权会替换旧连接，配对码只能使用一次，10 分钟内有效。</p>
+      <div class="actions">
+        <button type="button" x-show="!pairCode" @click="authorizeAndCopy" :disabled="pairBusy">授权并复制给 Agent</button>
+        <button type="button" x-cloak x-show="pairCode" @click="copyAgentInstructions" :disabled="pairBusy">再次复制说明</button>
+        <button type="button" class="secondary" x-cloak x-show="pairCode" @click="authorizeAndCopy" :disabled="pairBusy">重新授权并复制</button>
+        <button type="button" class="secondary" @click="disconnectAgent" :disabled="pairBusy">断开连接</button>
+      </div>
+      <label x-cloak :hidden="!pairCode">发给 Agent 的话
+        <textarea data-agent-instructions readonly rows="4" :value="agentInstructions"></textarea>
+      </label>
       <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
-    </details>
+      <details>
+        <summary>使用终端启动器</summary>
+        <p>下载 <a href="/static/cave-agent.py" download="cave-agent.py">cave-agent.py</a>，在下载目录运行其中一条命令。</p>
+        <dl>
+          <dt>Codex CLI</dt><dd><code>python3 cave-agent.py --agent codex {{.Data.Origin}}</code></dd>
+          <dt>Claude Code</dt><dd><code>python3 cave-agent.py {{.Data.Origin}}</code></dd>
+        </dl>
+        <p>在 Codex 中信任工作区，并在 <code>/hooks</code> 中确认两个 Cave 钩子。</p>
+        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">为启动器生成配对码</button>
+        <p x-cloak x-show="pairCode">在终端输入配对码：<code x-text="pairCode"></code></p>
+      </details>
+    </section>
     <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
     {{template "editorPreview" .Data.Editor}}
     {{template "editorDock" .Data.Editor}}
