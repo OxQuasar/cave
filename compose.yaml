@@ -1,0 +1,41 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Containerfile
+    environment:
+      CAVE_DATABASE_URL: postgres://cave:cave-local@db:5432/cave?sslmode=disable
+      CAVE_APP_ADDR: :8080
+      CAVE_PREVIEW_ADDR: :8081
+      CAVE_APP_URL: http://localhost:${CAVE_APP_PORT:-8080}
+      CAVE_PREVIEW_URL: http://127.0.0.1:${CAVE_PREVIEW_PORT:-8081}
+      CAVE_SMTP_ADDR: mailpit:1025
+      CAVE_ADMIN_EMAIL: ${CAVE_ADMIN_EMAIL:-admin@cave.test}
+      CAVE_AI_PROVIDER: fake
+    ports:
+      - "127.0.0.1:${CAVE_APP_PORT:-8080}:8080"
+      - "127.0.0.1:${CAVE_PREVIEW_PORT:-8081}:8081"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_DB: cave
+      POSTGRES_USER: cave
+      POSTGRES_PASSWORD: cave-local
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cave -d cave"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - db:/var/lib/postgresql/data
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${CAVE_MAILPIT_PORT:-8025}:8025"
+volumes:
+  db:
