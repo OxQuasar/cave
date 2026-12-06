@@ -70,9 +70,6 @@ func TestRunAtomicTurnAndReplay(t *testing.T) {
 	rounds, commits := 0, 0
 	p := providerFunc(func(ctx context.Context, history []Message, out func(string) error) (Turn, error) {
 		rounds++
-		if history[0].Role != "system" || !strings.Contains(history[0].Content, "CSS-only star field") {
-			t.Fatal("the provider did not receive the draft guidance")
-		}
 		if rounds == 1 {
 			return Turn{Text: "Working. ", Calls: calls}, out("Working. ")
 		}

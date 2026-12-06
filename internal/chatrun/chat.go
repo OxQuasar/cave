@@ -3,6 +3,7 @@ package chatrun
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,9 @@ const (
 	maxPrompt  = 4000
 	runTimeout = 2 * time.Minute
 )
+
+//go:embed guidance.md
+var guidance string
 
 type Service struct {
 	Store       *store.Store
@@ -167,7 +171,8 @@ func modelHistory(history []store.Message, prompt string) []ai.Message {
 	for i < len(history) && history[i].Role != "user" {
 		i++
 	}
-	messages := make([]ai.Message, 0, len(history)-i+1)
+	messages := make([]ai.Message, 0, len(history)-i+2)
+	messages = append(messages, ai.Message{Role: "user", Content: "Reference file: guidance.md\n\n" + guidance})
 	for _, m := range history[i:] {
 		messages = append(messages, ai.Message{Role: m.Role, Content: m.Content})
 	}
