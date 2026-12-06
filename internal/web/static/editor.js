@@ -49,18 +49,37 @@ async function* readEvents(body) {
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 function editor() {
-    let frame;
+    let frame, transcript;
+    let scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", messages: [],
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
         init() {
             const state = this.$el.dataset;
             frame = this.$el.querySelector("[data-draft-frame]");
+            transcript = this.$el.querySelector("[data-chat-transcript]");
+            transcript?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
             this.base = state.base;
             this.head = state.head;
             this.stale = state.stale === "true";
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
+            this.scrollTranscript();
+        },
+        scrollTranscript() {
+            if (!transcript || scrollFrame) return;
+            // Run after Alpine has rendered the latest message text.
+            scrollFrame = requestAnimationFrame(() => {
+                scrollFrame = 0;
+                transcript.scrollTop = transcript.scrollHeight;
+            });
+        },
+        sendOnEnter(event) {
+            if (event.shiftKey || event.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            const form = event.currentTarget.form;
+            const button = form.querySelector("button[type=submit]");
+            if (!event.repeat && !this.busy && !button.disabled) form.requestSubmit(button);
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
@@ -99,6 +118,7 @@ function editor() {
                 { id: replyIndex - 1, role: "You", text: prompt },
                 { id: replyIndex, role: "Assistant", text: "" },
             );
+            this.scrollTranscript();
             try {
                 const response = await fetch(event.currentTarget.action, {
                     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
@@ -123,7 +143,10 @@ function editor() {
                     switch (name) {
                         case "text_delta": {
                             const { text } = JSON.parse(json);
-                            if (typeof text === "string") this.messages[replyIndex].text += text;
+                            if (typeof text === "string") {
+                                this.messages[replyIndex].text += text;
+                                this.scrollTranscript();
+                            }
                             break;
                         }
                         case "preview_updated":

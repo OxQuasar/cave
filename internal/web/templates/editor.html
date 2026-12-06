@@ -41,7 +41,7 @@
       {{end}}
       </details>
       {{if .Active.ID}}
-        <div class="transcript" aria-live="polite">
+        <div class="transcript" data-chat-transcript aria-live="polite">
         {{range .Messages}}
           <article class="message"><strong>{{if eq .Role "user"}}You{{else}}Assistant{{end}}</strong><p class="plain">{{.Content}}</p></article>
         {{end}}
@@ -50,8 +50,11 @@
         </template>
         </div>
         <form x-cloak @submit.prevent="send" class="stack" method="post" action="/threads/{{.Active.ID}}/run" data-ai-selection="{{.AISelection}}">
-          <label>Describe your draft change <textarea x-model="prompt" rows="4" maxlength="4000" required></textarea></label>
-          <div><button type="submit" {{if .CodexExpired}}disabled{{else}}:disabled="busy"{{end}}>Send</button></div>
+          <label>Describe your draft change <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
+          <div class="actions">
+            <button type="submit" {{if .CodexExpired}}disabled{{else}}:disabled="busy"{{end}}>Send</button>
+            <small id="chat-keyboard-help">Enter to send · Shift+Enter for a new line</small>
+          </div>
         </form>
         <p x-cloak x-show="busy" role="status">Assistant is working…</p>
         <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>

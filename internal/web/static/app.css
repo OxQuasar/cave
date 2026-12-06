@@ -63,11 +63,13 @@ details > form, details + form { margin-top: .65rem; }
 .revisions { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .75rem; }
 .revisions dd { margin: 0; }
 .page-workspace { display: grid; gap: 1rem; }
-.chat-dock { position: fixed; z-index: 10; inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto; max-width: calc(100% - 2rem); background: var(--panel); border: 1px solid var(--border); border-radius: .7rem; box-shadow: 0 .4rem 1.5rem #0003; }
-.chat-dock[open] { width: 24rem; }
-.chat-dock > summary { padding: .65rem .9rem; font-weight: 750; }
-.chat-dock-content { padding: .85rem; border-top: 1px solid var(--border); max-height: min(31rem, 60dvh); overflow: auto; overscroll-behavior: contain; }
-.chat-dock-content .transcript { max-height: 12rem; }
+.chat-dock { --chat-summary-height: 2.85rem; position: fixed; z-index: 10; inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto; max-width: calc(100% - 2rem); background: var(--panel); border: 1px solid var(--border); border-radius: .7rem; box-shadow: 0 .4rem 1.5rem #0003; }
+.chat-dock[open] { inset-block-start: max(clamp(3.5rem, 8dvh, 5rem), env(safe-area-inset-top)); width: 24rem; }
+.chat-dock > summary { height: var(--chat-summary-height); padding: .65rem .9rem; font-weight: 750; }
+.chat-dock-content { position: absolute; inset: var(--chat-summary-height) 0 0; display: flex; flex-direction: column; padding: .85rem; border-top: 1px solid var(--border); overflow: auto; overscroll-behavior: contain; }
+.chat-dock-content > * { flex-shrink: 0; }
+.chat-dock-content > p { margin-block: .25rem .5rem; }
+.chat-dock-content .transcript { flex: 1 0 4rem; max-height: none; margin-block: .65rem; align-content: start; overscroll-behavior: contain; }
 @media (min-width: 68rem) { .page-workspace { padding-right: 25rem; } }
 @media (max-width: 31rem) { .chat-dock[open] { width: calc(100% - 2rem); } }
 [x-cloak], [hidden] { display: none !important; }
