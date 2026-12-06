@@ -6,19 +6,25 @@
   <title>{{.Title}} · Cave</title>
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
 </head>
-<body>
+<body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>
 <header class="site-header">
   <nav aria-label="Main">
     <a class="brand" href="/">Cave</a>
     {{if .User.ID}}
-      <a href="/personal">My homepage</a>
+      {{if .PersonalTab}}
+        <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>My page</a>
+        <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>Links</a>
+        <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>AI settings</a>
+      {{else}}
+        <a href="/personal">My homepage</a>
+      {{end}}
       <form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>
     {{else}}
       <a href="/login">Sign in</a>
     {{end}}
   </nav>
 </header>
-<main>
+<main{{if eq .PersonalTab "page"}} class="personal-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>
@@ -65,59 +71,74 @@
 
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
-  <p class="kicker">Private · only you can see this page</p>
-  <h1>My homepage</h1>
-  <p><a href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor</a></p>
-  {{if .Data.Editor.Notice}}<p role="status" class="notice">{{.Data.Editor.Notice}}</p>{{end}}
-  <div class="page-workspace" {{template "editorState" .Data.Editor}}>
-    <section aria-labelledby="homepage-links">
-      <h2 id="homepage-links">Links</h2>
-      <ul class="plain-list">
-        {{range .Data.Links}}<li><a href="{{.Path}}">{{.Title}}</a></li>
-        {{else}}<li>No shared pages yet.</li>{{end}}
-      </ul>
+  <div class="personal-workspace" {{template "editorState" .Data}}>
+    <section class="personal-toolbar" aria-label="Private page controls">
+      <div class="actions">
+        <strong>Private page</strong>
+        {{if not .Data.Stale}}
+          <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">Unsaved draft</span>
+          <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">Saved version</span>
+          {{template "applyPersonal" .Data}}
+        {{end}}
+        <a href="/pages/{{.Data.Page.ID}}/editor">Open private editor</a>
+        {{with .Data.Notice}}<span role="status" class="notice">{{.}}</span>{{end}}
+      </div>
+      {{if .Data.Stale}}{{template "restartDraft" .Data}}{{end}}
     </section>
-    <section id="ai-settings" class="panel narrow" aria-labelledby="ai-settings-heading">
-      <h2 id="ai-settings-heading">AI settings</h2>
-      {{if .Data.Editor.OwnOpenAI}}
-        <p role="status">Your OpenAI API key is set for this session.</p>
-      {{else if .Data.Editor.CodexActive}}
-        <p role="status">Using your Codex access token for this session.</p>
-      {{else if .Data.Editor.CodexExpired}}
-        <p role="status">Your Codex access token expired. Replace or remove it to resume chat.</p>
-      {{else if eq .Data.Editor.AIProfile "off"}}
-        <p role="status">No AI credential connected. Add a Codex token or OpenAI API key to chat.</p>
-      {{else if eq .Data.Editor.AIProfile "fake"}}
-        <p role="status">Cave demo is on. It returns canned replies until you add your own credential.</p>
-      {{else}}
-        <p role="status">Using Cave’s default AI provider.</p>
-      {{end}}
-      <h3>Use a Codex access token</h3>
-      <p id="codex-token-help">Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.</p>
-      <form class="stack" method="post" action="/personal/codex-token" autocomplete="off">
-        <label>Codex OAuth access token <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
-        <div><button type="submit" :disabled="busy">Use Codex token</button></div>
-      </form>
-      {{if or .Data.Editor.CodexActive .Data.Editor.CodexExpired}}
-        <form class="key-removal" method="post" action="/personal/codex-token/remove">
-          <button type="submit" class="secondary" :disabled="busy">Remove token and use Cave’s provider</button>
-        </form>
-      {{end}}
-      <hr>
-      <h3>Bring your own OpenAI API key</h3>
-      <p>With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token.</p>
-      <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI.</p>
-      <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
-        <label>OpenAI API key <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
-        <div><button type="submit" :disabled="busy">{{if .Data.Editor.OwnOpenAI}}Replace key{{else}}Use my key{{end}}</button></div>
-      </form>
-      {{if .Data.Editor.OwnOpenAI}}
-        <form class="key-removal" method="post" action="/personal/openai-key/remove">
-          <button type="submit" class="secondary" :disabled="busy">Remove key and use Cave’s provider</button>
-        </form>
-      {{end}}
-    </section>
-    {{template "editorPreview" .Data.Editor}}
-    {{template "editorDock" .Data.Editor}}
+    <div class="personal-canvas">
+      {{template "draftFrame" .Data}}
+      {{template "editorDock" .Data}}
+    </div>
   </div>
+{{template "foot" .}}{{end}}
+
+{{define "personalLinks"}}{{template "head" .}}
+  <h1 id="homepage-links">Links</h1>
+  <ul class="plain-list">
+    {{range .Data}}<li><a href="{{.Path}}">{{.Title}}</a></li>
+    {{else}}<li>No shared pages yet.</li>{{end}}
+  </ul>
+{{template "foot" .}}{{end}}
+
+{{define "personalSettings"}}{{template "head" .}}
+  <h1 id="ai-settings-heading">AI settings</h1>
+  <section class="panel narrow" aria-labelledby="ai-settings-heading">
+    {{if .Data.OwnOpenAI}}
+      <p role="status">Your OpenAI API key is set for this session.</p>
+    {{else if .Data.CodexActive}}
+      <p role="status">Using your Codex access token for this session.</p>
+    {{else if .Data.CodexExpired}}
+      <p role="status">Your Codex access token expired. Replace or remove it to resume chat.</p>
+    {{else if eq .Data.AIProfile "off"}}
+      <p role="status">No AI credential connected. Add a Codex token or OpenAI API key to chat.</p>
+    {{else if eq .Data.AIProfile "fake"}}
+      <p role="status">Cave demo is on. It returns canned replies until you add your own credential.</p>
+    {{else}}
+      <p role="status">Using Cave’s default AI provider.</p>
+    {{end}}
+    <h2>Use a Codex access token</h2>
+    <p id="codex-token-help">Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.</p>
+    <form class="stack" method="post" action="/personal/codex-token" autocomplete="off">
+      <label>Codex OAuth access token <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
+      <div><button type="submit">Use Codex token</button></div>
+    </form>
+    {{if or .Data.CodexActive .Data.CodexExpired}}
+      <form class="key-removal" method="post" action="/personal/codex-token/remove">
+        <button type="submit" class="secondary">Remove token</button>
+      </form>
+    {{end}}
+    <hr>
+    <h2>Bring your own OpenAI API key</h2>
+    <p>With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token.</p>
+    <p id="api-key-help">Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI.</p>
+    <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
+      <label>OpenAI API key <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
+      <div><button type="submit">{{if .Data.OwnOpenAI}}Replace key{{else}}Use my key{{end}}</button></div>
+    </form>
+    {{if .Data.OwnOpenAI}}
+      <form class="key-removal" method="post" action="/personal/openai-key/remove">
+        <button type="submit" class="secondary">Remove key</button>
+      </form>
+    {{end}}
+  </section>
 {{template "foot" .}}{{end}}

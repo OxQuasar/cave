@@ -14,12 +14,11 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-type personalView struct {
-	Editor editorView
-	Links  []pageLink
-}
+const personalLinksPath = personalPath + "/links"
 
 type pageLink struct{ Title, Path string }
+
+type aiStatus struct{ AIKind, AIProfile string }
 
 type editorView struct {
 	Page        store.Page
@@ -34,8 +33,7 @@ type editorView struct {
 	Home        bool
 	PagePath    string
 	AISelection string
-	AIKind      string
-	AIProfile   string
+	aiStatus
 }
 
 type proposalsView struct {
@@ -101,7 +99,11 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	pages, err := a.store.SharedPages(ctx)
+	a.render(w, http.StatusOK, "personal", view{Title: "My page", User: u, PersonalTab: "page", Data: data})
+}
+
+func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User) {
+	pages, err := a.store.SharedPages(r.Context())
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
@@ -110,7 +112,13 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	for _, page := range pages {
 		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
 	}
-	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{Editor: data, Links: links}})
+	a.render(w, http.StatusOK, "personalLinks", view{Title: "Links", User: u, PersonalTab: "links", Data: links})
+}
+
+func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {
+	credential, _ := a.openAIKeys.get(requestSession(r))
+	a.render(w, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
+		Data: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -173,7 +181,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	case "submitted":
 		notice = "The selected revision was submitted. The live page did not change."
 	case "applied":
-		notice = "The selected revision is now live on your private page."
+		notice = "Saved to your private page."
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	}
@@ -182,7 +190,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
-		AISelection: selection, AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile,
+		AISelection: selection, aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile},
 	}, nil
 }
 
@@ -214,9 +222,9 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
 }
 
-func (v editorView) OwnOpenAI() bool    { return v.AIKind == openAIAPIKey }
-func (v editorView) CodexActive() bool  { return v.AIKind == codexOAuth }
-func (v editorView) CodexExpired() bool { return v.AIKind == codexExpired }
+func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == openAIAPIKey }
+func (v aiStatus) CodexActive() bool  { return v.AIKind == codexOAuth }
+func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)

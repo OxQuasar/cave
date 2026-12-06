@@ -47,11 +47,12 @@ type app struct {
 }
 
 type view struct {
-	Title   string
-	User    store.User
-	Message string
-	Back    string
-	Data    any
+	Title       string
+	User        store.User
+	Message     string
+	Back        string
+	PersonalTab string
+	Data        any
 }
 
 func New(s *store.Store, c Config) http.Handler {
@@ -85,6 +86,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
+	mux.HandleFunc("GET "+personalLinksPath, a.route(true, a.personalLinks))
+	mux.HandleFunc("GET "+aiSettings, a.route(true, a.personalSettings))
 	mux.HandleFunc("POST "+openAIKeyPath, a.route(true, a.saveOpenAIKey))
 	mux.HandleFunc("POST "+openAIKeyPath+"/remove", a.route(true, a.removeOpenAIKey))
 	mux.HandleFunc("POST "+codexTokenPath, a.route(true, a.saveCodexToken))

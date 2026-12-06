@@ -82,6 +82,7 @@ function editor() {
             if (!event.repeat && !this.busy && !button.disabled) form.requestSubmit(button);
         },
         get hasDraftChanges() { return this.base !== this.head; },
+        get noDraftChanges() { return !this.hasDraftChanges; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {

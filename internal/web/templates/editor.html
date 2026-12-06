@@ -26,7 +26,7 @@
   {{$page := .Page}}
       <h2 id="chat-heading">Private chats</h2>
       <p>Editing your draft of <strong>{{$page.Title}}</strong>.</p>
-      <p>Provider: {{if .CodexActive}}Your Codex access token{{else if .CodexExpired}}Codex token expired{{else if .OwnOpenAI}}Your OpenAI API key{{else if eq .AIProfile "off"}}No AI credential connected{{else if eq .AIProfile "fake"}}Cave demo (canned replies){{else}}Cave default{{end}} · <a href="{{if not .Home}}/personal{{end}}#ai-settings">AI settings</a></p>
+      <p>Provider: {{if .CodexActive}}Your Codex access token{{else if .CodexExpired}}Codex token expired{{else if .OwnOpenAI}}Your OpenAI API key{{else if eq .AIProfile "off"}}No AI credential connected{{else if eq .AIProfile "fake"}}Cave demo (canned replies){{else}}Cave default{{end}} · <a href="/personal/ai-settings">AI settings</a></p>
       {{if .CodexExpired}}<p class="warning">Replace your expired Codex token in AI settings to resume chat.</p>{{end}}
       <details>
       <summary>Manage chats</summary>
@@ -67,26 +67,10 @@
     {{$page := .Page}}
     <section aria-labelledby="draft-heading">
       <h2 id="draft-heading">{{if .Home}}My private page{{else}}Draft preview{{end}}</h2>
-      {{if .Home}}<p x-show="hasDraftChanges" x-cloak>You’re viewing a draft. Apply it to save it as your private homepage.</p>{{end}}
       <p>Draft revision: <code x-text="head">{{.Draft.HeadID}}</code></p>
-      {{if .PreviewSite}}
-        <iframe class="preview" data-draft-frame title="{{if .Home}}Your private page preview{{else}}Current draft preview{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
-                {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
-        <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
-      {{else}}<p>Preview unavailable.</p>{{end}}
+      {{template "draftFrame" .}}
       {{if .Stale}}
-        <div class="panel warning">
-          <h3>This draft is out of date</h3>
-          <p>The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is.</p>
-          <details>
-            <summary>Discard stale draft and restart</summary>
-            <form class="stack" method="post" action="/pages/{{$page.ID}}/draft/restart{{if .Home}}?from=home{{end}}">
-              {{template "editorRevision" .}}
-              <label class="checkbox"><input type="checkbox" name="confirmation" value="discard" required> I understand this replaces my draft with the latest live version. Chats and submitted proposals will be kept.</label>
-              <div><button class="danger" type="submit" :disabled="busy">Discard draft and restart</button></div>
-            </form>
-          </details>
-        </div>
+        {{template "restartDraft" .}}
       {{else}}
         {{if eq $page.Kind "shared"}}
           <p>Submit this exact revision for admin review. It won’t change the public page now.</p>
@@ -96,14 +80,41 @@
           </form>
         {{else}}
           <p>Apply this exact revision to your personal page. It will still be private.</p>
-          <form method="post" action="/pages/{{$page.ID}}/draft/apply{{if .Home}}?from=home{{end}}">
-            {{template "editorRevision" .}}
-            <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Apply to my page</button>
-          </form>
+          {{template "applyPersonal" .}}
         {{end}}
       {{end}}
       {{if not .Home}}<p><a href="{{.PagePath}}">Back to page</a></p>{{end}}
     </section>
+{{end}}
+
+{{define "draftFrame"}}
+  {{if .PreviewSite}}
+    <iframe class="preview" data-draft-frame title="{{if .Home}}Your private page preview{{else}}Current draft preview{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+            {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
+    <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
+  {{else}}<p>Preview unavailable.</p>{{end}}
+{{end}}
+
+{{define "applyPersonal"}}
+  <form method="post" action="/pages/{{.Page.ID}}/draft/apply{{if .Home}}?from=home{{end}}">
+    {{template "editorRevision" .}}
+    <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Apply to my page</button>
+  </form>
+{{end}}
+
+{{define "restartDraft"}}
+  <div class="panel warning">
+    <h3>This draft is out of date</h3>
+    <p>The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is.</p>
+    <details>
+      <summary>Discard stale draft and restart</summary>
+      <form class="stack" method="post" action="/pages/{{.Page.ID}}/draft/restart{{if .Home}}?from=home{{end}}">
+        {{template "editorRevision" .}}
+        <label class="checkbox"><input type="checkbox" name="confirmation" value="discard" required> I understand this replaces my draft with the latest live version. Chats and submitted proposals will be kept.</label>
+        <div><button class="danger" type="submit" :disabled="busy">Discard draft and restart</button></div>
+      </form>
+    </details>
+  </div>
 {{end}}
 
 {{define "editorRevision"}}

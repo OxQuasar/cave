@@ -50,7 +50,7 @@ func (a *app) saveCodexToken(w http.ResponseWriter, r *http.Request, u store.Use
 			return
 		}
 	}
-	a.problem(w, http.StatusBadRequest, u, "Enter an unexpired Codex access token, not your whole auth file or a refresh token.", personalPath)
+	a.problem(w, http.StatusBadRequest, u, "Enter an unexpired Codex access token, not your whole auth file or a refresh token.", aiSettings)
 }
 
 func (a *app) removeCodexToken(w http.ResponseWriter, r *http.Request, _ store.User) {

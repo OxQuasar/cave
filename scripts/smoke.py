@@ -249,9 +249,11 @@ def preview_bytes(preview, link, page_id, revision_id=None):
 def api_key_flow(guest, author, email, mailpit):
     path = "/personal/openai-key"
     key = "sk-proj-fixture-not-a-live-key"
-    settings = "/personal#ai-settings"
+    settings = "/personal/ai-settings"
     initial = author.page("/personal")
-    check(initial.attrs("input", type="password", name="api_key"), "homepage lacks a masked key field")
+    assert_login_redirect(guest, settings)
+    check(not initial.attrs("input", name="api_key") and author.page(settings).attrs("input", type="password", name="api_key"),
+          "masked API key field should appear only on the settings tab")
     run = one([item["action"] for item in initial.attrs("form", method="post")
                if item.get("action", "").endswith("/run")], "homepage chat form")
     guest.post(path, {"api_key": key}, 401)
@@ -282,8 +284,12 @@ def api_key_flow(guest, author, email, mailpit):
 
 def private_flow(guest, admin, author, other, preview, label):
     personal = author.page("/personal")
-    check(personal.link("Hacker House") == BOARD and 'id="homepage-links"' in personal.text,
-          "personal homepage is missing the shared-page links section")
+    links = personal.link("Links")
+    assert_login_redirect(guest, links)
+    check('class="personal-main"' in personal.text and 'id="homepage-links"' not in personal.text,
+          "my page should show the full-page canvas, not the links list")
+    check(author.page(links).link("Hacker House") == BOARD,
+          "the Links tab is missing the shared-page link")
     dock = one(personal.attrs("details", **{"class": "chat-dock"}), "fixed chat panel")
     check("open" in dock, "chat panel did not open automatically")
     run = one([attrs["action"] for attrs in personal.attrs("form", method="post")
@@ -315,7 +321,8 @@ def private_flow(guest, admin, author, other, preview, label):
     check(urlsplit(after).path == "/personal" and parse_qs(urlsplit(after).query).get("notice") == ["applied"],
           "applying personal draft did not return to homepage")
     applied = author.page(after)
-    check(revision_form(applied, action)["base_id"] == head, "applied private draft is not live")
+    check(revision_form(applied, action)["base_id"] == head and "Saved to your private page." in applied.text,
+          "applied private draft is not live or the save notice is missing")
     check(preview_bytes(preview, applied.attr("iframe", "src", title="Your private page preview"), page.split("/")[2], head) == body,
           "personal apply did not preserve the reviewed draft")
 
