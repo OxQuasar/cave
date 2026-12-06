@@ -173,7 +173,7 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 		return
 	}
 	http.SetCookie(w, a.sessionCookie(token, now))
-	http.Redirect(w, r, "/hacker-house", http.StatusSeeOther)
+	http.Redirect(w, r, personalPath, http.StatusSeeOther)
 }
 
 func (a *app) invalidLogin(w http.ResponseWriter, u store.User) {

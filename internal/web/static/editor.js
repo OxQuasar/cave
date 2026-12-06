@@ -62,7 +62,8 @@ function editor() {
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
         },
-        get actionDisabled() { return this.busy || this.stale || this.base === this.head; },
+        get hasDraftChanges() { return this.base !== this.head; },
+        get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {
             if (typeof data.revision_id !== "string" || !revisionID.test(data.revision_id)) {

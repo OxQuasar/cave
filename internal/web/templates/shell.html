@@ -10,9 +10,8 @@
 <header class="site-header">
   <nav aria-label="Main">
     <a class="brand" href="/">Cave</a>
-    <a href="/hacker-house">Hacker House</a>
     {{if .User.ID}}
-      <a href="/personal">My private page</a>
+      <a href="/personal">My homepage</a>
       <form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>
     {{else}}
       <a href="/login">Sign in</a>
@@ -31,7 +30,7 @@
     <p class="kicker">Build together</p>
     <h1>Cave</h1>
     <p>Find collaborators, share what you’re building, and try website edits in a draft before they go live.</p>
-    <p><a class="button" href="/hacker-house">Visit Hacker House</a></p>
+    <p><a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}Open my homepage{{else}}Sign in{{end}}</a></p>
   </section>
 {{template "foot" .}}{{end}}
 
@@ -65,10 +64,20 @@
 {{template "foot" .}}{{end}}
 
 {{define "personal"}}{{template "head" .}}
+  <script type="module" src="/static/editor.js"></script>
   <p class="kicker">Private · only you can see this page</p>
-  <h1>{{.Data.Page.Title}}</h1>
-  <p><a class="button" href="/pages/{{.Data.Page.ID}}/editor">Open private editor</a></p>
-  <h2>Live version</h2>
-  {{with .Data.LiveURL}}<iframe class="preview" title="Your private live page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
-  {{else}}<p>Preview unavailable.</p>{{end}}
+  <h1>My homepage</h1>
+  <p><a href="/pages/{{.Data.Editor.Page.ID}}/editor">Open private editor</a></p>
+  {{if .Data.Editor.Notice}}<p role="status" class="notice">{{.Data.Editor.Notice}}</p>{{end}}
+  <div class="page-workspace" {{template "editorState" .Data.Editor}}>
+    <section aria-labelledby="homepage-links">
+      <h2 id="homepage-links">Links</h2>
+      <ul class="plain-list">
+        {{range .Data.Links}}<li><a href="{{.Path}}">{{.Title}}</a></li>
+        {{else}}<li>No shared pages yet.</li>{{end}}
+      </ul>
+    </section>
+    {{template "editorPreview" .Data.Editor}}
+    {{template "editorDock" .Data.Editor}}
+  </div>
 {{template "foot" .}}{{end}}

@@ -20,7 +20,7 @@ from urllib.request import (
     HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener,
 )
 
-BOARD = "/hacker-house"
+BOARD = "/shared/hacker-house"
 PROJECTS = BOARD + "/projects"
 CONFIRM = "/login/confirm"
 SUBJECT = "Sign in to Cave"
@@ -199,7 +199,7 @@ def login(app, mailpit, email):
     assert_login_redirect(app, "/personal")  # The GET alone must not sign in.
     form = {"token": token}
     app.post(CONFIRM, form, 403, origin=False)
-    app.post(CONFIRM, form, location=BOARD)
+    app.post(CONFIRM, form, location="/personal")
     # Replay in a clean browser so an existing session cannot mask a new one.
     replay = HTTP(app.origin, session=True)
     replay.post(CONFIRM, form, 400)
@@ -246,8 +246,15 @@ def preview_bytes(preview, link, page_id, revision_id=None):
     return preview.get(path)
 
 
-def private_flow(guest, admin, author, other, preview):
+def private_flow(guest, admin, author, other, preview, label):
     personal = author.page("/personal")
+    check(personal.link("Hacker House") == BOARD and 'id="homepage-links"' in personal.text,
+          "personal homepage is missing the shared-page links section")
+    dock = one(personal.attrs("details", **{"class": "chat-dock"}), "fixed chat panel")
+    check("open" in dock, "chat panel did not open automatically")
+    run = one([attrs["action"] for attrs in personal.attrs("form", method="post")
+               if re.fullmatch(f"/threads/{UUID}/run", attrs.get("action", ""))], "ready homepage chat form")
+    check(run in author.page("/personal").text, "homepage did not reuse its chat")
     editor = personal.link("Open private editor")
     check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid personal editor link")
     check(other.page("/personal").link("Open private editor") != editor, "participants share a personal page")
@@ -255,16 +262,28 @@ def private_flow(guest, admin, author, other, preview):
     for visitor in (other, admin):
         visitor.get(editor, 404)
         visitor.post(editor.removesuffix("/editor") + "/threads", {}, 404)
-    link = personal.attr("iframe", "src", title="Your private live page")
+    link = personal.attr("iframe", "src", title="Your private page preview")
     request = Request(link)
     author.cookies.add_cookie_header(request)
     check(request.get_header("Cookie") is None, "app session cookie would be sent to preview")
     preview_bytes(preview, link, editor.split("/")[2])
     check("Private page" in author.page(editor).text, "owner's personal editor was not available")
-    thread = new_thread(author, editor)
-    author.page(thread)
+    thread = run.removesuffix("/run")
     assert_login_redirect(guest, thread)
     assert_thread_denied(other, thread)
+    other.get("/personal?thread=" + thread.split("/")[2], 404)
+    page = editor.removesuffix("/editor")
+    head, body = run_chat(author, preview, thread, page.split("/")[2], f"{label} personal edit")
+    action = page + "/draft/apply?from=home"
+    fields = revision_form(author.page("/personal"), action)
+    check(fields["head_id"] == head and fields["base_id"] != head, "personal homepage did not show its draft")
+    after = author.post(action, fields)
+    check(urlsplit(after).path == "/personal" and parse_qs(urlsplit(after).query).get("notice") == ["applied"],
+          "applying personal draft did not return to homepage")
+    applied = author.page(after)
+    check(revision_form(applied, action)["base_id"] == head, "applied private draft is not live")
+    check(preview_bytes(preview, applied.attr("iframe", "src", title="Your private page preview"), page.split("/")[2], head) == body,
+          "personal apply did not preserve the reviewed draft")
 
 
 def assert_login_redirect(guest, path):
@@ -421,7 +440,9 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     run_id = uuid.uuid4().hex[:12]
     label = f"Cave smoke {run_id}"
     print(f"{label}: public board", flush=True)
-    check(guest.page("/").link("Visit Hacker House") == BOARD, "home does not link to the public board")
+    landing = guest.page("/")
+    check(any(text == "Sign in" and href == "/login" for text, href in landing.links)
+          and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
     board = guest.page(BOARD)
     check("Project board" in board.text, "public board is missing projects section")
     live_url = board.attr("iframe", "src", title="Live Hacker House page")
@@ -437,7 +458,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     print("  project publish, edit, and moderation", flush=True)
     project_flow(guest, admin, author, other, label)
     print("  personal page and chat privacy", flush=True)
-    private_flow(guest, admin, author, other, preview)
+    private_flow(guest, admin, author, other, preview, label)
     print("  SSE edits, pinned review, exact publication, and stale approval", flush=True)
     proposal_flow(guest, admin, author, other, preview, live_url, label)
     print("PASS: Cave fixture smoke", flush=True)

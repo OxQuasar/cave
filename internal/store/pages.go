@@ -22,6 +22,14 @@ func (s *Store) GetPageBySlug(ctx context.Context, slug string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.slug = $1`, slug))
 }
 
+func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.kind = 'shared' ORDER BY p.title, p.slug`)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, scanPage)
+}
+
 func (s *Store) PersonalPage(ctx context.Context, userID string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.owner_id = $1 AND p.kind = 'personal'`, userID))
 }

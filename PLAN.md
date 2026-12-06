@@ -8,9 +8,9 @@ Help Hacker House attendees find projects that need their skills, post or update
 
 | Surface | MVP behavior |
 | --- | --- |
-| Home | Public landing page linking to Hacker House. Start with no announcements. Home is a site landing page, not a third page type. |
-| Hacker House | A pre-created, publicly readable shared page with a seeded admin group. Signed-in participants can post a project with a title, short description, what help they still need, and a contact link. Make it clear that the post and contact link are public. |
-| Personal page | Create one automatically on first email sign-in. Only the owner can view, edit, and apply changes to it. It stays private in the MVP. |
+| Landing page | Public entry with email sign-in. After sign-in, go to the user's private homepage. The landing page is not a third page type. |
+| Shared page | One page type for events and communities, routed by slug. Hacker House is the first seeded instance. It is public to read; signed-in participants post projects with a title, short description, help needed, and a public contact link. |
+| Personal page | Each user's private homepage, created automatically on first sign-in. It lists shared pages under Links and opens AI chat in a fixed, collapsible bottom-right panel, already scoped to the user's personal draft. Only the owner can view, edit, and apply changes. |
 | AI chat | Each signed-in user has private chat threads. Chat can edit arbitrary HTML, CSS, and browser JavaScript in an authorized page draft, not just choose preset components. Alpine is optional in generated pages. Chat cannot approve proposals or change live pages directly. |
 
 - **Project posts publish immediately.** Authors can edit their posts without approval; page admins can hide them. The project board remains a trusted app surface, independent of AI-editable page files.
@@ -41,7 +41,8 @@ Help Hacker House attendees find projects that need their skills, post or update
 
 ## Acceptance checks
 
-- A visitor can reach Hacker House and browse projects without signing in. A first-time sign-in creates exactly one private personal page.
+- The public landing page leads to sign-in. A first-time sign-in creates exactly one private homepage and opens its chat without a separate setup step. The panel collapses and reopens without losing the conversation.
+- The private homepage links to Hacker House under Links. Shared pages use `/shared/{slug}` and remain public to read directly.
 - A participant can publish and update their own project immediately. Another participant cannot edit it, and an admin can hide it from the public listing.
 - Fake AI changes a real HTML, CSS, or JS file. The iframe reloads to the saved revision without reloading the editor or interrupting the chat stream.
 - A second user cannot read another user's chat, personal page, or private draft. Generated pages do not receive app session cookies.

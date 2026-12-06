@@ -22,7 +22,7 @@ func TestPostRequiresExactOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/login", "/login/confirm", "/logout", "/threads/id/run", "/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
+	for _, path := range []string{"/login", "/login/confirm", "/logout", "/threads/id/run", "/shared/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
 		for _, origins := range [][]string{nil, {"null"}, {"https://preview.example"}, {"http://cave.example"}, {origin + ":444"}, {origin + ".evil.example"}, {origin + "/"}, {origin + ", " + origin}, {origin, origin}} {
 			r := httptest.NewRequest(http.MethodPost, origin+path, nil)
 			r.Header["Origin"] = origins
@@ -136,15 +136,15 @@ func TestTrustedShellTemplates(t *testing.T) {
 		v    view
 		want []string
 	}{
-		{"home", view{Title: "Cave"}, []string{`href="/hacker-house"`}},
-		{"board", view{User: user, Data: boardView{Page: page, Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
+		{"home", view{Title: "Cave"}, []string{`class="button" href="/login"`}},
+		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
-		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/hacker-house/projects"`, `action="/hacker-house/projects/project"`, `action="/hacker-house/projects/project/hide"`, `&lt;img`}},
-		{"personal", view{User: user, Data: personalView{page, "https://preview.example/grant"}}, []string{`/pages/page/editor`, `sandbox="allow-scripts"`}},
+		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},
+		{"personal", view{User: user, Data: personalView{Editor: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Home: true, Active: store.Thread{ID: "thread"}, PreviewSite: "https://preview.example", PreviewURL: "https://preview.example/grant"}, Links: []pageLink{{"Hacker House", "/shared/hacker-house"}, {"Other group", "/shared/other"}}}}, []string{`<details class="chat-dock" open>`, `action="/threads/thread/run"`, `action="/pages/mine/draft/apply?from=home"`, `href="/shared/hacker-house"`, `href="/shared/other"`, `sandbox="allow-scripts"`}},
 		{"editor", view{User: user, Data: editorView{Page: page, Active: store.Thread{ID: "thread"}, Draft: store.Draft{BaseID: "base-id", HeadID: "head-id"}, PreviewSite: "https://preview.example", Messages: []store.Message{{Role: "user", Content: "<script>alert(1)</script>"}}}}, []string{`src="/static/editor.js"`, `x-data="caveEditor"`, `action="/threads/thread/run"`, `action="/pages/page/draft/submit"`, `name="base_id" value="base-id"`, `name="head_id" value="head-id" :value="head"`, `&lt;script&gt;`}},
 		{"editor", view{User: user, Data: editorView{Page: page, Draft: store.Draft{HeadID: "stale-id"}, Stale: true}}, []string{`action="/pages/page/draft/restart"`, `name="confirmation" value="discard" required`, `name="head_id" value="stale-id" :value="head"`}},
 		{"editor", view{User: user, Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Draft: store.Draft{HeadID: "head-id"}}}, []string{`action="/pages/mine/draft/apply"`, `name="head_id" value="head-id" :value="head"`}},
-		{"proposals", view{User: user, Data: proposalsView{page, []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{`/pages/page/proposals/pinned`, `candidate`, `pending`}},
+		{"proposals", view{User: user, Data: proposalsView{Page: page, Proposals: []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{`/pages/page/proposals/pinned`, `candidate`, `pending`}},
 		{"review", view{User: user, Data: reviewView{Page: page, Proposal: store.Proposal{PageID: "page", ID: "pinned", CandidateID: "candidate", Status: "pending"}, Diff: `+ <script>alert(1)</script>`, Stale: true, PreviewURL: "https://preview.example/candidate"}}, []string{`&lt;script&gt;`, `src="https://preview.example/candidate"`, `value="approve" disabled`, `value="reject"`}},
 	}
 	for _, tt := range tests {

@@ -1,36 +1,54 @@
 {{define "editor"}}{{template "head" .}}
-  {{$data := .Data}}
   {{$page := .Data.Page}}
   <script type="module" src="/static/editor.js"></script>
   <p class="kicker">{{if eq $page.Kind "shared"}}Shared page · edits are private until approved{{else}}Private page · only you can view or apply changes{{end}}</p>
   <h1>Edit {{$page.Title}}</h1>
   {{if .Data.Notice}}<p role="status" class="notice">{{.Data.Notice}}</p>{{end}}
-  <div class="editor-grid" x-data="caveEditor"
-       data-preview="{{.Data.PreviewURL}}" data-preview-origin="{{.Data.PreviewSite}}"
-       data-base="{{.Data.Draft.BaseID}}" data-head="{{.Data.Draft.HeadID}}" data-stale="{{.Data.Stale}}">
-    <section aria-labelledby="chat-heading">
+  <div class="page-workspace" {{template "editorState" .Data}}>
+    {{template "editorPreview" .Data}}
+    {{template "editorDock" .Data}}
+  </div>
+{{template "foot" .}}{{end}}
+
+{{define "editorDock"}}
+  <details class="chat-dock" open>
+    <summary>AI chat</summary>
+    <section class="chat-dock-content" aria-labelledby="chat-heading">{{template "editorChat" .}}</section>
+  </details>
+{{end}}
+
+{{define "editorState"}}x-data="caveEditor"
+       data-preview="{{.PreviewURL}}" data-preview-origin="{{.PreviewSite}}"
+       data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}"{{end}}
+
+{{define "editorChat"}}
+  {{$data := .}}
+  {{$page := .Page}}
       <h2 id="chat-heading">Private chats</h2>
-      <p>Chats have separate histories but work on the same private draft for this page.</p>
-      <form method="post" action="/pages/{{$page.ID}}/threads">
+      <p>Editing your draft of <strong>{{$page.Title}}</strong>.</p>
+      <details>
+      <summary>Manage chats</summary>
+      <form method="post" action="/pages/{{$page.ID}}/threads{{if .Home}}?from=home{{end}}">
         <button type="submit" class="secondary">New chat</button>
       </form>
-      {{if .Data.Threads}}
+      {{if .Threads}}
         <ul class="thread-list">
-        {{range .Data.Threads}}
-          <li><a href="/threads/{{.ID}}" {{if eq .ID $data.Active.ID}}aria-current="page"{{end}}>Chat <code>{{.ID}}</code></a></li>
+        {{range .Threads}}
+          <li><a href="{{if $data.Home}}/personal?thread={{.ID}}{{else}}/threads/{{.ID}}{{end}}" {{if eq .ID $data.Active.ID}}aria-current="page"{{end}}>Chat <code>{{.ID}}</code></a></li>
         {{end}}
         </ul>
       {{end}}
-      {{if .Data.Active.ID}}
+      </details>
+      {{if .Active.ID}}
         <div class="transcript" aria-live="polite">
-        {{range .Data.Messages}}
+        {{range .Messages}}
           <article class="message"><strong>{{if eq .Role "user"}}You{{else}}Assistant{{end}}</strong><p class="plain">{{.Content}}</p></article>
         {{end}}
         <template x-for="message in messages" :key="message.id">
           <article class="message"><strong x-text="message.role"></strong><p class="plain" x-text="message.text"></p></article>
         </template>
         </div>
-        <form x-cloak @submit.prevent="send" class="stack" method="post" action="/threads/{{.Data.Active.ID}}/run">
+        <form x-cloak @submit.prevent="send" class="stack" method="post" action="/threads/{{.Active.ID}}/run">
           <label>Describe your draft change <textarea x-model="prompt" rows="4" maxlength="4000" required></textarea></label>
           <div><button type="submit" :disabled="busy">Send</button></div>
         </form>
@@ -38,23 +56,27 @@
         <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>
         <noscript><p>Enable JavaScript to chat. The draft and review controls still work without it.</p></noscript>
       {{else}}<p>Start a new chat or open an existing one to edit the draft.</p>{{end}}
-    </section>
+{{end}}
+
+{{define "editorPreview"}}
+    {{$page := .Page}}
     <section aria-labelledby="draft-heading">
-      <h2 id="draft-heading">Draft preview</h2>
-      <p>Draft revision: <code x-text="head">{{.Data.Draft.HeadID}}</code></p>
-      {{if .Data.PreviewSite}}
-        <iframe class="preview" data-draft-frame title="Current draft preview" sandbox="allow-scripts" referrerpolicy="no-referrer"
-                {{if .Data.PreviewURL}}src="{{.Data.PreviewURL}}"{{else}}hidden{{end}}></iframe>
-        <p {{if .Data.PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
+      <h2 id="draft-heading">{{if .Home}}My private page{{else}}Draft preview{{end}}</h2>
+      {{if .Home}}<p x-show="hasDraftChanges" x-cloak>You’re viewing a draft. Apply it to save it as your private homepage.</p>{{end}}
+      <p>Draft revision: <code x-text="head">{{.Draft.HeadID}}</code></p>
+      {{if .PreviewSite}}
+        <iframe class="preview" data-draft-frame title="{{if .Home}}Your private page preview{{else}}Current draft preview{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+                {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
+        <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">Preview unavailable.</p>
       {{else}}<p>Preview unavailable.</p>{{end}}
-      {{if .Data.Stale}}
+      {{if .Stale}}
         <div class="panel warning">
           <h3>This draft is out of date</h3>
           <p>The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is.</p>
           <details>
             <summary>Discard stale draft and restart</summary>
-            <form class="stack" method="post" action="/pages/{{$page.ID}}/draft/restart">
-              {{template "editorRevision" .Data}}
+            <form class="stack" method="post" action="/pages/{{$page.ID}}/draft/restart{{if .Home}}?from=home{{end}}">
+              {{template "editorRevision" .}}
               <label class="checkbox"><input type="checkbox" name="confirmation" value="discard" required> I understand this replaces my draft with the latest live version. Chats and submitted proposals will be kept.</label>
               <div><button class="danger" type="submit" :disabled="busy">Discard draft and restart</button></div>
             </form>
@@ -64,21 +86,20 @@
         {{if eq $page.Kind "shared"}}
           <p>Submit this exact revision for admin review. It won’t change the public page now.</p>
           <form method="post" action="/pages/{{$page.ID}}/draft/submit">
-            {{template "editorRevision" .Data}}
-            <button type="submit" :disabled="actionDisabled" {{if eq .Data.Draft.HeadID .Data.Draft.BaseID}}disabled{{end}}>Submit for review</button>
+            {{template "editorRevision" .}}
+            <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Submit for review</button>
           </form>
         {{else}}
           <p>Apply this exact revision to your personal page. It will still be private.</p>
-          <form method="post" action="/pages/{{$page.ID}}/draft/apply">
-            {{template "editorRevision" .Data}}
-            <button type="submit" :disabled="actionDisabled" {{if eq .Data.Draft.HeadID .Data.Draft.BaseID}}disabled{{end}}>Apply to my page</button>
+          <form method="post" action="/pages/{{$page.ID}}/draft/apply{{if .Home}}?from=home{{end}}">
+            {{template "editorRevision" .}}
+            <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>Apply to my page</button>
           </form>
         {{end}}
       {{end}}
-      <p><a href="{{if eq $page.Kind "shared"}}/hacker-house{{else}}/personal{{end}}">Back to live page</a></p>
+      {{if not .Home}}<p><a href="{{.PagePath}}">Back to page</a></p>{{end}}
     </section>
-  </div>
-{{template "foot" .}}{{end}}
+{{end}}
 
 {{define "editorRevision"}}
   <input type="hidden" name="base_id" value="{{.Draft.BaseID}}">
@@ -96,7 +117,7 @@
       <li class="panel"><a href="/pages/{{$page.ID}}/proposals/{{.ID}}">Review revision <code>{{.CandidateID}}</code></a> <span class="badge">{{.Status}}</span></li>
     {{else}}<li>No proposals yet.</li>{{end}}
   </ul>
-  <p><a href="/hacker-house">Back to Hacker House</a></p>
+  <p><a href="{{.Data.PagePath}}">Back to {{.Data.Page.Title}}</a></p>
 {{template "foot" .}}{{end}}
 
 {{define "review"}}{{template "head" .}}

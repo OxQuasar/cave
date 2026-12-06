@@ -13,9 +13,11 @@ import (
 )
 
 type personalView struct {
-	Page    store.Page
-	LiveURL string
+	Editor editorView
+	Links  []pageLink
 }
+
+type pageLink struct{ Title, Path string }
 
 type editorView struct {
 	Page        store.Page
@@ -27,11 +29,14 @@ type editorView struct {
 	PreviewSite string
 	Stale       bool
 	Notice      string
+	Home        bool
+	PagePath    string
 }
 
 type proposalsView struct {
 	Page      store.Page
 	Proposals []store.Proposal
+	PagePath  string
 }
 
 type reviewView struct {
@@ -69,12 +74,38 @@ func (a *app) participant(r *http.Request, pageID string, u store.User) (store.P
 }
 
 func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.store.PersonalPage(r.Context(), u.ID)
+	ctx := r.Context()
+	p, err := a.store.PersonalPage(ctx, u.ID)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	a.render(w, http.StatusOK, "personal", view{Title: p.Title, User: u, Data: personalView{p, a.revisionURL(p.ID, p.LiveID)}})
+	var active store.Thread
+	if id := r.URL.Query().Get("thread"); id != "" {
+		active, err = a.store.Thread(ctx, id, u.ID)
+		if err == nil && active.PageID != p.ID {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			a.fail(w, r, u, err, personalPath)
+			return
+		}
+	}
+	data, err := a.loadEditor(r, u, p.ID, active, true)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	pages, err := a.store.SharedPages(ctx)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	links := make([]pageLink, 0, len(pages))
+	for _, page := range pages {
+		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
+	}
+	a.render(w, http.StatusOK, "personal", view{Title: "My homepage", User: u, Data: personalView{data, links}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -91,6 +122,15 @@ func (a *app) thread(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, pageID string, t store.Thread) {
+	data, err := a.loadEditor(r, u, pageID, t, false)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
+	a.render(w, http.StatusOK, "editor", view{Title: "Edit " + data.Page.Title, User: u, Data: data})
+}
+
+func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.Thread, home bool) (editorView, error) {
 	ctx := r.Context()
 	// GetDraft authorizes and pins live during initialization. Read the page
 	// afterward so the stale check can't compare against an older live ID.
@@ -99,26 +139,28 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		err = store.ErrNotFound
 	}
 	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
+		return editorView{}, err
 	}
 	p, err := a.participant(r, d.PageID, u)
 	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
+		return editorView{}, err
+	}
+	if home && t.ID == "" {
+		t, err = a.store.DefaultThread(ctx, p.ID, u.ID)
+		if err != nil {
+			return editorView{}, err
+		}
 	}
 	threads, err := a.store.Threads(ctx, p.ID, u.ID)
 	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
+		return editorView{}, err
 	}
 	var messages []store.Message
 	if t.ID != "" {
 		// Only callers that resolved this thread by owner can supply it.
 		messages, err = a.store.Messages(ctx, t.ID)
 		if err != nil {
-			a.fail(w, r, u, err, editorPath(p.ID))
-			return
+			return editorView{}, err
 		}
 	}
 	var notice string
@@ -130,12 +172,25 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	}
-	data := editorView{
+	return editorView{
 		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
-		Stale: d.BaseID != p.LiveID, Notice: notice,
+		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
+	}, nil
+}
+
+func pagePath(p store.Page) string {
+	if p.Kind == "shared" {
+		return sharedPath(p.Slug)
 	}
-	a.render(w, http.StatusOK, "editor", view{Title: "Edit " + p.Title, User: u, Data: data})
+	return personalPath
+}
+
+func chatPath(threadID string, home bool) string {
+	if home {
+		return personalPath + "?" + url.Values{"thread": {threadID}}.Encode()
+	}
+	return threadPath(threadID)
 }
 
 func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -149,7 +204,7 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 		a.fail(w, r, u, err, editorPath(p.ID))
 		return
 	}
-	http.Redirect(w, r, threadPath(t.ID), http.StatusSeeOther)
+	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
 }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -195,7 +250,11 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	home := p.Kind == "personal" && r.URL.Query().Get("from") == "home"
 	back := editorPath(p.ID)
+	if home {
+		back = personalPath
+	}
 	if !readForm(w, r) {
 		a.problem(w, http.StatusBadRequest, u, "Invalid revision form.", back)
 		return
@@ -209,7 +268,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 			a.fail(w, r, u, err, back)
 			return
 		}
-		back = threadPath(t.ID)
+		back = chatPath(t.ID, home)
 	}
 	// Do not fetch the latest draft or rewrite these IDs. The store atomically
 	// compares the revision shown to the participant with the current draft.
@@ -240,29 +299,33 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, back)
 		return
 	}
-	http.Redirect(w, r, back+"?notice="+notice, http.StatusSeeOther)
+	sep := "?"
+	if strings.Contains(back, "?") {
+		sep = "&"
+	}
+	http.Redirect(w, r, back+sep+"notice="+notice, http.StatusSeeOther)
 }
 
 func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
 	ctx, pageID := r.Context(), r.PathValue("pageID")
 	ps, err := a.store.Proposals(ctx, pageID, u.ID)
 	if err != nil {
-		a.fail(w, r, u, err, boardPath)
+		a.fail(w, r, u, err, personalPath)
 		return
 	}
 	p, err := a.store.GetPage(ctx, pageID)
 	if err != nil {
-		a.fail(w, r, u, err, boardPath)
+		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	a.render(w, http.StatusOK, "proposals", view{Title: "Proposals · " + p.Title, User: u, Data: proposalsView{p, ps}})
+	a.render(w, http.StatusOK, "proposals", view{Title: "Proposals · " + p.Title, User: u, Data: proposalsView{Page: p, Proposals: ps, PagePath: pagePath(p)}})
 }
 
 func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 	ctx, pageID := r.Context(), r.PathValue("pageID")
 	proposal, err := a.store.ReviewProposal(ctx, pageID, r.PathValue("proposalID"), u.ID)
 	if err != nil {
-		a.fail(w, r, u, err, boardPath)
+		a.fail(w, r, u, err, personalPath)
 		return
 	}
 	back := reviewPath(proposal.PageID)
@@ -323,12 +386,12 @@ func changedSources(base, candidate map[string]string) (string, string) {
 
 func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid review form.", boardPath)
+		a.problem(w, http.StatusBadRequest, u, "Invalid review form.", personalPath)
 		return
 	}
 	decision := r.PostForm.Get("decision")
 	if decision != "approve" && decision != "reject" {
-		a.problem(w, http.StatusBadRequest, u, "Choose approve or reject.", boardPath)
+		a.problem(w, http.StatusBadRequest, u, "Choose approve or reject.", personalPath)
 		return
 	}
 	// Use the canonical IDs from the authorized proposal for the redirect, not
@@ -336,7 +399,7 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	ctx := r.Context()
 	p, err := a.store.ReviewProposal(ctx, r.PathValue("pageID"), r.PathValue("proposalID"), u.ID)
 	if err != nil {
-		a.fail(w, r, u, err, boardPath)
+		a.fail(w, r, u, err, personalPath)
 		return
 	}
 	back := reviewPath(p.PageID) + "/" + p.ID

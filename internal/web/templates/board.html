@@ -6,6 +6,7 @@
     <p class="actions"><a href="/pages/{{.Data.Page.ID}}/editor">Open shared-page editor</a>
     {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">Review proposals</a>{{end}}</p>
   {{end}}
+  {{$path := .Data.Path}}
   <section aria-labelledby="project-board">
     <h2 id="project-board">Project board</h2>
     <p>Posts and contact links are public. New posts and edits are published immediately.</p>
@@ -21,14 +22,14 @@
         {{if eq .AuthorID $user.ID}}
           <details>
             <summary>Edit your post</summary>
-            <form class="stack" method="post" action="/hacker-house/projects/{{.ID}}">
+            <form class="stack" method="post" action="{{$path}}/projects/{{.ID}}">
               {{template "projectFields" .}}
               <div><button type="submit">Publish changes</button></div>
             </form>
           </details>
         {{end}}
         {{if and $admin (not .Hidden)}}
-          <form method="post" action="/hacker-house/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
+          <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
         {{end}}
       </article>
     {{else}}
@@ -37,7 +38,7 @@
     </div>
     {{if .User.ID}}
       <h3>Post a project</h3>
-      <form class="stack panel narrow" method="post" action="/hacker-house/projects">
+      <form class="stack panel narrow" method="post" action="{{$path}}/projects">
         {{template "projectFields" .Data.Blank}}
         <div><button type="submit">Publish project</button></div>
       </form>
@@ -46,7 +47,7 @@
   {{with .Data.LiveURL}}
     <section aria-labelledby="shared-live">
       <h2 id="shared-live">Live community page</h2>
-      <iframe class="preview" title="Live Hacker House page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+      <iframe class="preview" title="Live {{$.Data.Page.Title}} page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
     </section>
   {{end}}
 {{template "foot" .}}{{end}}

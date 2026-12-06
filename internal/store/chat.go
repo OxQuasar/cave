@@ -24,6 +24,24 @@ func (s *Store) NewThread(ctx context.Context, pageID, userID string) (Thread, e
 	return scanThread(s.db.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
 }
 
+// DefaultThread returns an existing chat or initializes the first chat. Lock
+// the user/page pair and then recheck so two tabs cannot both initialize it.
+func (s *Store) DefaultThread(ctx context.Context, pageID, userID string) (Thread, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Thread, error) {
+		if _, err := participantPage(ctx, tx, pageID, userID, pageRead); err != nil {
+			return Thread{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cave:default-chat:' || $1::text || ':' || $2::text, 0))`, pageID, userID); err != nil {
+			return Thread{}, err
+		}
+		t, err := scanThread(tx.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE page_id = $1 AND user_id = $2 ORDER BY created_at DESC, id LIMIT 1`, pageID, userID))
+		if !errors.Is(err, ErrNotFound) {
+			return t, err
+		}
+		return scanThread(tx.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
+	})
+}
+
 func (s *Store) Threads(ctx context.Context, pageID, userID string) ([]Thread, error) {
 	if _, err := participantPage(ctx, s.db, pageID, userID, pageRead); err != nil {
 		return nil, err

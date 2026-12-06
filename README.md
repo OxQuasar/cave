@@ -14,7 +14,7 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. On the editor screen, create a chat and send a prompt such as `Add a sponsors section`. **Fake AI** deterministically adds the prompt to the HTML so the entire preview and publication workflow runs without a paid API key. It is a demo fixture, not a real model.
+Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with AI chat ready in the bottom-right corner. Use **Links → Hacker House** to reach the shared board. Try `Add an introduction` in your homepage chat, or open the Hacker House editor and start a chat there to edit the shared draft. **Fake AI** deterministically adds the prompt to the HTML so the entire preview and publication workflow runs without a paid API key. It is a demo fixture, not a real model.
 
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:
 
