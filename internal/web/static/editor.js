@@ -52,7 +52,7 @@ function editor() {
     let frame, transcript;
     let scrollFrame = 0;
     return {
-        busy: false, prompt: "", error: "", messages: [],
+        busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
         init() {
             const state = this.$el.dataset;
@@ -112,13 +112,10 @@ function editor() {
             if (!prompt || this.busy) return;
             this.busy = true;
             this.error = "";
+            this.signInRequired = false;
             this.prompt = "";
             const replyIndex = this.messages.length + 1;
-            this.messages.push(
-                { id: replyIndex - 1, role: "You", text: prompt },
-                { id: replyIndex, role: "Assistant", text: "" },
-            );
-            this.scrollTranscript();
+            let started = false;
             try {
                 const response = await fetch(event.currentTarget.action, {
                     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
@@ -128,22 +125,29 @@ function editor() {
                     },
                     body: JSON.stringify({ prompt }),
                 });
-                if (response.status === 401) throw new Error("Your session expired. Sign in again to chat.");
+                if (response.status === 401) {
+                    this.signInRequired = true;
+                    throw new Error("You’re not signed in to Cave. Sign in to send your message.");
+                }
                 if (response.status === 412) {
-                    this.messages.splice(replyIndex - 1, 2);
-                    this.prompt ||= prompt;
-                    throw new Error("AI provider changed. Copy your prompt if needed, then reload before sending.");
+                    throw new Error((await response.text()).trim() || "Check AI settings before sending again.");
                 }
                 if (response.status === 409) throw new Error("A chat or draft update is already running. Reload to see the current draft.");
                 const contentType = response.headers.get("Content-Type") || "";
                 if (!response.ok || !response.body || contentType.split(";")[0].trim() !== "text/event-stream") {
                     throw new Error("Chat could not start. Try again or reload the editor.");
                 }
+                started = true;
+                this.messages.push({ id: replyIndex - 1, role: "You", text: prompt });
+                this.scrollTranscript();
                 for await (const [name, json] of readEvents(response.body)) {
                     switch (name) {
                         case "text_delta": {
                             const { text } = JSON.parse(json);
-                            if (typeof text === "string") {
+                            if (typeof text === "string" && text) {
+                                if (!this.messages[replyIndex]) {
+                                    this.messages.push({ id: replyIndex, role: "Assistant", text: "" });
+                                }
                                 this.messages[replyIndex].text += text;
                                 this.scrollTranscript();
                             }
@@ -153,6 +157,7 @@ function editor() {
                             this.updatePreview(JSON.parse(json));
                             break;
                         case "done":
+                            if (!this.messages[replyIndex]) this.error = "The AI finished without a text reply. Check the draft for any changes.";
                             return;
                         case "error": {
                             const { message } = JSON.parse(json);
@@ -162,6 +167,7 @@ function editor() {
                 }
                 throw new Error("The chat stream ended early. Reload to see saved messages and edits.");
             } catch (err) {
+                if (!started) this.prompt ||= prompt;
                 this.error = err instanceof Error ? err.message : "Chat could not finish.";
             } finally {
                 this.busy = false;

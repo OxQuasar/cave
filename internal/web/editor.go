@@ -35,6 +35,7 @@ type editorView struct {
 	PagePath    string
 	AISelection string
 	AIKind      string
+	AIProfile   string
 }
 
 type proposalsView struct {
@@ -180,7 +181,8 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	return editorView{
 		Page: p, Draft: d, Threads: threads, Active: t, Messages: messages,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
-		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, AISelection: selection, AIKind: credential.kind(),
+		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
+		AISelection: selection, AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile,
 	}, nil
 }
 
@@ -255,8 +257,12 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	if expected == "" {
 		expected = defaultChatProvider
 	}
+	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
+		http.Error(w, "No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", http.StatusPreconditionFailed)
+		return
+	}
 	if expected != selection {
-		http.Error(w, "AI provider changed. Reload before sending a chat.", http.StatusPreconditionFailed)
+		http.Error(w, "Your AI provider changed. Reload the page and check AI settings before sending again.", http.StatusPreconditionFailed)
 		return
 	}
 	var provider ai.Provider

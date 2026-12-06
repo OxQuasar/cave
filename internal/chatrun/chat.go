@@ -41,6 +41,14 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		http.Error(w, "Enter a valid prompt of up to 4000 characters", http.StatusBadRequest)
 		return
 	}
+	p := override
+	if p == nil && s.Provider != nil {
+		p = s.Provider(u.ID)
+	}
+	if p == nil {
+		http.Error(w, "No AI provider is configured for this chat.", http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), runTimeout)
 	defer cancel()
 	release, err := s.Store.HoldThread(ctx, t.ID, u.ID)
@@ -92,7 +100,6 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 			RevisionID string `json:"revision_id"`
 		}{link(next.PageID, next.ID), next.ID})
 	}
-	p := s.providerFor(u.ID, override)
 	var visible strings.Builder
 	_, err = ai.Run(ctx, p, modelHistory(history, prompt), rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
@@ -128,16 +135,6 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		return
 	}
 	_ = stream.send("done", struct{}{})
-}
-
-func (s Service) providerFor(userID string, override ai.Provider) ai.Provider {
-	if override != nil {
-		return override
-	}
-	if s.Provider != nil {
-		return s.Provider(userID)
-	}
-	return ai.Fake{}
 }
 
 func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {

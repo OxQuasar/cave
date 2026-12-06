@@ -25,8 +25,11 @@ type Ledger interface {
 
 var _ Ledger = (*store.Store)(nil)
 
-// Service is safe to share across requests. Its zero value uses the fake provider.
-type Service struct{ paid *paidProfile }
+// Service is safe to share across requests. Its zero value has no default provider.
+type Service struct {
+	paid *paidProfile
+	demo bool
+}
 
 type paidProfile struct {
 	upstream                   ai.Provider
@@ -60,11 +63,13 @@ func FromEnv(get func(string) string, ledger Ledger, log *slog.Logger) (Service,
 	}
 	name := get("CAVE_AI_PROVIDER")
 	switch name {
-	case "", "fake":
+	case "", "off":
 		return Service{}, nil
+	case "fake":
+		return Service{demo: true}, nil
 	case "siliconflow", "openrouter":
 	default:
-		return Service{}, errors.New("CAVE_AI_PROVIDER must be fake, siliconflow, or openrouter")
+		return Service{}, errors.New("CAVE_AI_PROVIDER must be off, fake, siliconflow, or openrouter")
 	}
 	if get("CAVE_AI_VERIFIED_LIMITS") != "true" {
 		return Service{}, errors.New("paid AI requires CAVE_AI_VERIFIED_LIMITS=true after operator verification")
@@ -143,18 +148,24 @@ func FromEnv(get func(string) string, ledger Ledger, log *slog.Logger) (Service,
 
 // Provider binds paid reservations to the authenticated Cave user's ID.
 func (s Service) Provider(userID string) ai.Provider {
-	if s.paid == nil {
+	if s.paid != nil {
+		return fundedProvider{paidProfile: s.paid, userID: userID}
+	}
+	if s.demo {
 		return ai.Fake{}
 	}
-	return fundedProvider{paidProfile: s.paid, userID: userID}
+	return nil
 }
 
 // Profile returns the non-secret profile name, suitable for startup logs.
 func (s Service) Profile() string {
-	if s.paid == nil {
+	if s.paid != nil {
+		return s.paid.name
+	}
+	if s.demo {
 		return "fake"
 	}
-	return s.paid.name
+	return "off"
 }
 
 func positiveEnv(get func(string) string, key string, max int64) (int64, error) {

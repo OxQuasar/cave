@@ -29,21 +29,21 @@ func paidEnv(profile string) map[string]string {
 	}
 }
 
-func TestFromEnvFake(t *testing.T) {
-	for _, get := range []func(string) string{
-		nil,
-		func(string) string { return "" },
-		func(key string) string {
+func TestFromEnvUnfundedProfiles(t *testing.T) {
+	for _, profile := range []string{"", "off", "fake"} {
+		svc, err := FromEnv(func(key string) string {
 			if key != "CAVE_AI_PROVIDER" {
-				t.Fatalf("fake tried to read %s", key)
+				t.Fatalf("%q profile tried to read %s", profile, key)
 			}
-			return "fake"
-		},
-	} {
-		svc, err := FromEnv(get, nil, nil)
-		_, fake := svc.Provider("user").(ai.Fake)
-		if err != nil || !fake || svc.Profile() != "fake" {
-			t.Fatalf("not an unmetered fake: %q, %v", svc.Profile(), err)
+			return profile
+		}, nil, nil)
+		provider := svc.Provider("user")
+		if profile == "fake" {
+			if _, ok := provider.(ai.Fake); err != nil || !ok || svc.Profile() != "fake" {
+				t.Fatalf("not an unmetered demo: %q, %v", svc.Profile(), err)
+			}
+		} else if err != nil || provider != nil || svc.Profile() != "off" {
+			t.Fatalf("profile %q should not have a default provider: %q, %v", profile, svc.Profile(), err)
 		}
 	}
 }

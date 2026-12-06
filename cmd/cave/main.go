@@ -89,7 +89,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	chat := chatrun.Service{Store: st, Provider: fund.Provider, PreviewLink: pv.Link, Log: log}
-	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log, PreviewLink: pv.Link, Chat: chat.ServeRun})
+	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
+		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: fund.Profile()})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")

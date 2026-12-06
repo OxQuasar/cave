@@ -1,10 +1,10 @@
 # Cave funding
 
-`FromEnv(os.Getenv, ledger, logger)` loads one process-wide profile. Treat a configuration error as a startup error. Pass `service.Provider(authenticatedUserID)` to the normal AI runner for either response mode; no separate budget call is needed. A nil environment getter selects fake, and only fake permits a nil ledger. A nil logger uses `slog.Default()`.
+`FromEnv(os.Getenv, ledger, logger)` loads one process-wide profile. Treat a configuration error as a startup error. Pass `service.Provider(authenticatedUserID)` to the normal AI runner for either response mode; no separate budget call is needed. A nil environment getter leaves the default provider off. Only paid profiles require a ledger. A nil logger uses `slog.Default()`.
 
 | Environment | Meaning |
 | --- | --- |
-| `CAVE_AI_PROVIDER` | Unset or `fake` uses the deterministic local provider with no key, network, or ledger access. Paid profiles are `siliconflow` and `openrouter`; no automatic provider fallback. |
+| `CAVE_AI_PROVIDER` | Unset or `off` requires the user’s own AI credential. Explicit `fake` enables the deterministic demo with no key, network, or ledger access. Paid profiles are `siliconflow` and `openrouter`; no automatic provider fallback. |
 | `CAVE_AI_VERIFIED_LIMITS` | Paid requires exactly `true`. This is an operator attestation, not an automatic verification. |
 | `CAVE_AI_MODEL` | Required concrete model ID for paid (1–256 characters: letters, digits, `.`, `_`, `-`, `/`, starting with a letter or digit). No routing variants; OpenRouter's own routing namespace is not accepted. |
 | `CAVE_AI_PROTOCOL` | SiliconFlow: `messages` (default) or `chat`. OpenRouter: unset or `openrouter` (fixed Chat Completions). |

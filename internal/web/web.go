@@ -27,6 +27,7 @@ type Config struct {
 	Log                *slog.Logger
 	PreviewLink        func(pageID, revisionID string) string
 	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread, ai.Provider)
+	DefaultAIProfile   string
 	openAIProvider     func(string) ai.Provider // Allows a local fixture without changing the public endpoint.
 }
 
@@ -204,7 +205,7 @@ func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, st
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 			} else {
-				http.Error(w, "Sign in first", http.StatusUnauthorized)
+				http.Error(w, "Sign in to Cave first.", http.StatusUnauthorized)
 			}
 			return
 		}

@@ -26,7 +26,8 @@
   {{$page := .Page}}
       <h2 id="chat-heading">Private chats</h2>
       <p>Editing your draft of <strong>{{$page.Title}}</strong>.</p>
-      <p>Provider: {{if .CodexActive}}Your Codex access token{{else if .CodexExpired}}Codex token expired{{else if .OwnOpenAI}}Your OpenAI API key{{else}}Cave default{{end}} · <a href="{{if not .Home}}/personal{{end}}#ai-settings">AI settings</a></p>
+      <p>Provider: {{if .CodexActive}}Your Codex access token{{else if .CodexExpired}}Codex token expired{{else if .OwnOpenAI}}Your OpenAI API key{{else if eq .AIProfile "off"}}No AI credential connected{{else if eq .AIProfile "fake"}}Cave demo (canned replies){{else}}Cave default{{end}} · <a href="{{if not .Home}}/personal{{end}}#ai-settings">AI settings</a></p>
+      {{if .CodexExpired}}<p class="warning">Replace your expired Codex token in AI settings to resume chat.</p>{{end}}
       <details>
       <summary>Manage chats</summary>
       <form method="post" action="/pages/{{$page.ID}}/threads{{if .Home}}?from=home{{end}}">
@@ -57,7 +58,7 @@
           </div>
         </form>
         <p x-cloak x-show="busy" role="status">Assistant is working…</p>
-        <p x-cloak x-show="error" x-text="error" class="warning" role="alert"></p>
+        <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">Sign in to Cave</a></p>
         <noscript><p>Enable JavaScript to chat. The draft and review controls still work without it.</p></noscript>
       {{else}}<p>Start a new chat or open an existing one to edit the draft.</p>{{end}}
 {{end}}

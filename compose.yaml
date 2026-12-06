@@ -11,7 +11,7 @@ services:
       CAVE_PREVIEW_URL: http://127.0.0.1:${CAVE_PREVIEW_PORT:-8081}
       CAVE_SMTP_ADDR: mailpit:1025
       CAVE_ADMIN_EMAIL: ${CAVE_ADMIN_EMAIL:-admin@cave.test}
-      CAVE_AI_PROVIDER: fake
+      CAVE_AI_PROVIDER: ${CAVE_AI_PROVIDER:-off}
     ports:
       - "127.0.0.1:${CAVE_APP_PORT:-8080}:8080"
       - "127.0.0.1:${CAVE_PREVIEW_PORT:-8081}:8081"

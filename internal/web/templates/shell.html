@@ -85,6 +85,10 @@
         <p role="status">Using your Codex access token for this session.</p>
       {{else if .Data.Editor.CodexExpired}}
         <p role="status">Your Codex access token expired. Replace or remove it to resume chat.</p>
+      {{else if eq .Data.Editor.AIProfile "off"}}
+        <p role="status">No AI credential connected. Add a Codex token or OpenAI API key to chat.</p>
+      {{else if eq .Data.Editor.AIProfile "fake"}}
+        <p role="status">Cave demo is on. It returns canned replies until you add your own credential.</p>
       {{else}}
         <p role="status">Using Cave’s default AI provider.</p>
       {{end}}
