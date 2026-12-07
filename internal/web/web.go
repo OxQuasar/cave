@@ -78,6 +78,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{asset...}", a.static)
 	mux.HandleFunc("GET /{$}", a.route(false, a.home))
+	mux.HandleFunc("GET /directory", a.route(false, a.directory))
 	mux.HandleFunc("GET /help/agent", a.route(false, func(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.render(w, r, http.StatusOK, "agentGuide", view{Title: requestLanguage(r).T("Agent API guide", "Agent API 指南"), User: u})
 	}))

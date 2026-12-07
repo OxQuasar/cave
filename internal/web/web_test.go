@@ -136,7 +136,9 @@ func TestTrustedShellTemplates(t *testing.T) {
 		v    view
 		want []string
 	}{
-		{"home", view{Title: "Cave"}, []string{`class="button" href="/login?next=post"`}},
+		{"home", view{Title: "Cave", Screen: "home"}, []string{`A homepage of your own.`, `class="button" href="/login"`, `href="/directory"`, `href="/shared/hacker-house"`}},
+		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="button" href="/personal">Open my homepage</a>`}},
+		{"directory", view{Title: "Community directory", Screen: "directory", Data: directoryView{}}, []string{`href="/directory" aria-current="page"`, `id="recent-projects"`, `class="button" href="/login?next=post"`}},
 		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
 		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},

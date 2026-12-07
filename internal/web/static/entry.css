@@ -1,3 +1,15 @@
+.landing-intro {
+  padding: clamp(2rem, 7vw, 5rem) clamp(1rem, 5vw, 4rem);
+  background: var(--panel);
+  border-block: 3px double var(--rule);
+}
+.landing-intro h1 { font-size: clamp(2.4rem, 6vw, 4.5rem); }
+.landing-intro p { max-width: 44ch; margin: .85rem 0 1.4rem; color: var(--muted); }
+.landing-links { margin-top: clamp(1.4rem, 4vw, 2.5rem); }
+.landing-links ul { display: flex; gap: 1rem clamp(1.5rem, 5vw, 4rem); flex-wrap: wrap; padding: 0; list-style: none; }
+.landing-links a { font: 650 1.2rem/1.25 var(--serif); }
+.landing-links p { margin-top: .25rem; color: var(--muted); font-size: .94rem; }
+
 .directory { margin-inline: auto; }
 .directory-mast {
   display: flex;

@@ -1,4 +1,25 @@
 {{define "home"}}{{template "head" .}}
+  <section class="landing-intro" aria-labelledby="entry-title">
+    <h1 id="entry-title">{{.Lang.T "A homepage of your own." "一个属于自己的主页。"}}</h1>
+    <p>{{.Lang.T "Build a private space on the web. Describe a change in your agent chat and watch your page update." "在网上建一个私密空间。在 Agent 对话中说说你想改什么，然后看着自己的页面更新。"}}</p>
+    {{if .User.ID}}
+      <a class="button" href="/personal">{{.Lang.T "Open my homepage" "打开我的主页"}}</a>
+    {{else}}
+      <a class="button" href="/login">{{.Lang.T "Sign in" "登录"}}</a>
+    {{end}}
+  </section>
+  <nav class="landing-links" aria-label="{{.Lang.T "Explore Cave" "探索 Cave"}}">
+    <ul>
+      <li><a href="/directory">{{.Lang.T "Community directory" "社区目录"}}</a></li>
+      <li>
+        <a href="/shared/hacker-house">Hacker House</a>
+        <p>{{.Lang.T "Explore projects and meet people building together." "浏览项目，认识一起做项目的人。"}}</p>
+      </li>
+    </ul>
+  </nav>
+{{template "foot" .}}{{end}}
+
+{{define "directory"}}{{template "head" .}}
   <div class="directory">
     <header class="directory-mast">
       <div>
@@ -64,7 +85,7 @@
 
 {{define "login"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Sign in to Cave" "登录 Cave"}}</h1>
     <p>{{.Lang.T "We’ll email you a one-time sign-in link. Your personal page and chats are private." "我们会向你的邮箱发送一次性登录链接。个人主页和聊天记录仅自己可见。"}}</p>
     <form class="entry-form" method="post" action="/login">
@@ -78,7 +99,7 @@
 
 {{define "loginSent"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Check your inbox" "查看收件箱"}}</h1>
     <p>{{.Lang.T "Open the email and confirm your sign-in. The link expires in 15 minutes." "打开邮件并确认登录。链接在 15 分钟内有效。"}}</p>
     <a class="entry-followup" href="/login{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Use a different email" "使用其他邮箱"}}</a>
@@ -108,7 +129,7 @@
 
 {{define "agentGuide"}}{{template "head" .}}
   <article class="entry-guide">
-    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
+    <a class="auth-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
     <h1>{{.Lang.T "Agent API guide" "Agent API 指南"}}</h1>
     <p>{{.Lang.T "A paired agent can read and edit your private homepage draft. Review its edits in My page and choose Apply to my page to save them." "配对后的 Agent 可以读取并编辑你的私人主页草稿。前往「我的主页」预览修改，选择「应用到我的主页」即可保存。"}}</p>
     <section>

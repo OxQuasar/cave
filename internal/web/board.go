@@ -27,16 +27,18 @@ type directoryView struct {
 }
 
 func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
-	var directory directoryView
-	if a.store != nil {
-		projects, err := a.store.RecentPublicProjects(r.Context(), "hacker-house", 6)
-		if err != nil {
-			a.fail(w, r, u, err, "/")
-			return
-		}
-		directory.Projects = projects
+	a.render(w, r, http.StatusOK, "home", view{Title: "Cave", User: u})
+}
+
+func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
+	projects, err := a.store.RecentPublicProjects(r.Context(), "hacker-house", 6)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
 	}
-	a.render(w, r, http.StatusOK, "home", view{Title: "Cave", User: u, Data: directory})
+	a.render(w, r, http.StatusOK, "directory", view{
+		Title: requestLanguage(r).T("Community directory", "社区目录"), User: u, Data: directoryView{Projects: projects},
+	})
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
