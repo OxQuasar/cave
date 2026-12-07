@@ -136,8 +136,9 @@ func TestTrustedShellTemplates(t *testing.T) {
 		v    view
 		want []string
 	}{
-		{"home", view{Title: "Cave", Screen: "home"}, []string{`A homepage of your own.`, `class="button" href="/login"`, `href="/directory"`, `href="/shared/hacker-house"`}},
-		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="button" href="/personal">Open my homepage</a>`}},
+		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="landing-page">`, `A homepage <br>of your own.`, `class="button" href="/login"`, `href="/directory"`, `href="/shared/hacker-house"`}},
+		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="landing-page">`, `一个属于<br>自己的主页。`, `class="button" href="/login"`}},
+		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="button" href="/personal"`, `Open my homepage`}},
 		{"directory", view{Title: "Communities", Screen: "directory", Data: directoryView{}}, []string{`class="nav-communities" href="/directory" aria-current="page">Communities</a>`, `href="/personal">My Home</a>`, `id="recent-projects"`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`}},
 		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},

@@ -1,12 +1,11 @@
 {{define "home"}}{{template "head" .}}
   <section class="landing-intro" aria-labelledby="entry-title">
-    <h1 id="entry-title">{{.Lang.T "A homepage of your own." "一个属于自己的主页。"}}</h1>
+    <h1 id="entry-title">{{if eq .Lang "zh-CN"}}一个属于<br>自己的主页。{{else}}A homepage <br>of your own.{{end}}</h1>
     <p>{{.Lang.T "Build a private space on the web. Describe a change in your agent chat and watch your page update." "在网上建一个私密空间。在 Agent 对话中说说你想改什么，然后看着自己的页面更新。"}}</p>
-    {{if .User.ID}}
-      <a class="button" href="/personal">{{.Lang.T "Open my homepage" "打开我的主页"}}</a>
-    {{else}}
-      <a class="button" href="/login">{{.Lang.T "Sign in" "登录"}}</a>
-    {{end}}
+    <a class="button" href="{{if .User.ID}}/personal{{else}}/login{{end}}">
+      {{if .User.ID}}{{.Lang.T "Open my homepage" "打开我的主页"}}{{else}}{{.Lang.T "Sign in" "登录"}}{{end}}
+      <span aria-hidden="true">↗</span>
+    </a>
   </section>
   <nav class="landing-links" aria-label="{{.Lang.T "Explore Cave" "探索 Cave"}}">
     <ul>

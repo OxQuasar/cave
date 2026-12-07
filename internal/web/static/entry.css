@@ -1,14 +1,64 @@
-.landing-intro {
-  padding: clamp(2rem, 7vw, 5rem) clamp(1rem, 5vw, 4rem);
-  background: var(--panel);
-  border-block: 3px double var(--rule);
+/* Blackout is scoped to the landing page. */
+.landing-page {
+  color-scheme: dark;
+  --bg: #101010;
+  --panel: #151515;
+  --surface: #242424;
+  --text: #f4f2eb;
+  --muted: #acaba4;
+  --accent: var(--text);
+  --rule: var(--text);
+  --border: #393939;
+  --signal: #c4ff38;
 }
-.landing-intro h1 { font-size: clamp(2.4rem, 6vw, 4.5rem); }
-.landing-intro p { max-width: 44ch; margin: .85rem 0 1.4rem; color: var(--muted); }
-.landing-links { margin-top: clamp(1.4rem, 4vw, 2.5rem); }
-.landing-links ul { display: flex; gap: 1rem clamp(1.5rem, 5vw, 4rem); flex-wrap: wrap; padding: 0; list-style: none; }
-.landing-links a { font: 650 1.2rem/1.25 var(--serif); }
-.landing-links p { margin-top: .25rem; color: var(--muted); font-size: .94rem; }
+.landing-page body { min-height: 100svh; display: flex; flex-direction: column; }
+.landing-page .site-header { border-top: 0; }
+.landing-page .brand { font-family: var(--sans); letter-spacing: -.065em; }
+.landing-page :focus-visible { outline-color: var(--signal); }
+.landing-page ::selection { background: var(--signal); color: var(--bg); }
+.landing-page main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding-block: 0 clamp(1.3rem, 4vh, 2.5rem);
+}
+.landing-intro {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding-block: clamp(2.25rem, 8vh, 5rem);
+}
+.landing-intro h1 {
+  font: 800 clamp(2.45rem, 9.2vw, 8.5rem)/.94 var(--sans);
+  letter-spacing: -.07em;
+}
+.landing-intro h1:lang(zh-CN) {
+  font-size: clamp(2.2rem, 7.5vw, 6.2rem);
+  line-height: 1.05;
+  letter-spacing: -.045em;
+}
+.landing-intro p {
+  max-width: 43ch;
+  margin: clamp(1.1rem, 3vh, 1.75rem) 0 1.6rem;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.6vw, 1.13rem);
+}
+.landing-intro .button {
+  min-height: 2.8rem;
+  gap: 1.5rem;
+  padding-inline: .9rem;
+  border-color: var(--signal);
+  border-radius: 0;
+  background: var(--signal);
+  color: var(--bg);
+  font: 700 .91rem/1.2 var(--mono);
+}
+.landing-links { border-top: 1px solid var(--border); padding-top: 1.1rem; }
+.landing-links ul { display: flex; gap: 1rem clamp(1.5rem, 6vw, 5rem); flex-wrap: wrap; padding: 0; list-style: none; }
+.landing-links a { font: 650 .95rem/1.4 var(--mono); }
+.landing-links p { margin-top: .25rem; color: var(--muted); font-size: .89rem; }
 
 .directory-mast { border-bottom: 4px double var(--rule); padding: .6rem 0 1.4rem; }
 .bilingual-title > span { display: block; letter-spacing: normal; }
