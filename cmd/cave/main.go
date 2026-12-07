@@ -38,6 +38,10 @@ func main() {
 }
 
 func run(ctx context.Context, log *slog.Logger) error {
+	approvalMode := env("CAVE_REQUIRE_APPROVAL", "no")
+	if approvalMode != "yes" && approvalMode != "no" {
+		return errors.New("CAVE_REQUIRE_APPROVAL must be yes or no")
+	}
 	if os.Getenv("CAVE_DATABASE_URL") == "" {
 		return errors.New("CAVE_DATABASE_URL is required")
 	}
@@ -93,7 +97,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	chat := chatrun.Service{Store: st, Provider: fund.Provider, PreviewLink: pv.Link, Log: log}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
-		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: fund.Profile()})
+		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: fund.Profile(), RequireApproval: approvalMode == "yes"})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
@@ -111,7 +115,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	goErrors := make(chan error, 2)
 	go func() { goErrors <- s1.Serve(l1) }()
 	go func() { goErrors <- s2.Serve(l2) }()
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", fund.Profile())
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", fund.Profile(), "require_approval", approvalMode)
 	var serveErr error
 	select {
 	case <-ctx.Done():

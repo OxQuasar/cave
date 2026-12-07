@@ -39,10 +39,10 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	if _, err := st.PersonalPage(ctx, applicant.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("verified applicant should not own a page: %v", err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese)); err != nil {
+	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese), true); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english)); !errors.Is(err, store.ErrConflict) {
+	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english), true); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate entry was not blocked: %v", err)
 	}
 	const origin = "https://cave.example"

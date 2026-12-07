@@ -76,6 +76,14 @@
         {{with .Data.Notice}}<span role="status" class="notice">{{$.Lang.Message .}}</span>{{end}}
       </div>
       {{if .Data.Stale}}{{template "restartDraft" .Data}}{{end}}
+      <div class="personal-profile">
+        <strong><a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a></strong>
+        <details>
+          <summary>{{.Lang.T "About me" "关于我"}}</summary>
+          {{template "aboutText" (pair .Lang .User.AboutMe)}}
+          <a href="/personal/settings">{{.Lang.T "Edit profile" "编辑公开资料"}}</a>
+        </details>
+      </div>
     </section>
     <div class="personal-canvas">
       {{template "draftFrame" .Data}}

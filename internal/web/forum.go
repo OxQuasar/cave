@@ -2,15 +2,15 @@ package web
 
 import (
 	"fmt"
-	"github.com/OxQuasar/cave/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/OxQuasar/cave/internal/store"
 )
 
 const (
 	forumPath     = "/forum"
-	accountPath   = personalPath + "/settings"
 	forumPageSize = 20
 )
 
@@ -239,25 +239,4 @@ func (a *app) hideForumItem(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
-}
-
-func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, r, http.StatusOK, "accountSettings", view{Title: requestLanguage(r).T("Settings", "设置"), User: u, PersonalTab: "account", Data: r.URL.Query().Get("saved") == "alias"})
-}
-
-func (a *app) saveAlias(w http.ResponseWriter, r *http.Request, u store.User) {
-	if !readForm(w, r) || len(r.PostForm["alias"]) != 1 {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid alias form.", accountPath)
-		return
-	}
-	alias := strings.TrimSpace(r.PostForm["alias"][0])
-	if alias != "" && !validAlias(alias) {
-		a.problem(w, r, http.StatusBadRequest, u, "Use up to 32 letters, numbers, spaces, hyphens or underscores for your alias.", accountPath)
-		return
-	}
-	if err := a.store.SetAlias(r.Context(), u.ID, alias); err != nil {
-		a.fail(w, r, u, err, accountPath)
-		return
-	}
-	http.Redirect(w, r, accountPath+"?saved=alias", http.StatusSeeOther)
 }

@@ -131,8 +131,3 @@ func (s *Store) HideForumComment(ctx context.Context, pageID, postID, commentID 
 		return changed(result, err, ErrNotFound)
 	})
 }
-
-func (s *Store) SetAlias(ctx context.Context, userID, alias string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET alias = $2 WHERE id = $1`, userID, alias)
-	return changed(result, err, ErrNotFound)
-}

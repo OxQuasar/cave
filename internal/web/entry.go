@@ -18,6 +18,7 @@ const (
 
 type entryView struct {
 	Status, Alias, Intro string
+	RequireApproval      bool
 }
 
 type entryReviewView struct {
@@ -62,7 +63,7 @@ func (a *app) enter(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Redirect(w, r, personalPath, http.StatusSeeOther)
 		return
 	}
-	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Data: entryView{Status: status}})
+	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Data: entryView{Status: status, RequireApproval: a.config.RequireApproval}})
 }
 
 func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -80,14 +81,19 @@ func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) 
 	if !validAlias(alias) || !validText(intro, 500) {
 		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: entryPath,
 			Message: lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。"),
-			Data:    entryView{Alias: alias, Intro: intro}})
+			Data:    entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval}})
 		return
 	}
-	if err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang)); err != nil && !errors.Is(err, store.ErrConflict) {
+	err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang), a.config.RequireApproval)
+	if err != nil && !errors.Is(err, store.ErrConflict) {
 		a.fail(w, r, u, err, entryPath)
 		return
 	}
-	http.Redirect(w, r, entryPath, http.StatusSeeOther)
+	target := entryPath
+	if err == nil && !a.config.RequireApproval {
+		target = personalPath
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (a *app) entryQueue(w http.ResponseWriter, r *http.Request, u store.User) {

@@ -1,0 +1,47 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+const accountPath = personalPath + "/settings"
+
+func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User) {
+	id := r.PathValue("userID")
+	if !revisionID(id) {
+		a.fail(w, r, u, store.ErrNotFound, "/")
+		return
+	}
+	p, err := a.store.PublicProfile(r.Context(), id)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u, Data: p})
+}
+
+func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.render(w, r, http.StatusOK, "accountSettings", view{Title: requestLanguage(r).T("Settings", "设置"), User: u, PersonalTab: "account", Data: r.URL.Query().Get("saved") == "profile"})
+}
+
+func (a *app) saveProfile(w http.ResponseWriter, r *http.Request, u store.User) {
+	lang := requestLanguage(r)
+	if !readForm(w, r) || len(r.PostForm["alias"]) != 1 || len(r.PostForm["about_me"]) != 1 {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid profile form.", "公开资料表单无效。"), accountPath)
+		return
+	}
+	alias := strings.TrimSpace(r.PostForm.Get("alias"))
+	about := strings.TrimSpace(r.PostForm.Get("about_me"))
+	if (alias != "" && !validAlias(alias)) || (about != "" && !validText(about, 500)) {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Use up to 32 letters, numbers, spaces, hyphens or underscores for your alias, and up to 500 characters for About me.", "昵称最多 32 个字符，可使用文字、数字、空格、连字符和下划线；自我介绍最多 500 个字符。"), accountPath)
+		return
+	}
+	if err := a.store.SetProfile(r.Context(), u.ID, alias, about); err != nil {
+		a.fail(w, r, u, err, accountPath)
+		return
+	}
+	http.Redirect(w, r, accountPath+"?saved=profile", http.StatusSeeOther)
+}

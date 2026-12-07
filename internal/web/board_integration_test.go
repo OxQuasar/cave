@@ -46,7 +46,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	admin, adminUser := login(adminEmail)
 	admit := func(user store.User) {
 		t.Helper()
-		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en"); err != nil {
+		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en", true); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.DecideEntry(ctx, adminUser.ID, user.ID, true); err != nil {

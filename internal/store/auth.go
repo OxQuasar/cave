@@ -136,19 +136,20 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 		var user User
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-			RETURNING id::text, email, alias, approved,
+			RETURNING id::text, email, alias, about_me, approved,
 				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1)`, email).
-			Scan(&user.ID, &user.Email, &user.Alias, &user.Approved, &user.RootAdmin); err != nil {
+			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin); err != nil {
 			return User{}, err
 		}
 		// Configured roots can bootstrap only after verifying their own email.
 		if !user.Approved && user.RootAdmin {
 			err := tx.QueryRowContext(ctx, `UPDATE entry_applications SET status = 'approved',
-				reviewed_by = $1, reviewed_at = now() WHERE user_id = $1 RETURNING alias`, user.ID).Scan(&user.Alias)
+				reviewed_by = $1, reviewed_at = now() WHERE user_id = $1
+				RETURNING alias, CASE WHEN publish_intro THEN intro ELSE '' END`, user.ID).Scan(&user.Alias, &user.AboutMe)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return User{}, err
 			}
-			if err := admitMember(ctx, tx, user.ID, email, user.Alias); err != nil {
+			if err := admitMember(ctx, tx, user.ID, email, user.Alias, user.AboutMe); err != nil {
 				return User{}, err
 			}
 			user.Approved = true
@@ -182,10 +183,10 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 	var user User
 	var expiry time.Time
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id::text, u.email, u.alias, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), s.expires_at
+		SELECT u.id::text, u.email, u.alias, u.about_me, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).
-		Scan(&user.ID, &user.Email, &user.Alias, &user.Approved, &user.RootAdmin, &expiry)
+		Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &expiry)
 	return user, expiry.UTC(), lookupError(err)
 }
 

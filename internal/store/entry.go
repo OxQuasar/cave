@@ -41,8 +41,8 @@ func (s *Store) SetRootAdmins(ctx context.Context, emails []string) error {
 	})
 }
 
-func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET approved = true, alias = $2 WHERE id = $1`, userID, alias); err != nil {
+func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias, aboutMe string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET approved = true, alias = $2, about_me = $3 WHERE id = $1`, userID, alias, aboutMe); err != nil {
 		return err
 	}
 	if err := ensurePersonalPage(ctx, tx, userID); err != nil {
@@ -64,11 +64,32 @@ func (s *Store) EntryStatus(ctx context.Context, userID string) (string, error) 
 	return status, err
 }
 
-func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang string) error {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO entry_applications (user_id, alias, intro, lang)
-		SELECT id, $2, $3, $4 FROM users WHERE id = $1 AND NOT approved FOR UPDATE
-		ON CONFLICT (user_id) DO NOTHING`, userID, alias, intro, lang)
-	return changed(result, err, ErrConflict)
+// SubmitEntry always saves the form. In open mode it also admits the member
+// and creates their page in the same transaction, without a manual review.
+func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang string, requireApproval bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var email string
+		status := "pending"
+		if !requireApproval {
+			status = "approved"
+			if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
+				return lookupError(err)
+			}
+			if err := lockEmail(ctx, tx, email); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO entry_applications (user_id, alias, intro, lang, status, publish_intro)
+			SELECT id, $2, $3, $4, $5, true FROM users WHERE id = $1 AND NOT approved FOR UPDATE
+			ON CONFLICT (user_id) DO NOTHING`, userID, alias, intro, lang, status)
+		if err := changed(result, err, ErrConflict); err != nil {
+			return err
+		}
+		if !requireApproval {
+			return admitMember(ctx, tx, userID, email, alias, intro)
+		}
+		return nil
+	})
 }
 
 func (s *Store) Entries(ctx context.Context) (EntryQueue, error) {
@@ -79,7 +100,8 @@ func (s *Store) Entries(ctx context.Context) (EntryQueue, error) {
 	}{{"pending", &queue.Pending}, {"approved", &queue.Unsent}} {
 		rows, err := s.db.QueryContext(ctx, `SELECT e.user_id::text, u.email, e.alias, e.intro
 			FROM entry_applications e JOIN users u ON u.id = e.user_id
-			WHERE e.status = $1 AND e.mail_sent_at IS NULL ORDER BY e.submitted_at, e.user_id LIMIT 25`, group.status)
+			WHERE e.status = $1 AND e.mail_sent_at IS NULL AND (e.status = 'pending' OR e.reviewed_by IS NOT NULL)
+			ORDER BY e.submitted_at, e.user_id LIMIT 25`, group.status)
 		if err != nil {
 			return EntryQueue{}, err
 		}
@@ -107,7 +129,7 @@ func (s *Store) DecideEntry(ctx context.Context, rootID, userID string, approve 
 		if !isRoot {
 			return ErrForbidden
 		}
-		var email, alias string
+		var email, alias, aboutMe string
 		if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
 			return lookupError(err)
 		}
@@ -127,14 +149,15 @@ func (s *Store) DecideEntry(ctx context.Context, rootID, userID string, approve 
 			status = "approved"
 		}
 		err := tx.QueryRowContext(ctx, `UPDATE entry_applications SET status = $3, reviewed_by = $1, reviewed_at = now()
-			WHERE user_id = $2 AND status = 'pending' RETURNING alias`, rootID, userID, status).Scan(&alias)
+			WHERE user_id = $2 AND status = 'pending' RETURNING alias, CASE WHEN publish_intro THEN intro ELSE '' END`,
+			rootID, userID, status).Scan(&alias, &aboutMe)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
 		if err != nil || !approve {
 			return err
 		}
-		return admitMember(ctx, tx, userID, email, alias)
+		return admitMember(ctx, tx, userID, email, alias, aboutMe)
 	})
 }
 
@@ -142,7 +165,7 @@ func (s *Store) DecideEntry(ctx context.Context, rootID, userID string, approve 
 // sending. A failed or interrupted send can be retried after a minute.
 func (s *Store) ClaimEntryMail(ctx context.Context, userID string) (email, lang string, err error) {
 	err = s.db.QueryRowContext(ctx, `UPDATE entry_applications e SET mail_attempt_at = now()
-		FROM users u WHERE e.user_id = $1 AND u.id = e.user_id AND e.status = 'approved' AND e.mail_sent_at IS NULL
+		FROM users u WHERE e.user_id = $1 AND u.id = e.user_id AND e.status = 'approved' AND e.reviewed_by IS NOT NULL AND e.mail_sent_at IS NULL
 		AND (e.mail_attempt_at IS NULL OR e.mail_attempt_at <= now() - interval '1 minute')
 		RETURNING u.email, e.lang`, userID).Scan(&email, &lang)
 	return email, lang, lookupError(err)

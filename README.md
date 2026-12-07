@@ -16,7 +16,9 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 
 The landing page links to **Forum** (`/forum`), Hacker House, and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** also appears beside the language switch in the header. The directory title shows Chinese above English in either language setting.
 
-Sign in by opening the link from Mailpit. New users land on **Enter** and submit a public alias and short private intro. They can read public pages while waiting. Sign in as `admin@cave.test` in another browser profile and use **Entry queue** to approve them. Approval creates their private homepage and emails them a link to it; if SMTP fails, retry from the queue. Existing members go straight to My Home.
+Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to the root admin’s **Entry queue** instead, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.
+
+Every member’s alias and **About me** appear on My Home and on their public profile (`/members/{id}`), linked from forum bylines. Members can edit both in **My Home → Settings**. The editable workspace, chats, and sign-in email stay private. Intros submitted under the earlier private wording aren’t published.
 
 `admin@cave.test` is the local default for both root and shared-page admin. Root admins come from `CAVE_ROOT_ADMIN_EMAILS` and review membership; `CAVE_ADMIN_EMAIL` seeds separate shared-page grants. Use **Links → Hacker House** to reach the shared board. After connecting an AI credential, try `Add an introduction` in your homepage chat, or start a chat in the Hacker House editor to edit a shared draft. To try the workflow without a key, explicitly start Compose with `CAVE_AI_PROVIDER=fake`. Demo mode returns canned replies and adds the prompt to the draft HTML; it is not a real model.
 
@@ -71,7 +73,7 @@ CAVE_PREVIEW_BROWSER=chromium go test ./internal/preview -run TestBrowserScripts
 ./scripts/smoke.py
 ```
 
-The smoke script requires Python 3 and a local Compose stack started with `CAVE_AI_PROVIDER=fake`. It creates test accounts and publishes a test revision, so use it only with a disposable local database. It checks magic-link replay, project ownership and moderation, chat and personal-page isolation, streamed preview updates, exact-revision approval, and rejection of stale approvals. `TestFundingPostgreSQL` runs against an isolated schema in a disposable database when `CAVE_TEST_DATABASE_URL` is set.
+The smoke script requires Python 3 and a local Compose stack started with `CAVE_AI_PROVIDER=fake`. Pass `--require-approval` if the fixture runs with `CAVE_REQUIRE_APPROVAL=yes`. It creates test accounts and publishes a test revision, so use it only with a disposable local database. It checks magic-link replay, project ownership and moderation, chat and personal-page isolation, streamed preview updates, exact-revision approval, and rejection of stale approvals. `TestFundingPostgreSQL` runs against an isolated schema in a disposable database when `CAVE_TEST_DATABASE_URL` is set.
 
 ## Boundaries and deployment
 

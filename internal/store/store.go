@@ -18,15 +18,19 @@ var (
 )
 
 type User struct {
-	ID, Email, Alias    string
-	Approved, RootAdmin bool
+	ID, Email, Alias, AboutMe string
+	Approved, RootAdmin       bool
 }
 
-func (u User) DisplayAlias() string {
-	if u.Alias != "" {
-		return u.Alias
+type Profile struct{ ID, Alias, AboutMe string }
+
+func (u User) DisplayAlias() string { return (Profile{ID: u.ID, Alias: u.Alias}).DisplayAlias() }
+
+func (p Profile) DisplayAlias() string {
+	if p.Alias != "" {
+		return p.Alias
 	}
-	return "member-" + u.ID[:min(len(u.ID), 12)]
+	return "member-" + p.ID[:min(len(p.ID), 12)]
 }
 
 type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID string }

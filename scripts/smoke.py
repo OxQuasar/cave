@@ -472,7 +472,7 @@ def assert_login_redirect(guest, path):
         check(reply.headers.get("Location") == "/login", "private route should redirect a guest to login")
 
 
-def enter_member(app, mailpit, admin, email, *, verify=False):
+def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
     login(app, mailpit, email, destination="/enter")
     if verify:
         with app.open("/personal", 303) as reply:
@@ -481,21 +481,42 @@ def enter_member(app, mailpit, admin, email, *, verify=False):
         app.post(BOARD + "/projects", {}, 403)
         check(not app.page("/forum").attrs("form", action="/forum/posts"), "applicant can only read Forum")
     intro = "Smoke entry check <b>plain text</b>."
-    app.post("/enter", {"alias": "Smoke member", "intro": intro}, location="/enter")
-    check("Your application is pending" in app.page("/enter").text, "pending status not visible")
-    with app.open("/admin/entry", 303) as reply:
-        check(reply.headers.get("Location") == "/enter", "applicant reached the private queue")
-    queue = admin.page("/admin/entry")
-    path = re.search(rf"{re.escape(email)}</p>[^<]*<p class=\"plain\">[^<]*</p>\s*<form[^>]*action=\"(/admin/entry/{UUID})\"", queue.text)
-    check(path and "&lt;b&gt;plain text&lt;/b&gt;" in queue.text, "application missing or not escaped")
-    admin.post(path[1], {"action": "approve"}, location="/admin/entry?result=mail-sent")
-    subject = "You’re approved to enter Cave"
-    check(app.local_path(mailpit.message_link(email, set(), subject)) == "/personal", "approval email points to the wrong page")
-    check(app.page("/personal/settings").attr("input", "value", name="alias") == "Smoke member", "approval did not set the alias")
+    fields = {"alias": "Smoke member", "intro": intro}
+    form = app.page("/enter")
+    check(form.attrs("textarea", name="intro") and ">Enter</button>" in form.text, "missing Enter form")
+    check(("A root admin will review" in form.text) == require_approval, "wrong review instructions")
     if verify:
-        admin.post(path[1], {"action": "approve"}, 409)
-        check(len(mailpit.ids(email, subject)) == 1, "approval replay sent another email")
-    return path[1]
+        app.post("/enter", {"alias": "Smoke member", "intro": ""}, 400)
+    subject = "You’re approved to enter Cave"
+    public = HTTP(app.origin)
+    if require_approval:
+        app.post("/enter", fields, location="/enter")
+        check("Your application is pending" in app.page("/enter").text, "pending status not visible")
+        with app.open("/admin/entry", 303) as reply:
+            check(reply.headers.get("Location") == "/enter", "applicant reached the private queue")
+        queue = admin.page("/admin/entry")
+        path = re.search(rf"{re.escape(email)}</p>[^<]*<p class=\"plain\">[^<]*</p>\s*<form[^>]*action=\"(/admin/entry/{UUID})\"", queue.text)
+        check(path and "&lt;b&gt;plain text&lt;/b&gt;" in queue.text, "application missing or not escaped")
+        public.get("/members/" + path[1].rsplit("/", 1)[-1], 404)
+        admin.post(path[1], {"action": "approve"}, location="/admin/entry?result=mail-sent")
+        check(app.local_path(mailpit.message_link(email, set(), subject)) == "/personal", "approval email points to the wrong page")
+        if verify:
+            admin.post(path[1], {"action": "approve"}, 409)
+            check(len(mailpit.ids(email, subject)) == 1, "approval replay sent another email")
+        app.post(path[1], {"action": "retry"}, 403)
+    else:
+        app.post("/enter", fields, location="/personal")
+        app.post("/enter", fields, location="/personal")
+        check(email not in admin.page("/admin/entry").text and not mailpit.ids(email, subject),
+              "auto-admission should not queue a review or send approval mail")
+    home = app.page("/personal")
+    profile = home.link("Smoke member")
+    check(re.fullmatch(rf"/members/{UUID}", profile), "My Home is missing the member profile link")
+    body = public.page(profile)
+    for page in (home, body):
+        check("About me" in page.text and "&lt;b&gt;plain text&lt;/b&gt;" in page.text, "About me is missing or not escaped")
+    check("Smoke member" in body.text and email not in body.text and not body.attrs("iframe"),
+          "public profile is missing the alias or exposing private data")
 
 
 def assert_thread_denied(other, thread):
@@ -685,10 +706,11 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
         markup = viewer.page(viewer.page(forum).link(label_text))
         check(markup.attrs("html", **{"class": "manual-page"}),
               "Forum's shared-page tools should use the manual theme")
-    author.post(settings, {"alias": author_email}, 400)
+    author.post(settings, {"alias": author_email, "about_me": ""}, 400)
     alias = "写作员-" + label.split()[-1]
-    author.post(settings, {"alias": alias}, location=settings + "?saved=alias")
+    author.post(settings, {"alias": alias, "about_me": "Updated public bio"}, location=settings + "?saved=profile")
     author.post(settings, {}, 400)
+    check("Updated public bio" in guest.page(guest.page(thread).link(alias)).text, "updated profile is not public via the forum byline")
     check(author.page(settings).attr("input", "value", name="alias") == alias and alias in guest.page(thread).text,
           "alias change was not persisted and applied to the existing byline")
     check("Review page proposals" in admin.page(forum).text and "Review page proposals" not in other.page(forum).text,
@@ -746,7 +768,7 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     author.post(delete, confirmed, 404)
 
 
-def smoke(app_url, preview_url, mailpit_url, admin_email):
+def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     guest, admin, author, other = [HTTP(app_url, session=True) for _ in range(4)]
     preview = HTTP(preview_url)
     mailpit = Mailpit(HTTP(mailpit_url))
@@ -789,10 +811,10 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     check(admin_board.attrs("details", **{"class": "chat-dock", "open": None})
           and not board.attrs("details", **{"class": "chat-dock"}), "only the admin should get a board chat")
     author_email = f"smoke-author-{run_id}@cave.test"
-    author_entry = enter_member(author, mailpit, admin, author_email, verify=True)
-    enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test")
-    author.post(author_entry, {"action": "retry"}, 403)
-    author.post("/personal/settings", {"alias": ""}, location="/personal/settings?saved=alias")
+    print("  Enter form, membership gate and public profile", flush=True)
+    enter_member(author, mailpit, admin, author_email, require_approval=require_approval, verify=True)
+    enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test", require_approval=require_approval)
+    author.post("/personal/settings", {"alias": "", "about_me": ""}, location="/personal/settings?saved=profile")
     print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)
     forum_flow(guest, admin, author, other, preview, label, author_email)
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
@@ -817,6 +839,7 @@ def main():
     parser.add_argument("--mailpit", "--mailpit-url", type=local_origin, default="http://localhost:8025",
                         help="Mailpit HTTP origin")
     parser.add_argument("--admin-email", default="admin@cave.test", help="seeded local fixture admin")
+    parser.add_argument("--require-approval", action="store_true", help="expect CAVE_REQUIRE_APPROVAL=yes on the fixture")
     args = parser.parse_args()
     email = args.admin_email.strip().lower()
     if not re.fullmatch(r"[a-z0-9_.+%-]+@(?:[a-z0-9-]+\.)*(?:test|invalid|example|localhost)", email):
@@ -824,7 +847,7 @@ def main():
     if urlsplit(args.app).hostname == urlsplit(args.preview).hostname:
         parser.error("app and preview must use different hostnames for cookie isolation")
     try:
-        smoke(args.app, args.preview, args.mailpit, email)
+        smoke(args.app, args.preview, args.mailpit, email, args.require_approval)
     except (SmokeFailure, OSError, http.client.HTTPException, ValueError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

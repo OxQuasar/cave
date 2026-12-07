@@ -82,7 +82,7 @@
 {{template "foot" .}}{{end}}
 
 {{define "forumByline"}}
-  <strong>{{.Author.DisplayAlias}}</strong> · <time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Created.UTC.Format "2006-01-02 15:04 UTC"}}</time>
+  <strong><a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a></strong> · <time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Created.UTC.Format "2006-01-02 15:04 UTC"}}</time>
 {{end}}
 
 {{define "forumPager"}}
@@ -93,14 +93,3 @@
     </nav>
   {{end}}
 {{end}}
-
-{{define "accountSettings"}}{{template "head" .}}
-  <h1>{{.Lang.T "Settings" "设置"}}</h1>
-  <p>{{.Lang.T "Your alias appears on forum posts and comments, including ones you already published. Your sign-in email isn’t shown." "你的昵称会显示在论坛帖子和评论上，包括已发布的内容。登录邮箱不会公开。"}}</p>
-  {{if .Data}}<p role="status" class="notice">{{.Lang.T "Alias saved." "昵称已保存。"}}</p>{{end}}
-  <form class="stack narrow" method="post" action="/personal/settings">
-    <label>{{.Lang.T "Public alias" "公开昵称"}} <input name="alias" value="{{.User.Alias}}" placeholder="{{.User.DisplayAlias}}" maxlength="32" autocomplete="nickname" aria-describedby="alias-help"></label>
-    <p id="alias-help">{{.Lang.T "Up to 32 letters, numbers, spaces, hyphens or underscores. Leave blank to use your generated alias:" "最多 32 个字符，可使用文字、数字、空格、连字符和下划线。留空则使用系统生成的昵称。当前昵称："}} <strong>{{.User.DisplayAlias}}</strong></p>
-    <div><button type="submit">{{.Lang.T "Save alias" "保存昵称"}}</button></div>
-  </form>
-{{template "foot" .}}{{end}}

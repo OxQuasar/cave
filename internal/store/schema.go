@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -232,4 +232,10 @@ var schemaV6 = []string{
 	)`,
 	`CREATE INDEX entry_pending ON entry_applications (submitted_at, user_id) WHERE status = 'pending'`,
 	`CREATE INDEX entry_unsent ON entry_applications (submitted_at, user_id) WHERE status = 'approved' AND mail_sent_at IS NULL`,
+}
+
+var schemaV7 = []string{
+	`ALTER TABLE users ADD COLUMN about_me text NOT NULL DEFAULT '' CHECK (char_length(about_me) <= 500)`,
+	// Older applications told users their intro was private. Do not publish it.
+	`ALTER TABLE entry_applications ADD COLUMN publish_intro boolean NOT NULL DEFAULT false`,
 }
