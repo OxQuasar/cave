@@ -628,6 +628,61 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
           "public board lost its live page after publication")
 
 
+def forum_flow(guest, admin, author, other, preview, label, author_email):
+    forum = "/forum"
+    settings = "/personal/settings"
+    fields = {"title": f"{label} discussion", "body": "A <b>plain-text</b> forum post."}
+    check(preview.local_path(guest.page(forum).attr("iframe", "src")) == "/live/forum/",
+          "forum is missing its shared introduction")
+    preview.get("/live/forum/")
+    assert_login_redirect(guest, settings)
+    guest.post(settings, {"alias": "Guest"}, 401)
+    guest.post(forum + "/posts", fields, 401)
+    author.post(forum + "/posts", fields, 403, origin=False)
+    author.post(forum + "/posts", dict(fields, title=" "), 400)
+    thread = author.post(forum + "/posts", fields)
+    check(re.fullmatch(f"{forum}/{UUID}", thread), "expected a public thread URL")
+    check(guest.page(forum).link(fields["title"]) == thread, "new thread not visible in the public index")
+    public = guest.page(thread)
+    check("member-" in public.text and author_email not in public.text and "&lt;b&gt;plain-text&lt;/b&gt;" in public.text,
+          "forum must use a generated alias and show post bodies as text")
+    check(author.page("/personal").link("Settings") == settings, "My Home is missing the alias settings tab")
+    author.post(settings, {"alias": author_email}, 400)
+    alias = "写作员-" + label.split()[-1]
+    author.post(settings, {"alias": alias}, location=settings + "?saved=alias")
+    author.post(settings, {}, 400)
+    check(author.page(settings).attr("input", "value", name="alias") == alias and alias in guest.page(thread).text,
+          "alias change was not persisted and applied to the existing byline")
+    check("Review page proposals" in admin.page(forum).text and "Review page proposals" not in other.page(forum).text,
+          "forum did not reuse admin permissions for shared-page revisions")
+
+    reply = {"body": label + " reply"}
+    guest.post(thread + "/comments", reply, 401)
+    author.post(thread + "/comments", reply, location=thread + "#comments")
+    public = guest.page(thread).text
+    check(reply["body"] in public and public.count(alias) == 2 and author_email not in public,
+          "the public reply must show the alias, not the sign-in address")
+    hide_reply = one([attrs["action"] for attrs in admin.page(thread).attrs("form", method="post")
+                      if re.fullmatch(f"{thread}/comments/{UUID}/hide", attrs.get("action", ""))], "comment moderation form")
+    other.post(hide_reply, {}, 403)
+    admin.post(hide_reply, {}, location=thread + "#comments")
+    check(reply["body"] not in guest.page(thread).text, "hidden comment is still public")
+
+    guest.post(thread + "/like", {"like": "yes"}, 401)
+    for member in (author, author, other):
+        member.post(thread + "/like", {"like": "yes"}, location=thread)
+    check("Likes: 2" in guest.page(thread).text, "likes must count distinct accounts only")
+    author.post(thread + "/like", {"like": "no"}, location=thread)
+    check("Likes: 1" in guest.page(thread).text and "Unlike" in other.page(thread).text,
+          "unlike must only remove the current user's like")
+    other.post(thread + "/hide", {}, 403)
+    admin.post(thread + "/hide", {}, location=forum)
+    guest.get(thread, 404)
+    check(fields["title"] not in guest.page(forum).text, "hidden post is still listed")
+    author.post(thread + "/comments", reply, 404)
+    author.post(thread + "/like", {"like": "yes"}, 404)
+
+
 def smoke(app_url, preview_url, mailpit_url, admin_email):
     guest, admin, author, other = [HTTP(app_url, session=True) for _ in range(4)]
     preview = HTTP(preview_url)
@@ -639,7 +694,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     check(any(text == "Sign in" and href == "/login" for text, href in landing.links)
           and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
     check(("Communities", "/directory") in landing.links and landing.link("Hacker House") == BOARD
-          and not landing.attrs("h2", id="recent-projects"), "landing should link to, not embed, Communities")
+          and landing.link("Forum") == "/forum" and not landing.attrs("h2", id="recent-projects"),
+          "landing should link directly to Forum and Communities")
     for lang, home_label, communities_label in (("zh-CN", "我的主页", "社区"), ("en", "My Home", "Communities")):
         directory = guest.page("/directory?lang=" + lang)
         header_html, content = directory.text.split('</header>', 1)
@@ -672,6 +728,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     author_email = f"smoke-author-{run_id}@cave.test"
     login(author, mailpit, author_email)
     login(other, mailpit, f"smoke-other-{run_id}@cave.test")
+    print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)
+    forum_flow(guest, admin, author, other, preview, label, author_email)
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
     api_key_flow(guest, author, author_email, mailpit)
     print("  project publish, edit, and moderation", flush=True)

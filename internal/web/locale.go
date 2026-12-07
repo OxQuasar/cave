@@ -151,5 +151,10 @@ var chineseMessages = map[string]string{
 	"Cave could not save the credential for this session. Try again with a valid credential.": "凭据保存失败，请使用有效凭据重试。",
 	"Enter an unexpired Codex access token, not your whole auth file or a refresh token.":     "请输入有效期内的 Codex 访问令牌。请勿粘贴完整认证文件或刷新令牌。",
 	"Invalid project form.": "项目表单无效。",
+	"Invalid forum form.":   "论坛表单无效。",
+	"Invalid alias form.":   "昵称表单无效。",
+	"Enter a title (up to 120 characters) and a post (up to 2,500 characters).":                                            "请填写标题（最多 120 字）和帖子正文（最多 2500 字）。",
+	"Enter a comment up to 2,000 characters.":                                                                              "请输入评论（最多 2000 字）。",
+	"Use up to 32 letters, numbers, spaces, hyphens or underscores for your alias.":                                        "昵称最多 32 个字符，仅可使用文字、数字、空格、连字符和下划线。",
 	"Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.": "请填写标题（最多 100 字）、简介（最多 1000 字）、所需帮助（最多 500 字）及完整的 HTTP(S) 或邮件链接。",
 }

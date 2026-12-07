@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -183,5 +183,33 @@ var schemaV4 = []string{
 		PRIMARY KEY (page_id, revision_id, name),
 		FOREIGN KEY (page_id, revision_id) REFERENCES revisions(page_id, id),
 		FOREIGN KEY (page_id, name) REFERENCES page_images(page_id, name)
+	)`,
+}
+
+var schemaV5 = []string{
+	`ALTER TABLE users ADD COLUMN alias text NOT NULL DEFAULT '' CHECK (char_length(alias) <= 32)`,
+	`CREATE TABLE forum_posts (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		author_id uuid NOT NULL REFERENCES users(id),
+		title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
+		body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2500),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		hidden boolean NOT NULL DEFAULT false
+	)`,
+	`CREATE INDEX forum_posts_visible ON forum_posts (page_id, created_at DESC, id DESC) WHERE NOT hidden`,
+	`CREATE TABLE forum_comments (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		post_id uuid NOT NULL REFERENCES forum_posts(id),
+		author_id uuid NOT NULL REFERENCES users(id),
+		body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		hidden boolean NOT NULL DEFAULT false
+	)`,
+	`CREATE INDEX forum_comments_visible ON forum_comments (post_id, created_at DESC, id DESC) WHERE NOT hidden`,
+	`CREATE TABLE forum_likes (
+		post_id uuid NOT NULL REFERENCES forum_posts(id),
+		user_id uuid NOT NULL REFERENCES users(id),
+		PRIMARY KEY (post_id, user_id)
 	)`,
 }

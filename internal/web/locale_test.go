@@ -99,6 +99,7 @@ func TestLoginContinuation(t *testing.T) {
 		"links":                     "/personal/links#homepage-links",
 		"settings":                  "/personal/ai-settings",
 		"agent":                     "/personal/ai-settings#local-agent-heading",
+		"forum":                     "/forum",
 		"https://elsewhere.example": "/personal",
 		"//elsewhere.example":       "/personal",
 		"/logout":                   "/personal",

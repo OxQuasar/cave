@@ -54,38 +54,56 @@ p { margin: .8rem 0 0; }
 
 func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
-// Seed is additive and idempotent: it doesn't overwrite event files or create a
+const ForumSlug = "forum"
+
+var forumFiles = map[string]string{
+	"index.html": `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Forum</title>
+<main><h1>Forum</h1><p>The shared page for Cave's public discussion forum.</p></main></html>
+`,
+}
+
+// Seed is additive and idempotent: it doesn't overwrite shared files or create a
 // user/session. An existing user gets membership now; otherwise first login does.
 func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var pageID, liveID string
-		err := tx.QueryRowContext(ctx, `
-			INSERT INTO pages (slug, title, kind, live_id)
-			VALUES ('hacker-house', 'Hacker House', 'shared', gen_random_uuid())
-			ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`).Scan(&pageID, &liveID)
-		if errors.Is(err, sql.ErrNoRows) {
-			err = tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = 'hacker-house' AND kind = 'shared'`).Scan(&pageID)
-		} else if err == nil {
-			err = seedRevision(ctx, tx, pageID, liveID, eventFiles)
-		}
-		if err != nil {
-			return err
-		}
 		email := normalizeEmail(adminEmail)
-		if email == "" {
-			return nil
+		for _, page := range []struct {
+			slug, title string
+			files       map[string]string
+		}{{"hacker-house", "Hacker House", eventFiles}, {ForumSlug, "Forum", forumFiles}} {
+			if err := seedSharedPage(ctx, tx, page.slug, page.title, email, page.files); err != nil {
+				return err
+			}
 		}
-		if err := lockEmail(ctx, tx, email); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO seed_admins (page_id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`, pageID, email); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO page_admins (page_id, user_id)
-			SELECT $1, id FROM users WHERE email = $2 ON CONFLICT DO NOTHING`, pageID, email)
-		return err
+		return nil
 	})
+}
+
+func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, email string, files map[string]string) error {
+	var pageID, liveID string
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO pages (slug, title, kind, live_id)
+		VALUES ($1, $2, 'shared', gen_random_uuid())
+		ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`, slug, title).Scan(&pageID, &liveID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = $1 AND kind = 'shared'`, slug).Scan(&pageID)
+	} else if err == nil {
+		err = seedRevision(ctx, tx, pageID, liveID, files)
+	}
+	if err != nil || email == "" {
+		return err
+	}
+	if err := lockEmail(ctx, tx, email); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO seed_admins (page_id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`, pageID, email); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO page_admins (page_id, user_id)
+		SELECT $1, id FROM users WHERE email = $2 ON CONFLICT DO NOTHING`, pageID, email)
+	return err
 }
 
 func lockEmail(ctx context.Context, tx *sql.Tx, email string) error {
@@ -118,7 +136,7 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 		var user User
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-			RETURNING id::text, email`, email).Scan(&user.ID, &user.Email); err != nil {
+			RETURNING id::text, email, alias`, email).Scan(&user.ID, &user.Email, &user.Alias); err != nil {
 			return User{}, err
 		}
 		if err := ensurePersonalPage(ctx, tx, user.ID); err != nil {
@@ -158,8 +176,8 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 	var user User
 	var expiry time.Time
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id::text, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email, &expiry)
+		SELECT u.id::text, u.email, u.alias, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email, &user.Alias, &expiry)
 	return user, expiry.UTC(), lookupError(err)
 }
 

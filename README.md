@@ -14,13 +14,15 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-The landing page links to Hacker House and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** also appears beside the language switch in the header. The directory title shows Chinese above English in either language setting.
+The landing page links to **Forum** (`/forum`), Hacker House, and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** also appears beside the language switch in the header. The directory title shows Chinese above English in either language setting.
 
 Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with its draft preview and AI chat. Use **Links → Hacker House** to reach the shared board. After connecting an AI credential, try `Add an introduction` in your homepage chat, or start a chat in the Hacker House editor to edit a shared draft. To try the workflow without a key, explicitly start Compose with `CAVE_AI_PROVIDER=fake`. Demo mode returns canned replies and adds the prompt to the draft HTML; it is not a real model.
 
 On the **AI settings** tab, paste just `tokens.access_token` from your local `~/.codex/auth.json` into **Codex OAuth access token**. Do not paste the whole file or a refresh token. For API billing instead, use the separate **OpenAI API key** field. Either credential lets chat edit private and shared drafts; shared edits still need admin approval. Only one credential is active per Cave sign-in, and Cave does not silently fall back if OpenAI rejects it.
 
 Hacker House admins see **Admin** (proposal queue), **AI settings**, and a floating chat on the board. Admin chat on a shared page requires the same personal credential used in My Home and never uses Cave’s default provider. Chat edits the admin’s private shared-page draft; submitting and approving the pinned revision are still explicit actions.
+
+Anyone can read **Forum**. Signed-in members can publish plain-text posts, comment, and like or unlike a post. **My Home → Settings** lets members set their public alias, which also updates the byline on older posts and comments. Cave never uses the sign-in address as a byline. The seeded admin can hide posts and comments. Edits to the shared forum introduction still go through the page proposal workflow.
 
 Only paste a token into a Cave instance you trust. Cave keeps credentials in server memory, not in the database or chat history. It does not refresh Codex tokens. Paste a fresh token after expiry, sign-out, or restart. Do not capture credential form bodies in proxies or observability tools.
 

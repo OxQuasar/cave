@@ -17,7 +17,15 @@ var (
 	ErrBudget    = errors.New("budget denied")
 )
 
-type User struct{ ID, Email string }
+type User struct{ ID, Email, Alias string }
+
+func (u User) DisplayAlias() string {
+	if u.Alias != "" {
+		return u.Alias
+	}
+	return "member-" + u.ID[:min(len(u.ID), 12)]
+}
+
 type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID string }
 type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string

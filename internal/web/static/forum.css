@@ -1,0 +1,11 @@
+.forum h2 { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
+.forum h2 a, .forum a[href^="/login"] { color: var(--signal); }
+.forum-meta { margin-top: .65rem; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+.forum-meta strong { color: var(--text); }
+.forum-item { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.forum-body { margin: 1rem 0; }
+.forum-intro { margin-top: 1rem; }
+.forum-intro iframe { margin-top: .65rem; height: 13rem; }
+.forum-form { max-width: 40rem; }
+.forum :is(input, textarea, button) { border-radius: 0; }
+.forum button { color: var(--signal); background: transparent; border-color: var(--border); font-family: inherit; }

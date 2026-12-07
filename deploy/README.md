@@ -8,7 +8,7 @@ With Docker Compose and Caddy installed, create a root-only `/etc/cave` director
 | --- | --- |
 | `app.env` | `CAVE_APP_URL=https://sudocave.com`, `CAVE_PREVIEW_URL=https://preview.sudocave.com`, `CAVE_PREVIEW_KEY` (32 random bytes in hex), `CAVE_DATABASE_URL=postgres://cave:PASSWORD@db:5432/cave?sslmode=disable` |
 | `db.env` | `POSTGRES_PASSWORD` (same password; use random hex so no URL escaping is needed) |
-| `admin.env` | `CAVE_ADMIN_EMAIL` (the Hacker House reviewer) |
+| `admin.env` | `CAVE_ADMIN_EMAIL` (the Hacker House reviewer and Forum admin) |
 | `smtp.env` | `CAVE_SMTP_ADDR=smtp.resend.com:587`, `CAVE_SMTP_STARTTLS=true`, `CAVE_SMTP_USER=resend`, `CAVE_SMTP_PASSWORD` (Resend sending key), `CAVE_MAIL_FROM` (verified sender) |
 
 From the checkout, run `sudo docker compose -f compose.prod.yaml up -d --build --wait`. To redeploy just app code, pull the intended commit with `git pull --ff-only`, then run `sudo docker compose -f compose.prod.yaml up -d --build --no-deps --wait app`. The production stack doesn't include Mailpit, and chat uses user-supplied AI credentials. Restarting the app clears those in-memory credentials.

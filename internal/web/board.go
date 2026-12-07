@@ -12,7 +12,12 @@ import (
 
 const personalPath = "/personal"
 
-func sharedPath(slug string) string { return "/shared/" + url.PathEscape(slug) }
+func sharedPath(slug string) string {
+	if slug == store.ForumSlug {
+		return forumPath
+	}
+	return "/shared/" + url.PathEscape(slug)
+}
 
 type boardView struct {
 	Page      store.Page
@@ -41,7 +46,7 @@ func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
-	if err == nil && p.Kind != "shared" {
+	if err == nil && (p.Kind != "shared" || p.Slug == store.ForumSlug) {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err

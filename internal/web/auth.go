@@ -129,6 +129,7 @@ var loginDestinations = map[string]string{
 	"settings": aiSettings,
 	"agent":    aiSettings + "#local-agent-heading",
 	"post":     "/shared/hacker-house#post-project",
+	"forum":    forumPath,
 }
 
 func loginNext(r *http.Request) string {
