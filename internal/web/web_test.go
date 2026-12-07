@@ -130,20 +130,24 @@ func TestSessionCookiesAndPreviewIsolation(t *testing.T) {
 
 func TestTrustedShellTemplates(t *testing.T) {
 	user := store.User{ID: "user"}
-	page := store.Page{ID: "page", Title: "Hacker House", Kind: "shared"}
+	page := store.Page{ID: "page", Slug: "hacker-house", Title: "Hacker House", Kind: "shared"}
+	forum := store.Page{ID: "forum", Slug: "forum", Title: "Forum", Kind: "shared"}
 	tests := []struct {
 		name string
 		v    view
 		want []string
 	}{
 		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `A homepage of your own.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/shared/hacker-house"`}},
-		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `一个属于自己的主页。`, `class="landing-action" href="/login">登录</a>`}},
-		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="landing-action" href="/personal">Open my homepage</a>`}},
+		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `CAVE(1)`, `一个属于自己的主页。`, `class="landing-action" href="/login">登录</a>`}},
+		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`CAVE(1)`, `class="landing-action" href="/personal">Open my homepage</a>`}},
 		{"directory", view{Title: "Communities", Screen: "directory"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-communities" href="/directory" aria-current="page">Communities</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"login", view{Screen: "login", Next: "agent"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `method="post" action="/login"`, `name="next" value="agent"`, `type="email" name="email"`}},
 		{"loginSent", view{Screen: "loginSent", Lang: chinese}, []string{`CAVE(1)`, `查看收件箱`, `class="entry-followup" href="/login"`}},
 		{"confirmLogin", view{Screen: "confirmLogin", Data: loginConfirmation{}}, []string{`CAVE(1)`, `method="post" action="/login/confirm"`, `type="hidden" name="token"`}},
-		{"problem", view{Screen: "problem", Title: "Not Found"}, []string{`class="brand-mark"`, `href="/static/entry.css"`, `Not Found`}},
+		{"problem", view{Title: "Not Found"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Not Found`}},
+		{"agentGuide", view{Title: "Agent API guide"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Connect your agent`}},
+		{"forum", view{Data: forumView{Page: forum}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `href="/login?next=forum"`}},
+		{"forumThread", view{Data: forumView{Post: store.ForumPost{Title: "Discussion"}}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `<h1>Discussion</h1>`}},
 		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
 		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},
@@ -155,21 +159,27 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"editor", view{User: user, Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Draft: store.Draft{HeadID: "head-id"}}}, []string{`action="/pages/mine/draft/apply"`, `name="head_id" value="head-id" :value="head"`}},
 		{"proposals", view{User: user, Data: proposalsView{Page: page, Proposals: []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{`/pages/page/proposals/pinned`, `candidate`, `pending`}},
 		{"review", view{User: user, Data: reviewView{Page: page, Proposal: store.Proposal{PageID: "page", ID: "pinned", CandidateID: "candidate", Status: "pending"}, Diff: `+ <script>alert(1)</script>`, Stale: true, PreviewURL: "https://preview.example/candidate", ReviewURL: "/pages/page/proposals/pinned", BackURL: "/pages/page/proposals"}}, []string{`&lt;script&gt;`, `src="https://preview.example/candidate"`, `value="approve" disabled`, `value="reject"`}},
+		{"accountSettings", view{User: user, PersonalTab: "account"}, []string{`class="brand-mark"`, `href="/personal/settings" aria-current="page"`, `name="alias"`}},
+		{"editor", view{User: user, Data: editorView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
+		{"proposals", view{User: user, Data: proposalsView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
+		{"review", view{User: user, Data: reviewView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
+			tt.v.Screen = tt.name // Match the production renderer.
 			if err := templates.ExecuteTemplate(&buf, tt.name, tt.v); err != nil {
 				t.Fatal(err)
 			}
 			body := buf.String()
-			manual := false
-			switch tt.name {
-			case "home", "directory", "login", "loginSent", "confirmLogin":
-				manual = true
+			wantManual := false
+			for _, want := range tt.want {
+				if want == `CAVE(1)` {
+					wantManual = true
+				}
 			}
-			if strings.Contains(body, `class="manual-page"`) != manual {
-				t.Errorf("expected manual theme: %t", manual)
+			if strings.Contains(body, `class="manual-page"`) != wantManual || strings.Contains(body, `href="/static/entry.css"`) != wantManual {
+				t.Errorf("expected manual theme and stylesheet: %t", wantManual)
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(body, want) {

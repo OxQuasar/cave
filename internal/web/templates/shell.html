@@ -1,6 +1,8 @@
 {{define "head"}}
-{{- $auth := eq .Screen "login" "loginSent" "confirmLogin" -}}
-{{- $manual := or (eq .Screen "home" "directory" "forum" "forumThread") $auth -}}
+{{- $manual := not .PersonalTab -}}
+{{- if and $manual (eq .Screen "board" "editor" "proposals" "review") -}}
+  {{- $manual = and (ne .Data.Page.Slug "hacker-house") (ne .Data.Page.Kind "personal") -}}
+{{- end -}}
 <!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
 <head>
@@ -10,7 +12,7 @@
   <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
-  {{if or $manual (eq .Screen "agentGuide" "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
+  {{if $manual}}<link rel="stylesheet" href="/static/entry.css">{{end}}
   {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
   {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
 </head>
