@@ -14,7 +14,7 @@
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
 <header class="site-header">
   <nav aria-label="{{.Lang.T "Main" "主导航"}}">
-    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
+    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}">{{if eq .Screen "home"}}CAVE(1){{else}}<span class="brand-mark" aria-hidden="true"></span>Cave{{end}}</a>
     {{if or (ne .Screen "home") .User.ID}}
     <div class="nav-links">
       <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My Home" "我的主页"}}</a>

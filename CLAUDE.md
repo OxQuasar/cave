@@ -2,3 +2,8 @@
 - Minor Bugs are ok, we'll fix later. Just get the structure right, no critical bugs, and Just SHIP IT
 - After implementation changes pass their critical checks, commit and push to the working branch and redeploy the local Cave app on `localhost:8080`. Verify the running app and preview. Don't wait for a separate push or redeploy request.
 
+## Design brief: Linux for communities
+
+- Cave should feel like a community tool, not a startup landing page. Favor clarity, direct copy, and obvious links over sales language or oversized calls to action.
+- Take cues from Unix manual pages and community-run websites: compact monospace typography, simple rules, a dark canvas, and a restrained green accent. No fake terminals, blinking cursors, scanlines, or glow.
+
