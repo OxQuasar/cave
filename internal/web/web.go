@@ -45,6 +45,7 @@ type app struct {
 	openAIKeys           openAIKeys
 	keyChanges           sync.Mutex // Orders key saves against session revocation.
 	loginLimit           loginLimiter
+	entryLoginLimit      loginLimiter
 }
 
 type view struct {
@@ -90,7 +91,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /login", a.route(false, a.sendLogin))
 	mux.HandleFunc("GET /login/confirm", a.route(false, a.confirmLogin))
 	mux.HandleFunc("POST /login/confirm", a.route(false, a.consumeLogin))
-	mux.HandleFunc("POST /logout", a.route(true, a.logout))
+	mux.HandleFunc("POST /logout", a.sessionRoute(a.logout))
+	a.registerEntry(mux)
 	mux.HandleFunc("GET /hacker-house", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, sharedPath("hacker-house"), http.StatusPermanentRedirect)
 	})
@@ -221,9 +223,42 @@ func (a *app) protect(next http.Handler) http.Handler {
 	})
 }
 
-// route resolves the current session without wrapping the ResponseWriter, so
-// an injected chat handler can flush SSE directly.
-func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
+type userHandler func(http.ResponseWriter, *http.Request, store.User)
+
+// Member routes require approval; a verified applicant can only use public
+// routes, Enter, and sign out. Nothing wraps the ResponseWriter (SSE flushes).
+func (a *app) route(memberRequired bool, h userHandler) http.HandlerFunc {
+	if !memberRequired {
+		return a.withUser(h)
+	}
+	return a.sessionRoute(func(w http.ResponseWriter, r *http.Request, u store.User) {
+		if !u.Approved {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				http.Redirect(w, r, entryPath, http.StatusSeeOther)
+			} else {
+				http.Error(w, requestLanguage(r).T("Cave membership is required.", "此操作仅限 Cave 成员。"), http.StatusForbidden)
+			}
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+func (a *app) sessionRoute(h userHandler) http.HandlerFunc {
+	return a.withUser(func(w http.ResponseWriter, r *http.Request, u store.User) {
+		if u.ID == "" {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+			} else {
+				http.Error(w, requestLanguage(r).T("Sign in to Cave first.", "请先登录 Cave。"), http.StatusUnauthorized)
+			}
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+func (a *app) withUser(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if lang := chosenLanguage(r); lang != "" {
 			http.SetCookie(w, &http.Cookie{Name: languageCookie, Value: string(lang), Path: "/",
@@ -232,14 +267,6 @@ func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, st
 		r, u, err := a.authenticate(r)
 		if err != nil {
 			a.fail(w, r, u, err, "")
-			return
-		}
-		if required && u.ID == "" {
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				http.Redirect(w, r, "/login", http.StatusSeeOther)
-			} else {
-				http.Error(w, requestLanguage(r).T("Sign in to Cave first.", "请先登录 Cave。"), http.StatusUnauthorized)
-			}
 			return
 		}
 		h(w, r, u)

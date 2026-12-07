@@ -198,7 +198,7 @@ func (a *app) pageThread(r *http.Request, pageID string, u store.User, id string
 }
 
 func (a *app) pageAdmin(r *http.Request, p store.Page, u store.User) (bool, error) {
-	if p.Kind != "shared" || u.ID == "" {
+	if p.Kind != "shared" || !u.Approved {
 		return false, nil
 	}
 	return a.store.IsAdmin(r.Context(), p.ID, u.ID)

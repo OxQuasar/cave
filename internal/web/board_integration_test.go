@@ -18,6 +18,9 @@ import (
 func TestBoardAdminPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const adminEmail, peerEmail = "board-admin@example.test", "peer-admin@example.test"
+	if err := st.SetRootAdmins(ctx, []string{adminEmail}); err != nil {
+		t.Fatal(err)
+	}
 	for _, email := range []string{adminEmail, peerEmail} {
 		if err := st.Seed(ctx, email); err != nil {
 			t.Fatal(err)
@@ -41,8 +44,19 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return cookie, u
 	}
 	admin, adminUser := login(adminEmail)
-	peer, _ := login(peerEmail)
+	admit := func(user store.User) {
+		t.Helper()
+		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DecideEntry(ctx, adminUser.ID, user.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peer, peerUser := login(peerEmail)
+	admit(peerUser)
 	member, memberUser := login("board-member@example.test")
+	admit(memberUser)
 	p, err := st.GetPageBySlug(ctx, "hacker-house")
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +107,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return request(cookie, "POST", path, "application/json", `{"prompt":"`+prompt+`"}`, selection, status).Body.String()
 	}
 	board := sharedPath(p.Slug)
+	get(peer, rootPath, 403) // A community admin is not a root admin.
+	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
 	for _, cookie := range []string{"", member} {
 		body := get(cookie, board+"?panel=settings", 200)
 		for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {

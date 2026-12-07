@@ -65,7 +65,11 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	loginHash := []byte("fixture-login")
-	if err := st.CreateLogin(ctx, "keytest@example.test", loginHash, now.Add(time.Minute)); err != nil {
+	const email = "keytest@example.test"
+	if err := st.SetRootAdmins(ctx, []string{email}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateLogin(ctx, email, loginHash, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	u, err := st.ConsumeLogin(ctx, loginHash, hash, nil, now, now.Add(time.Minute))

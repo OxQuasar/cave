@@ -172,24 +172,24 @@ class Mailpit:
         self.http = http
 
     @staticmethod
-    def addressed(message, recipient):
-        return message.get("Subject") == SUBJECT and any(
+    def addressed(message, recipient, subject=SUBJECT):
+        return message.get("Subject") == subject and any(
             address.get("Address", "").lower() == recipient for address in message.get("To") or []
         )
 
-    def ids(self, recipient):
+    def ids(self, recipient, subject=SUBJECT):
         path = "/api/v1/search?" + urlencode({"query": f"to:{recipient}", "limit": 50})
         messages = json.loads(self.http.get(path)).get("messages") or []
-        return [message["ID"] for message in messages if self.addressed(message, recipient)]
+        return [message["ID"] for message in messages if self.addressed(message, recipient, subject)]
 
-    def login_link(self, recipient, old_ids):
+    def message_link(self, recipient, old_ids, subject=SUBJECT):
         deadline = time.monotonic() + TIMEOUT
         while time.monotonic() < deadline:
-            for message_id in self.ids(recipient):
+            for message_id in self.ids(recipient, subject):
                 if message_id not in old_ids:
                     path = "/api/v1/message/" + quote(message_id, safe="")
                     message = json.loads(self.http.get(path))
-                    check(message.get("ID") == message_id and self.addressed(message, recipient),
+                    check(message.get("ID") == message_id and self.addressed(message, recipient, subject),
                           "Mailpit message does not match the requested ID and recipient")
                     links = [line.strip() for line in message.get("Text", "").splitlines()
                              if line.startswith(("http://", "https://"))]
@@ -198,10 +198,10 @@ class Mailpit:
         raise SmokeFailure(f"no new Cave login email for {recipient}; check the Mailpit SMTP fixture")
 
 
-def login(app, mailpit, email):
+def login(app, mailpit, email, destination="/personal"):
     old_ids = set(mailpit.ids(email))
     app.post("/login", {"email": email}, 200)
-    path = app.local_path(mailpit.login_link(email, old_ids))
+    path = app.local_path(mailpit.message_link(email, old_ids))
     url = urlsplit(path)
     check(url.path == CONFIRM, "unexpected magic-link route")
     confirm = app.page(path)
@@ -211,7 +211,7 @@ def login(app, mailpit, email):
     assert_login_redirect(app, "/personal")  # The GET alone must not sign in.
     form = {"token": token}
     app.post(CONFIRM, form, 403, origin=False)
-    app.post(CONFIRM, form, location="/personal")
+    app.post(CONFIRM, form, location=destination)
     # Replay in a clean browser so an existing session cannot mask a new one.
     replay = HTTP(app.origin, session=True)
     replay.post(CONFIRM, form, 400)
@@ -470,6 +470,32 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
 def assert_login_redirect(guest, path):
     with guest.open(path, 303) as reply:
         check(reply.headers.get("Location") == "/login", "private route should redirect a guest to login")
+
+
+def enter_member(app, mailpit, admin, email, *, verify=False):
+    login(app, mailpit, email, destination="/enter")
+    if verify:
+        with app.open("/personal", 303) as reply:
+            check(reply.headers.get("Location") == "/enter", "new user reached My Home before approval")
+        app.post("/forum/posts", {"title": "Not yet", "body": "Not yet"}, 403)
+        app.post(BOARD + "/projects", {}, 403)
+        check(not app.page("/forum").attrs("form", action="/forum/posts"), "applicant can only read Forum")
+    intro = "Smoke entry check <b>plain text</b>."
+    app.post("/enter", {"alias": "Smoke member", "intro": intro}, location="/enter")
+    check("Your application is pending" in app.page("/enter").text, "pending status not visible")
+    with app.open("/admin/entry", 303) as reply:
+        check(reply.headers.get("Location") == "/enter", "applicant reached the private queue")
+    queue = admin.page("/admin/entry")
+    path = re.search(rf"{re.escape(email)}</p>[^<]*<p class=\"plain\">[^<]*</p>\s*<form[^>]*action=\"(/admin/entry/{UUID})\"", queue.text)
+    check(path and "&lt;b&gt;plain text&lt;/b&gt;" in queue.text, "application missing or not escaped")
+    admin.post(path[1], {"action": "approve"}, location="/admin/entry?result=mail-sent")
+    subject = "You’re approved to enter Cave"
+    check(app.local_path(mailpit.message_link(email, set(), subject)) == "/personal", "approval email points to the wrong page")
+    check(app.page("/personal/settings").attr("input", "value", name="alias") == "Smoke member", "approval did not set the alias")
+    if verify:
+        admin.post(path[1], {"action": "approve"}, 409)
+        check(len(mailpit.ids(email, subject)) == 1, "approval replay sent another email")
+    return path[1]
 
 
 def assert_thread_denied(other, thread):
@@ -763,8 +789,10 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     check(admin_board.attrs("details", **{"class": "chat-dock", "open": None})
           and not board.attrs("details", **{"class": "chat-dock"}), "only the admin should get a board chat")
     author_email = f"smoke-author-{run_id}@cave.test"
-    login(author, mailpit, author_email)
-    login(other, mailpit, f"smoke-other-{run_id}@cave.test")
+    author_entry = enter_member(author, mailpit, admin, author_email, verify=True)
+    enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test")
+    author.post(author_entry, {"action": "retry"}, 403)
+    author.post("/personal/settings", {"alias": ""}, location="/personal/settings?saved=alias")
     print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)
     forum_flow(guest, admin, author, other, preview, label, author_email)
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)

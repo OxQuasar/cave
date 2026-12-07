@@ -64,7 +64,7 @@ var forumFiles = map[string]string{
 }
 
 // Seed is additive and idempotent: it doesn't overwrite shared files or create a
-// user/session. An existing user gets membership now; otherwise first login does.
+// user/session. Approved users get the shared-page grant now; others get it on admission.
 func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		email := normalizeEmail(adminEmail)
@@ -102,7 +102,7 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, email string, 
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO page_admins (page_id, user_id)
-		SELECT $1, id FROM users WHERE email = $2 ON CONFLICT DO NOTHING`, pageID, email)
+		SELECT $1, id FROM users WHERE email = $2 AND approved ON CONFLICT DO NOTHING`, pageID, email)
 	return err
 }
 
@@ -136,16 +136,22 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 		var user User
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-			RETURNING id::text, email, alias`, email).Scan(&user.ID, &user.Email, &user.Alias); err != nil {
+			RETURNING id::text, email, alias, approved,
+				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1)`, email).
+			Scan(&user.ID, &user.Email, &user.Alias, &user.Approved, &user.RootAdmin); err != nil {
 			return User{}, err
 		}
-		if err := ensurePersonalPage(ctx, tx, user.ID); err != nil {
-			return User{}, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO page_admins (page_id, user_id)
-			SELECT page_id, $2 FROM seed_admins WHERE email = $1 ON CONFLICT DO NOTHING`, email, user.ID); err != nil {
-			return User{}, err
+		// Configured roots can bootstrap only after verifying their own email.
+		if !user.Approved && user.RootAdmin {
+			err := tx.QueryRowContext(ctx, `UPDATE entry_applications SET status = 'approved',
+				reviewed_by = $1, reviewed_at = now() WHERE user_id = $1 RETURNING alias`, user.ID).Scan(&user.Alias)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return User{}, err
+			}
+			if err := admitMember(ctx, tx, user.ID, email, user.Alias); err != nil {
+				return User{}, err
+			}
+			user.Approved = true
 		}
 		if len(previousSessionHash) != 0 {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE session_hash = $1`, previousSessionHash); err != nil {
@@ -176,9 +182,19 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 	var user User
 	var expiry time.Time
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id::text, u.email, u.alias, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).Scan(&user.ID, &user.Email, &user.Alias, &expiry)
+		SELECT u.id::text, u.email, u.alias, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), s.expires_at
+		FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).
+		Scan(&user.ID, &user.Email, &user.Alias, &user.Approved, &user.RootAdmin, &expiry)
 	return user, expiry.UTC(), lookupError(err)
+}
+
+// MemberLogin keeps first-time and pending sign-ins on a separate mail budget.
+func (s *Store) MemberLogin(ctx context.Context, email string) (bool, error) {
+	var member bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND approved)
+		OR EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1)`, normalizeEmail(email)).Scan(&member)
+	return member, err
 }
 
 func (s *Store) DeleteSession(ctx context.Context, sessionHash []byte) error {

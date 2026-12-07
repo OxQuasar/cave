@@ -14,21 +14,21 @@ import (
 func TestLoginLimit(t *testing.T) {
 	var limit loginLimiter
 	now := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
-	if wait := limit.reserve("first@example.test", now); wait != 0 {
+	if wait := limit.reserve("first@example.test", now, loginDailyLimit); wait != 0 {
 		t.Fatalf("first request delayed by %v", wait)
 	}
-	if wait := limit.reserve("first@example.test", now.Add(time.Second)); wait != 59*time.Second {
+	if wait := limit.reserve("first@example.test", now.Add(time.Second), loginDailyLimit); wait != 59*time.Second {
 		t.Fatalf("repeat request delay = %v", wait)
 	}
 	for n := 1; n < loginDailyLimit; n++ {
-		if wait := limit.reserve(fmt.Sprintf("test-%d@example.test", n), now); wait != 0 {
+		if wait := limit.reserve(fmt.Sprintf("test-%d@example.test", n), now, loginDailyLimit); wait != 0 {
 			t.Fatalf("request %d delayed by %v", n+1, wait)
 		}
 	}
-	if wait := limit.reserve("last@example.test", now); wait != 12*time.Hour {
+	if wait := limit.reserve("last@example.test", now, loginDailyLimit); wait != 12*time.Hour {
 		t.Fatalf("global quota delay = %v", wait)
 	}
-	if wait := limit.reserve("last@example.test", now.Add(12*time.Hour)); wait != 0 {
+	if wait := limit.reserve("last@example.test", now.Add(12*time.Hour), loginDailyLimit); wait != 0 {
 		t.Fatalf("request after midnight UTC delayed by %v", wait)
 	}
 }
@@ -36,11 +36,12 @@ func TestLoginLimit(t *testing.T) {
 func TestLimitedLoginKeepsLanguageAndDestination(t *testing.T) {
 	const origin = "https://sudocave.example"
 	const email = "first@example.test"
-	a := &app{config: Config{Mailer: func(_, _, _ string) error {
+	_, st := openWebTestStore(t)
+	a := &app{store: st, config: Config{Mailer: func(_, _, _ string) error {
 		t.Fatal("rate-limited request tried to send mail")
 		return nil
 	}}, origin: origin, secure: true}
-	if wait := a.loginLimit.reserve(email, time.Now()); wait != 0 {
+	if wait := a.entryLoginLimit.reserve(email, time.Now(), entryLoginDailyLimit); wait != 0 {
 		t.Fatalf("first request delayed by %v", wait)
 	}
 	r := httptest.NewRequest(http.MethodPost, origin+"/login", strings.NewReader("email=first%40example.test&next=post"))

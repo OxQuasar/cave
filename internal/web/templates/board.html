@@ -18,7 +18,7 @@
         <h1>{{.Data.Page.Title}}</h1>
         <p>{{.Lang.T "Share a project, ask for help, or get in touch with a collaborator." "发布项目、寻找帮助，或联系合作者。"}}</p>
       </div>
-      {{if .User.ID}}
+      {{if .User.Approved}}
         <div class="community-tools">
           <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>
 
@@ -29,7 +29,7 @@
     <div class="community-layout">
       <section class="community-board" aria-labelledby="project-board">
         <header class="board-section-heading"><h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2></header>
-        {{if .User.ID}}
+        {{if .User.Approved}}
           <details class="board-composer">
             <summary>{{.Lang.T "Post a project" "发布项目"}}</summary>
             <form class="board-form" id="post-project" method="post" action="{{$path}}/projects">
@@ -39,7 +39,7 @@
             </form>
           </details>
         {{else}}
-          <div id="post-project" class="board-composer"><a href="/login?next=post">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a></div>
+          <div id="post-project" class="board-composer">{{if .User.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=post">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a>{{end}}</div>
         {{end}}
         <div class="board-projects">
           {{range .Data.Projects}}

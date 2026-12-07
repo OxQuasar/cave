@@ -173,7 +173,16 @@ func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	if a.secure {
-		if wait := a.loginLimit.reserve(email, time.Now()); wait > 0 {
+		member, err := a.store.MemberLogin(r.Context(), email)
+		if err != nil {
+			a.fail(w, r, u, err, back)
+			return
+		}
+		limit, cap := &a.entryLoginLimit, entryLoginDailyLimit
+		if member {
+			limit, cap = &a.loginLimit, loginDailyLimit
+		}
+		if wait := limit.reserve(email, time.Now(), cap); wait > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
 			a.problem(w, r, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", back)
 			return
@@ -236,8 +245,9 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 	}
 	token, sessionHash, err := newToken()
 	now := time.Now().UTC()
+	var signedIn store.User
 	if err == nil {
-		err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
+		signedIn, err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		a.invalidLogin(w, r, u)
@@ -248,6 +258,10 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 		return
 	}
 	http.SetCookie(w, a.sessionCookie(token, now))
+	if !signedIn.Approved {
+		http.Redirect(w, r, entryPath, http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, loginDestinations[loginNext(r)], http.StatusSeeOther)
 }
 
@@ -255,15 +269,18 @@ func (a *app) invalidLogin(w http.ResponseWriter, r *http.Request, u store.User)
 	a.problem(w, r, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", loginPath(loginNext(r)))
 }
 
-func (a *app) replaceSession(ctx context.Context, old sessionInfo, loginHash, newHash []byte, now time.Time) error {
+func (a *app) replaceSession(ctx context.Context, old sessionInfo, loginHash, newHash []byte, now time.Time) (store.User, error) {
 	var previous []byte
 	if !old.expires.IsZero() {
 		previous = old.hash[:]
 	}
-	return a.revokeSessionKey(old, func() error {
-		_, err := a.store.ConsumeLogin(ctx, loginHash, newHash, previous, now, now.Add(sessionTTL))
+	var user store.User
+	err := a.revokeSessionKey(old, func() error {
+		var err error
+		user, err = a.store.ConsumeLogin(ctx, loginHash, newHash, previous, now, now.Add(sessionTTL))
 		return err
 	})
+	return user, err
 }
 
 func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {

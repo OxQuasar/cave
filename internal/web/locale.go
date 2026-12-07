@@ -101,6 +101,8 @@ func languageLinks(r *http.Request, v view) (string, string) {
 
 var chineseMessages = map[string]string{
 	"Sign in":               "登录",
+	"Enter":                 "加入",
+	"Entry queue":           "加入审核",
 	"My Home":               "我的主页",
 	"Links":                 "链接",
 	"AI settings":           "AI 设置",
@@ -126,6 +128,8 @@ var chineseMessages = map[string]string{
 	"This item does not exist or is not available to you.":                                    "此内容不存在，或你没有访问权限。",
 	"You do not have permission to do that.":                                                  "你没有执行此操作的权限。",
 	"This action no longer matches the current state, or there are no new changes. Reload and check the revision before trying again.": "页面状态已变更，或没有新的修改。请刷新并核对版本后重试。",
+	"Invalid entry form.":                                                         "加入表单无效，请重新填写。",
+	"This application is no longer pending.":                                      "此申请已处理。",
 	"Invalid sign-in form.":                                                       "登录表单无效，请重新填写。",
 	"Enter a valid email address.":                                                "请输入有效的邮箱地址。",
 	"Email sign-in is unavailable.":                                               "邮箱登录暂不可用。",

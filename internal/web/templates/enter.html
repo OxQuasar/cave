@@ -1,0 +1,60 @@
+{{define "enter"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
+    <h1 id="entry-title">{{.Lang.T "Enter" "加入"}}</h1>
+    {{if eq .Data.Status "pending"}}
+      <p role="status">{{.Lang.T "Your application is pending. We’ll email you when it’s approved." "你的申请正在审核中。通过后，我们会发邮件通知你。"}}</p>
+    {{else if eq .Data.Status "declined"}}
+      <p role="status">{{.Lang.T "Your application wasn’t approved." "你的申请未获批准。"}}</p>
+    {{else}}
+      <p>{{.Lang.T "Choose a public alias and tell us a little about yourself. A root admin will review your application. Your intro and email aren’t public." "请选择一个公开昵称，并简单介绍一下自己。站点管理员会审核你的申请。简介和邮箱不会公开。"}}</p>
+      {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
+      <form class="entry-form" method="post" action="/enter">
+        <label for="entry-alias">{{.Lang.T "Public alias" "公开昵称"}}</label>
+        <input id="entry-alias" name="alias" value="{{.Data.Alias}}" maxlength="32" required autocomplete="nickname">
+        <label for="entry-intro">{{.Lang.T "Short intro" "简短介绍"}}</label>
+        <textarea id="entry-intro" name="intro" rows="4" maxlength="500" required>{{.Data.Intro}}</textarea>
+        <button type="submit">{{.Lang.T "Submit" "提交"}}</button>
+      </form>
+    {{end}}
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "entryQueue"}}{{template "head" .}}
+  <h1>{{.Lang.T "Entry queue" "加入审核"}}</h1>
+  {{with .Data.Notice}}
+    <p role="status" class="notice">
+      {{if eq . "mail-sent"}}{{$.Lang.T "Approval email sent." "已发送批准邮件。"}}
+      {{else if eq . "mail-failed"}}{{$.Lang.T "Couldn’t send the email. Approval still stands. Retry in a minute." "邮件发送失败，批准仍然有效。请一分钟后重试。"}}
+      {{else if eq . "mail-unavailable"}}{{$.Lang.T "This email was already sent, is being sent, or is waiting to retry." "该邮件已发送、正在发送，或正在等待重试。"}}
+      {{else if eq . "mail-unrecorded"}}{{$.Lang.T "The relay accepted the email, but Cave couldn’t record that it was sent." "邮件服务器已接收邮件，但 Cave 未能记录发送状态。"}}
+      {{else if eq . "declined"}}{{$.Lang.T "Application declined." "已拒绝申请。"}}{{end}}
+    </p>
+  {{end}}
+  <div class="stack proposal-list">
+    {{range .Data.Pending}}
+      <article class="panel">
+        <h2>{{.Alias}}</h2>
+        <p>{{.Email}}</p>
+        <p class="plain">{{.Intro}}</p>
+        <form class="actions" method="post" action="/admin/entry/{{.UserID}}">
+          <button type="submit" name="action" value="approve">{{$.Lang.T "Approve" "批准"}}</button>
+          <button type="submit" class="secondary" name="action" value="decline">{{$.Lang.T "Decline" "拒绝"}}</button>
+        </form>
+      </article>
+    {{else}}<p>{{.Lang.T "No pending applications." "暂无待审核申请。"}}</p>{{end}}
+  </div>
+  {{if .Data.Unsent}}
+    <section class="stack proposal-list" aria-labelledby="entry-unsent">
+      <h2 id="entry-unsent">{{.Lang.T "Unsent approval emails" "未发送的批准邮件"}}</h2>
+      {{range .Data.Unsent}}
+        <article class="panel actions">
+          <span>{{.Email}}</span>
+          <form method="post" action="/admin/entry/{{.UserID}}">
+            <button type="submit" name="action" value="retry">{{$.Lang.T "Retry email" "重发邮件"}}</button>
+          </form>
+        </article>
+      {{end}}
+    </section>
+  {{end}}
+{{template "foot" .}}{{end}}

@@ -8,11 +8,11 @@ With Docker Compose and Caddy installed, create a root-only `/etc/cave` director
 | --- | --- |
 | `app.env` | `CAVE_APP_URL=https://sudocave.com`, `CAVE_PREVIEW_URL=https://preview.sudocave.com`, `CAVE_PREVIEW_KEY` (32 random bytes in hex), `CAVE_DATABASE_URL=postgres://cave:PASSWORD@db:5432/cave?sslmode=disable` |
 | `db.env` | `POSTGRES_PASSWORD` (same password; use random hex so no URL escaping is needed) |
-| `admin.env` | `CAVE_ADMIN_EMAIL` (the Hacker House reviewer and Forum admin) |
+| `admin.env` | `CAVE_ADMIN_EMAIL` (the Hacker House reviewer and Forum admin); `CAVE_ROOT_ADMIN_EMAILS` (comma-separated verified sign-in addresses for the site-wide Entry queue) |
 | `smtp.env` | `CAVE_SMTP_ADDR=smtp.resend.com:587`, `CAVE_SMTP_STARTTLS=true`, `CAVE_SMTP_USER=resend`, `CAVE_SMTP_PASSWORD` (Resend sending key), `CAVE_MAIL_FROM` (verified sender) |
 
 From the checkout, run `sudo docker compose -f compose.prod.yaml up -d --build --wait`. To redeploy just app code, pull the intended commit with `git pull --ff-only`, then run `sudo docker compose -f compose.prod.yaml up -d --build --no-deps --wait app`. The production stack doesn't include Mailpit, and chat uses user-supplied AI credentials. Restarting the app clears those in-memory credentials.
 
 Install `deploy/Caddyfile` as `/etc/caddy/Caddyfile` (preserving any previous configuration), validate it with `caddy validate --config /etc/caddy/Caddyfile`, and enable or reload Caddy. The public DNS records must point at the server, and inbound TCP 80 and 443 must reach Caddy. Do not publish ports 8080, 8081 or 5432. Check both HTTPS hosts, the shared board preview, and one real sign-in email before inviting testers.
 
-The HTTPS login handler enforces a per-address cooldown and a process-wide daily send budget, which resets on restart. For wider rollout, add client-level abuse protection and monitor relay quota. Back up PostgreSQL off-server and test a restore before relying on the instance for user data. Never run `docker compose down -v` on this stack.
+Set at least one root admin before opening registration. Root admins can bootstrap after verifying their configured email. Existing users are kept as members on upgrade. The HTTPS login handler enforces a per-address cooldown and separate process-wide daily send budgets (20 for new or pending users, 60 for members and roots), which reset on restart. Approval emails use the same relay; failed sends remain in the root queue for retry. For wider rollout, add client-level abuse protection and monitor relay quota. Back up PostgreSQL off-server and test a restore before relying on the instance for user data. Never run `docker compose down -v` on this stack.

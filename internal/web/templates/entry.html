@@ -2,7 +2,7 @@
   <section class="landing-intro" aria-labelledby="entry-title">
     <h1 id="entry-title">{{.Lang.T "A homepage of your own." "一个属于自己的主页。"}}</h1>
     <p>{{.Lang.T "Build a private space on the web. Describe a change in your agent chat and watch your page update." "在网上建一个私密空间。在 Agent 对话中说说你想改什么，然后看着自己的页面更新。"}}</p>
-    <a class="landing-action" href="{{if .User.ID}}/personal{{else}}/login{{end}}">{{if .User.ID}}{{.Lang.T "Open my homepage" "打开我的主页"}}{{else}}{{.Lang.T "Sign in" "登录"}}{{end}}</a>
+    <a class="landing-action" href="{{if .User.Approved}}/personal{{else if .User.ID}}/enter{{else}}/login{{end}}">{{if .User.Approved}}{{.Lang.T "Open my homepage" "打开我的主页"}}{{else if .User.ID}}{{.Lang.T "Enter" "加入"}}{{else}}{{.Lang.T "Sign in" "登录"}}{{end}}</a>
   </section>
   <nav class="landing-links" aria-labelledby="landing-links-heading">
     <h2 id="landing-links-heading">{{.Lang.T "See also" "另见"}}</h2>
@@ -34,7 +34,7 @@
   <section class="entry-auth" aria-labelledby="entry-title">
     <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Sign in to Cave" "登录 Cave"}}</h1>
-    <p>{{.Lang.T "We’ll email you a one-time sign-in link. Your personal page and chats are private." "我们会向你的邮箱发送一次性登录链接。个人主页和聊天记录仅自己可见。"}}</p>
+    <p>{{.Lang.T "We’ll email you a one-time sign-in link. New members use the Enter form after verifying their email." "我们会向你的邮箱发送一次性登录链接。新成员验证邮箱后可填写加入申请。"}}</p>
     <form class="entry-form" method="post" action="/login">
       {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
       <label for="entry-email">{{.Lang.T "Email address" "电子邮箱"}}</label>
@@ -81,7 +81,7 @@
     <p>{{.Lang.T "A paired agent can read and edit your private homepage draft. Review its edits in My Home and choose Apply to my page to save them." "配对后的 Agent 可以读取并编辑你的私人主页草稿。前往「我的主页」预览修改，选择「应用到我的主页」即可保存。"}}</p>
     <section>
       <h2>{{.Lang.T "Connect your agent" "连接你的 Agent"}}</h2>
-      <p><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Open AI settings" "打开 AI 设置"}}</a>{{.Lang.T " and copy the pairing instructions into your agent chat. The agent needs HTTP access to the site named in those instructions." "，复制配对说明并粘贴到你的 Agent 对话中。Agent 需要能够通过 HTTP 访问说明中指定的站点。"}}</p>
+      <p><a href="{{if .User.Approved}}/personal/ai-settings#local-agent-heading{{else if .User.ID}}/enter{{else}}/login?next=agent{{end}}">{{.Lang.T "Open AI settings" "打开 AI 设置"}}</a>{{.Lang.T " and copy the pairing instructions into your agent chat. The agent needs HTTP access to the site named in those instructions." "，复制配对说明并粘贴到你的 Agent 对话中。Agent 需要能够通过 HTTP 访问说明中指定的站点。"}}</p>
       <p>{{.Lang.T "For each POST, set" "每次发送 POST 请求时，设置"}} <code>Content-Type: application/json</code> {{.Lang.T "and set the" "并将"}} <code>Origin</code> {{.Lang.T "header to the exact origin in the instructions. Send credentials only to that origin and disable redirects." "请求头设为说明中的站点源地址。凭据仅发送到该源地址，并关闭自动重定向。"}}</p>
     </section>
     <section>

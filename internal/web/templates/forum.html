@@ -1,7 +1,7 @@
 {{define "forum"}}{{template "head" .}}
   <div class="forum">
     <h1>{{.Lang.T "Forum" "论坛"}}</h1>
-    {{if .User.ID}}
+    {{if .User.Approved}}
       <div class="actions forum-meta">
         <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Edit shared page" "编辑共享页面"}}</a>
         {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review page proposals" "审核页面提案"}}</a>{{end}}
@@ -13,13 +13,13 @@
         <iframe class="preview" title="{{$.Lang.T "Forum introduction" "论坛介绍"}}" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
       </details>
     {{end}}
-    {{if .User.ID}}
+    {{if .User.Approved}}
       <form class="stack forum-form" method="post" action="/forum/posts">
         <label>{{.Lang.T "Title" "标题"}} <input name="title" maxlength="120" required></label>
         <label>{{.Lang.T "Post" "正文"}} <textarea name="body" rows="4" maxlength="2500" required></textarea></label>
         <div><button type="submit">{{.Lang.T "Publish post" "发布帖子"}}</button></div>
       </form>
-    {{else}}<p class="forum-meta"><a href="/login?next=forum">{{.Lang.T "Sign in to post, like, or comment" "登录后发帖、点赞或评论"}}</a></p>{{end}}
+    {{else}}<p class="forum-meta">{{if .User.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=forum">{{.Lang.T "Sign in to post, like, or comment" "登录后发帖、点赞或评论"}}</a>{{end}}</p>{{end}}
     {{range .Data.Posts}}
       <article class="forum-item">
         <h2><a href="/forum/{{.ID}}">{{.Title}}</a></h2>
@@ -40,13 +40,13 @@
       <p class="plain forum-body">{{$post.Body}}</p>
       <div class="actions forum-meta">
         <span>{{.Lang.T "Likes" "点赞"}}: {{$post.Likes}}</span>
-        {{if .User.ID}}
+        {{if .User.Approved}}
           <form method="post" action="/forum/{{$post.ID}}/like">
             {{if $post.Liked}}<button type="submit" name="like" value="no">{{.Lang.T "Unlike" "取消点赞"}}</button>
             {{else}}<button type="submit" name="like" value="yes">{{.Lang.T "Like" "点赞"}}</button>{{end}}
           </form>
         {{end}}
-        {{if and .User.ID (eq .User.ID $post.Author.ID)}}
+        {{if and .User.Approved (eq .User.ID $post.Author.ID)}}
           <details><summary>{{.Lang.T "Delete post" "删除帖子"}}</summary>
             <form class="stack" method="post" action="/forum/{{$post.ID}}/delete">
               <label class="checkbox"><input type="checkbox" name="confirmation" value="delete" required> {{.Lang.T "Permanently delete this post and all its comments and likes." "永久删除此帖子及其所有评论和点赞。"}}</label>
@@ -63,12 +63,12 @@
     </article>
     <section class="forum-item" aria-labelledby="comments">
       <h2 id="comments">{{.Lang.T "Comments" "评论"}} ({{$post.Comments}})</h2>
-      {{if .User.ID}}
+      {{if .User.Approved}}
         <form class="stack forum-form" method="post" action="/forum/{{$post.ID}}/comments">
           <label>{{.Lang.T "Comment" "评论"}} <textarea name="body" rows="3" maxlength="2000" required></textarea></label>
           <div><button type="submit">{{.Lang.T "Post comment" "发表评论"}}</button></div>
         </form>
-      {{else}}<p class="forum-meta"><a href="/login?next=forum">{{.Lang.T "Sign in to like or comment" "登录后点赞或评论"}}</a></p>{{end}}
+      {{else}}<p class="forum-meta">{{if .User.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=forum">{{.Lang.T "Sign in to like or comment" "登录后点赞或评论"}}</a>{{end}}</p>{{end}}
       {{range .Data.Comments}}
         <article class="forum-item">
           <p class="forum-meta">{{template "forumByline" .}}</p>

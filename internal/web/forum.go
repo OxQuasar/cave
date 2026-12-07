@@ -2,12 +2,10 @@ package web
 
 import (
 	"fmt"
+	"github.com/OxQuasar/cave/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode"
-
-	"github.com/OxQuasar/cave/internal/store"
 )
 
 const (
@@ -253,9 +251,7 @@ func (a *app) saveAlias(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	alias := strings.TrimSpace(r.PostForm["alias"][0])
-	if alias != "" && (!validText(alias, 32) || strings.ContainsFunc(alias, func(r rune) bool {
-		return !(unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) || r == ' ' || r == '-' || r == '_')
-	})) {
+	if alias != "" && !validAlias(alias) {
 		a.problem(w, r, http.StatusBadRequest, u, "Use up to 32 letters, numbers, spaces, hyphens or underscores for your alias.", accountPath)
 		return
 	}

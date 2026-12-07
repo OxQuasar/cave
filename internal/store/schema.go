@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -212,4 +212,24 @@ var schemaV5 = []string{
 		user_id uuid NOT NULL REFERENCES users(id),
 		PRIMARY KEY (post_id, user_id)
 	)`,
+}
+
+var schemaV6 = []string{
+	`ALTER TABLE users ADD COLUMN approved boolean NOT NULL DEFAULT false`,
+	`UPDATE users SET approved = true`,
+	`CREATE TABLE root_admin_emails (email text PRIMARY KEY CHECK (email <> ''))`,
+	`CREATE TABLE entry_applications (
+		user_id uuid PRIMARY KEY REFERENCES users(id),
+		alias text NOT NULL CHECK (char_length(alias) BETWEEN 1 AND 32),
+		intro text NOT NULL CHECK (char_length(intro) BETWEEN 1 AND 500),
+		lang text NOT NULL CHECK (lang IN ('en', 'zh-CN')),
+		status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined')),
+		submitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		reviewed_by uuid REFERENCES users(id),
+		reviewed_at timestamptz,
+		mail_attempt_at timestamptz,
+		mail_sent_at timestamptz
+	)`,
+	`CREATE INDEX entry_pending ON entry_applications (submitted_at, user_id) WHERE status = 'pending'`,
+	`CREATE INDEX entry_unsent ON entry_applications (submitted_at, user_id) WHERE status = 'approved' AND mail_sent_at IS NULL`,
 }

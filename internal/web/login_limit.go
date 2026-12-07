@@ -16,12 +16,13 @@ type loginLimiter struct {
 }
 
 const (
-	loginDailyLimit = 90
-	loginCooldown   = time.Minute
+	loginDailyLimit      = 60
+	entryLoginDailyLimit = 20
+	loginCooldown        = time.Minute
 )
 
 // reserve returns zero when an attempt is allowed, or how long to wait.
-func (l *loginLimiter) reserve(email string, now time.Time) time.Duration {
+func (l *loginLimiter) reserve(email string, now time.Time, dailyLimit int) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -29,7 +30,7 @@ func (l *loginLimiter) reserve(email string, now time.Time) time.Duration {
 	if day.After(l.day) {
 		l.day, l.count = day, 0
 	}
-	if l.count >= loginDailyLimit {
+	if l.count >= dailyLimit {
 		return l.day.Add(24 * time.Hour).Sub(now)
 	}
 	if until := l.last[email]; now.Before(until) {

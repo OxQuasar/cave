@@ -17,7 +17,10 @@ var (
 	ErrBudget    = errors.New("budget denied")
 )
 
-type User struct{ ID, Email, Alias string }
+type User struct {
+	ID, Email, Alias    string
+	Approved, RootAdmin bool
+}
 
 func (u User) DisplayAlias() string {
 	if u.Alias != "" {

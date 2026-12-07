@@ -1,0 +1,80 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func TestApprovalSurvivesMailFailure(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const rootEmail, applicantEmail = "root@cave.test", "applicant@cave.test"
+	if err := st.SetRootAdmins(ctx, []string{rootEmail}); err != nil {
+		t.Fatal(err)
+	}
+	login := func(email string) (string, store.User) {
+		t.Helper()
+		cookie, hash, err := newToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cookie, u
+	}
+	root, _ := login(rootEmail)
+	_, applicant := login(applicantEmail)
+	if _, err := st.PersonalPage(ctx, applicant.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("verified applicant should not own a page: %v", err)
+	}
+	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english)); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate entry was not blocked: %v", err)
+	}
+	const origin = "https://cave.example"
+	attempts := 0
+	h := New(st, Config{AppURL: origin, Mailer: func(to, subject, body string) error {
+		attempts++
+		if to != applicantEmail || subject != "你已获准加入 Cave" || !strings.Contains(body, origin+personalPath) {
+			t.Error("approval email should be localized for the applicant and link to My Home")
+		}
+		return errors.New("fixture SMTP unavailable")
+	}})
+	post := func(action, location string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, origin+rootPath+"/"+applicant.ID, strings.NewReader(url.Values{"action": {action}}.Encode()))
+		r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: root})
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != location {
+			t.Fatalf("%s: status %d, redirect %q", action, w.Code, w.Header().Get("Location"))
+		}
+	}
+	post("approve", rootPath+"?result=mail-failed")
+	post("retry", rootPath+"?result=mail-unavailable")
+	q, err := st.Entries(ctx)
+	if err != nil || len(q.Pending) != 0 || len(q.Unsent) != 1 || q.Unsent[0].UserID != applicant.ID || attempts != 1 {
+		t.Fatalf("failed mail should stay in the retry queue without a duplicate send: %+v, %d, %v", q, attempts, err)
+	}
+	_, u := login(applicantEmail)
+	p, err := st.PersonalPage(ctx, u.ID)
+	if err != nil || !u.Approved || u.RootAdmin || u.Alias != "新成员" || p.OwnerID != u.ID {
+		t.Fatalf("SMTP failure affected admission: approved=%t root=%t alias=%q err=%v", u.Approved, u.RootAdmin, u.Alias, err)
+	}
+}

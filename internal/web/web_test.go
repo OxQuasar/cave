@@ -129,7 +129,7 @@ func TestSessionCookiesAndPreviewIsolation(t *testing.T) {
 }
 
 func TestTrustedShellTemplates(t *testing.T) {
-	user := store.User{ID: "user"}
+	user := store.User{ID: "user", Approved: true}
 	page := store.Page{ID: "page", Slug: "hacker-house", Title: "Hacker House", Kind: "shared"}
 	forum := store.Page{ID: "forum", Slug: "forum", Title: "Forum", Kind: "shared"}
 	tests := []struct {
