@@ -17,16 +17,14 @@
     <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}"><span class="brand-mark" aria-hidden="true"></span>Cave</a>
     {{if or (ne .Screen "home") .User.ID}}
     <div class="nav-links">
+      <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My Home" "我的主页"}}</a>
+      {{if .PersonalTab}}
+        <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>{{.Lang.T "Links" "共享链接"}}</a>
+        <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
+      {{end}}
       {{if ne .Screen "home"}}
         <a href="/directory"{{if eq .Screen "directory"}} aria-current="page"{{end}}>{{.Lang.T "Directory" "目录"}}</a>
         <a href="/shared/hacker-house"{{if eq .Screen "board"}} aria-current="page"{{end}}>{{.Lang.T "Community" "社区"}}</a>
-      {{end}}
-      {{if .User.ID}}
-        <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My page" "我的主页"}}</a>
-        {{if .PersonalTab}}
-          <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>{{.Lang.T "Links" "共享链接"}}</a>
-          <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
-        {{end}}
       {{end}}
     </div>
     {{end}}
@@ -131,7 +129,7 @@
     <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
          data-agent-connection="{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}">
       <h2 id="local-agent-heading">{{$.Lang.T "Pair a local agent" "连接本地 Agent"}}</h2>
-      <p>{{$.Lang.T "Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My page to save them. A pairing survives Cave sign-out and expires within 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑同一份私有草稿，再到「我的主页」应用修改。退出 Cave 后配对仍然有效，最长有效期为 24 小时。"}}</p>
+      <p>{{$.Lang.T "Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My Home to save them. A pairing survives Cave sign-out and expires within 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑同一份私有草稿，再到「我的主页」应用修改。退出 Cave 后配对仍然有效，最长有效期为 24 小时。"}}</p>
       <p x-text="agentConnection">{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}</p>
       <div class="actions">
         <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>

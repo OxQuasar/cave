@@ -115,7 +115,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	data.AgentCursor = cursor
-	a.render(w, r, http.StatusOK, "personal", view{Title: "My page", User: u, PersonalTab: "page", Data: data})
+	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data})
 }
 
 func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User) {

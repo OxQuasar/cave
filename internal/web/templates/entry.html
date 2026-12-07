@@ -22,32 +22,27 @@
 {{define "directory"}}{{template "head" .}}
   <div class="directory">
     <header class="directory-mast">
-      <div>
-        <h1>{{.Lang.T "Community directory" "社区目录"}}</h1>
-        <p>{{.Lang.T "Find collaborators, share a project, or work on your own page." "找合作者、发布项目，或编辑自己的主页。"}}</p>
-      </div>
-      <a class="button" href="{{if .User.ID}}/shared/hacker-house#post-project{{else}}/login?next=post{{end}}">{{.Lang.T "Post a project" "发布项目"}}</a>
+      <h1 class="bilingual-title">
+        <span lang="zh-CN">社区目录</span>
+        <span lang="en">Community directory</span>
+      </h1>
     </header>
 
     <div class="directory-index">
       <section aria-labelledby="directory-community">
-        <h2 id="directory-community"><span class="index-symbol symbol-board" aria-hidden="true"></span>{{.Lang.T "Community" "社区"}}</h2>
+        <h2 id="directory-community" class="bilingual-title">
+          <span lang="zh-CN">社区</span>
+          <span lang="en">Community</span>
+        </h2>
         <ul>
           <li><a href="/shared/hacker-house">Hacker House</a></li>
-          <li><a href="/shared/hacker-house#project-board">{{.Lang.T "Browse projects" "浏览项目"}}</a></li>
-          <li><a href="/shared/hacker-house#shared-live">{{.Lang.T "Live community page" "社区主页"}}</a></li>
-        </ul>
-      </section>
-      <section aria-labelledby="directory-personal">
-        <h2 id="directory-personal"><span class="index-symbol symbol-page" aria-hidden="true"></span>{{.Lang.T "Personal workspace" "个人工作区"}}</h2>
-        <ul>
-          <li><a href="/personal">{{.Lang.T "My homepage" "我的主页"}}</a></li>
-          <li><a href="{{if .User.ID}}/personal#chat-heading{{else}}/login?next=chat{{end}}">{{.Lang.T "Draft chat" "草稿对话"}}</a></li>
-          <li><a href="{{if .User.ID}}/personal/links#homepage-links{{else}}/login?next=links{{end}}">{{.Lang.T "Shared page links" "共享页面链接"}}</a></li>
         </ul>
       </section>
       <section aria-labelledby="directory-tools">
-        <h2 id="directory-tools"><span class="index-symbol symbol-terminal" aria-hidden="true"></span>{{.Lang.T "Agent tools" "Agent 工具"}}</h2>
+        <h2 id="directory-tools" class="bilingual-title">
+          <span lang="zh-CN">Agent 工具</span>
+          <span lang="en">Agent tools</span>
+        </h2>
         <ul>
           <li><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Pair a local agent" "连接本地 Agent"}}</a></li>
           <li><a href="{{if .User.ID}}/personal/ai-settings{{else}}/login?next=settings{{end}}">{{.Lang.T "AI settings" "AI 设置"}}</a></li>
@@ -57,10 +52,10 @@
     </div>
 
     <section class="directory-listings" aria-labelledby="recent-projects">
-      <header class="listings-heading">
-        <h2 id="recent-projects">{{.Lang.T "Recent projects" "最近发布的项目"}}</h2>
-        <a href="/shared/hacker-house#project-board">{{.Lang.T "View project board" "查看项目板"}} <span aria-hidden="true">→</span></a>
-      </header>
+      <h2 id="recent-projects" class="listings-heading bilingual-title">
+        <span lang="zh-CN">最近发布的项目</span>
+        <span lang="en">Recent projects</span>
+      </h2>
       {{if and .Data .Data.Projects}}
         <ul class="listing-rows">
           {{range .Data.Projects}}
@@ -71,13 +66,7 @@
           {{end}}
         </ul>
       {{else}}
-        <div class="listings-empty">
-          <div>
-            <strong>{{.Lang.T "No projects posted yet." "还没有人发布项目。"}}</strong>
-            <p>{{.Lang.T "Share what you’re building and the kind of help you’re looking for." "介绍一下你正在做的项目，以及想找什么样的合作者。"}}</p>
-          </div>
-          <a href="{{if .User.ID}}/shared/hacker-house#post-project{{else}}/login?next=post{{end}}">{{.Lang.T "Post the first project" "发布第一个项目"}} <span aria-hidden="true">→</span></a>
-        </div>
+        <p class="listings-empty">{{.Lang.T "No projects posted yet." "还没有人发布项目。"}}</p>
       {{end}}
     </section>
   </div>
@@ -131,7 +120,7 @@
   <article class="entry-guide">
     <a class="auth-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
     <h1>{{.Lang.T "Agent API guide" "Agent API 指南"}}</h1>
-    <p>{{.Lang.T "A paired agent can read and edit your private homepage draft. Review its edits in My page and choose Apply to my page to save them." "配对后的 Agent 可以读取并编辑你的私人主页草稿。前往「我的主页」预览修改，选择「应用到我的主页」即可保存。"}}</p>
+    <p>{{.Lang.T "A paired agent can read and edit your private homepage draft. Review its edits in My Home and choose Apply to my page to save them." "配对后的 Agent 可以读取并编辑你的私人主页草稿。前往「我的主页」预览修改，选择「应用到我的主页」即可保存。"}}</p>
     <section>
       <h2>{{.Lang.T "Connect your agent" "连接你的 Agent"}}</h2>
       <p><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Open AI settings" "打开 AI 设置"}}</a>{{.Lang.T " and copy the pairing instructions into your agent chat. The agent needs HTTP access to the site named in those instructions." "，复制配对说明并粘贴到你的 Agent 对话中。Agent 需要能够通过 HTTP 访问说明中指定的站点。"}}</p>

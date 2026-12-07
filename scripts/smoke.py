@@ -638,9 +638,21 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
           and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
     check(landing.link("Community directory") == "/directory" and landing.link("Hacker House") == BOARD
           and not landing.attrs("h2", id="recent-projects"), "landing should link to, not embed, the directory")
-    directory = guest.page("/directory")
-    check(directory.attrs("h2", id="recent-projects") and directory.link("Post a project") == "/login?next=post",
-          "public directory is missing recent projects or the posting link")
+    for lang, home_label in (("zh-CN", "我的主页"), ("en", "My Home")):
+        directory = guest.page("/directory?lang=" + lang)
+        check(directory.link(home_label) == "/personal" and directory.attrs("h2", id="recent-projects"),
+              "public directory is missing My Home or recent projects")
+        for zh, en in (("社区目录", "Community directory"), ("社区", "Community"),
+                       ("Agent 工具", "Agent tools"), ("最近发布的项目", "Recent projects")):
+            chinese = directory.text.find(f'<span lang="zh-CN">{zh}</span>')
+            english = directory.text.find(f'<span lang="en">{en}</span>')
+            check(0 <= chinese < english, f"{lang}: expected {zh} above {en}")
+        directory_links = {href for _, href in directory.links}
+        check(not directory_links.intersection({BOARD + "#project-board", BOARD + "#shared-live",
+                                               BOARD + "#post-project", "/login?next=post"})
+              and not directory.attrs("section", **{"aria-labelledby": "directory-personal"}),
+              "directory still has the removed shortcuts")
+    assert_login_redirect(guest, "/personal")
     board = guest.page(BOARD)
     check("Project board" in board.text, "public board is missing projects section")
     live_url = board.attr("iframe", "src", title="Live Hacker House page")

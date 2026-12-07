@@ -101,7 +101,7 @@ func languageLinks(r *http.Request, v view) (string, string) {
 
 var chineseMessages = map[string]string{
 	"Sign in":               "登录",
-	"My page":               "我的主页",
+	"My Home":               "我的主页",
 	"Links":                 "链接",
 	"AI settings":           "AI 设置",
 	"Review proposal":       "审核提案",

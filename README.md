@@ -14,7 +14,7 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-The landing page links to Hacker House and the **Community directory** (`/directory`), where you’ll find recent public projects, personal workspace links, and the Agent API guide. Choose **English** or **中文** in the header. Cave uses the browser language on first visit and remembers an explicit choice.
+The landing page links to Hacker House and the **Community directory** (`/directory`), where you’ll find recent public projects and agent tools. Use **My Home** in the header to open your private page. Directory headings always show Chinese above English; the header language switch controls the rest of the interface and remembers an explicit choice.
 
 Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with its draft preview and AI chat. Use **Links → Hacker House** to reach the shared board. After connecting an AI credential, try `Add an introduction` in your homepage chat, or start a chat in the Hacker House editor to edit a shared draft. To try the workflow without a key, explicitly start Compose with `CAVE_AI_PROVIDER=fake`. Demo mode returns canned replies and adds the prompt to the draft HTML; it is not a real model.
 
@@ -34,7 +34,7 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
 
 In **AI settings**, choose **Authorize and copy** and paste the instructions into the chat you already use. You can append your first edit request. The instructions include a ten-minute one-time code and the [HTTP protocol guide](internal/web/static/cave-agent.md). For a localhost site, the agent must run somewhere it can reach the local service.
 
-Browser chat and the paired agent edit the same private draft. **My page** shows the updated preview; click **Apply to my page** to save it.
+Browser chat and the paired agent edit the same private draft. **My Home** shows the updated preview; click **Apply to my page** to save it.
 
 ### Start a dedicated Codex CLI or Claude Code session
 
