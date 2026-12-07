@@ -80,6 +80,17 @@ func scanProject(row scanner) (Project, error) {
 	return p, err
 }
 
+// RecentPublicProjects supplies the directory with a short list of public postings.
+func (s *Store) RecentPublicProjects(ctx context.Context, slug string, limit int) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects
+		WHERE NOT hidden AND page_id = (SELECT id FROM pages WHERE slug = $1 AND kind = 'shared')
+		ORDER BY created_at DESC, id DESC LIMIT $2`, slug, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, scanProject)
+}
+
 // Projects lists projects on a shared page. The caller must authorize hidden reads.
 func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool) ([]Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects

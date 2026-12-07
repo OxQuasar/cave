@@ -119,28 +119,62 @@ func validEmail(email string) bool {
 	return err == nil && parsed.Name == "" && parsed.Address == email
 }
 
+// Login continuations are named application destinations. Incoming URLs never
+// become redirect targets, and the selected action still requires its usual
+// authorization (and a separate POST for mutations).
+var loginDestinations = map[string]string{
+	"":         personalPath,
+	"chat":     personalPath + "#chat-heading",
+	"links":    personalLinksPath + "#homepage-links",
+	"settings": aiSettings,
+	"agent":    aiSettings + "#local-agent-heading",
+	"post":     "/shared/hacker-house#post-project",
+}
+
+func loginNext(r *http.Request) string {
+	values := r.PostForm
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		values = r.URL.Query()
+	}
+	if selected := values["next"]; len(selected) == 1 {
+		if _, ok := loginDestinations[selected[0]]; ok {
+			return selected[0]
+		}
+	}
+	return ""
+}
+
+func loginPath(next string) string {
+	if next == "" {
+		return "/login"
+	}
+	return "/login?next=" + next
+}
+
 func (a *app) login(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, http.StatusOK, "login", view{Title: "Sign in", User: u})
+	a.render(w, r, http.StatusOK, "login", view{Title: "Sign in", Next: loginNext(r), User: u})
 }
 
 func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid sign-in form.", "/login")
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid sign-in form.", "/login")
 		return
 	}
+	next := loginNext(r)
+	back := loginPath(next)
 	email := strings.ToLower(strings.TrimSpace(r.PostForm.Get("email")))
 	if !validEmail(email) {
-		a.problem(w, http.StatusBadRequest, u, "Enter a valid email address.", "/login")
+		a.problem(w, r, http.StatusBadRequest, u, "Enter a valid email address.", back)
 		return
 	}
 	if a.config.Mailer == nil {
-		a.problem(w, http.StatusServiceUnavailable, u, "Email sign-in is unavailable.", "/login")
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Email sign-in is unavailable.", back)
 		return
 	}
 	if a.secure {
 		if wait := a.loginLimit.reserve(email, time.Now()); wait > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
-			a.problem(w, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", "/login")
+			a.problem(w, r, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", back)
 			return
 		}
 	}
@@ -151,41 +185,52 @@ func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 		err = a.store.CreateLogin(r.Context(), email, hash, time.Now().UTC().Add(loginTTL))
 	}
 	if err != nil {
-		a.fail(w, r, u, err, "/login")
+		a.fail(w, r, u, err, back)
 		return
 	}
-	link := a.origin + "/login/confirm?" + url.Values{"token": {token}}.Encode()
-	if err := a.config.Mailer(email, "Sign in to Cave", "Open this link to confirm sign-in. It expires in 15 minutes and can be used once.\n\n"+link+"\n"); err != nil {
+	lang := requestLanguage(r)
+	query := url.Values{"token": {token}, "lang": {string(lang)}}
+	if next != "" {
+		query.Set("next", next)
+	}
+	link := a.origin + "/login/confirm?" + query.Encode()
+	subject := lang.T("Sign in to Cave", "登录 Cave")
+	instructions := lang.T("Open this link to confirm sign-in. It expires in 15 minutes and can be used once.", "请打开下方链接并确认登录。链接仅可使用一次，15 分钟内有效。")
+	if err := a.config.Mailer(email, subject, instructions+"\n\n"+link+"\n"); err != nil {
 		// Mailer errors may include the message or link; do not log them.
 		a.config.Log.Warn("Cave sign-in email could not be sent")
-		a.problem(w, http.StatusServiceUnavailable, u, "Cave could not send the sign-in email. Try again later.", "/login")
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not send the sign-in email. Try again later.", back)
 		return
 	}
-	a.render(w, http.StatusOK, "loginSent", view{Title: "Check your inbox", User: u})
+	a.loginSent(w, r, u)
+}
+
+func (a *app) loginSent(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.render(w, r, http.StatusOK, "loginSent", view{Title: "Check your inbox", Next: loginNext(r), User: u})
 }
 
 func (a *app) confirmLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 	token := r.URL.Query().Get("token")
 	email, hash := loginTokenHash(token)
 	if hash == nil {
-		a.invalidLogin(w, u)
+		a.invalidLogin(w, r, u)
 		return
 	}
 	// This GET does not consume the token (or create any session). Email link
 	// scanners may visit it before the recipient opens it. Strip the token from
 	// subsequent Referers without making the form POST's Origin opaque.
 	w.Header().Set("Referrer-Policy", "strict-origin")
-	a.render(w, http.StatusOK, "confirmLogin", view{Title: "Confirm sign-in", User: u, Data: loginConfirmation{Token: token, Email: email}})
+	a.render(w, r, http.StatusOK, "confirmLogin", view{Title: "Confirm sign-in", Next: loginNext(r), User: u, Data: loginConfirmation{Token: token, Email: email}})
 }
 
 func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
-		a.invalidLogin(w, u)
+		a.invalidLogin(w, r, u)
 		return
 	}
 	_, hash := loginTokenHash(r.PostForm.Get("token"))
 	if hash == nil {
-		a.invalidLogin(w, u)
+		a.invalidLogin(w, r, u)
 		return
 	}
 	token, sessionHash, err := newToken()
@@ -194,7 +239,7 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 		err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		a.invalidLogin(w, u)
+		a.invalidLogin(w, r, u)
 		return
 	}
 	if err != nil {
@@ -202,11 +247,11 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 		return
 	}
 	http.SetCookie(w, a.sessionCookie(token, now))
-	http.Redirect(w, r, personalPath, http.StatusSeeOther)
+	http.Redirect(w, r, loginDestinations[loginNext(r)], http.StatusSeeOther)
 }
 
-func (a *app) invalidLogin(w http.ResponseWriter, u store.User) {
-	a.problem(w, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", "/login")
+func (a *app) invalidLogin(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.problem(w, r, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", loginPath(loginNext(r)))
 }
 
 func (a *app) replaceSession(ctx context.Context, old sessionInfo, loginHash, newHash []byte, now time.Time) error {

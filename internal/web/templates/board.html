@@ -3,79 +3,77 @@
   {{$user := .User}}
   {{$admin := .Data.Admin}}
   <div class="community">
+    <a class="board-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Community directory" "社区目录"}}</a>
     <header class="community-mast">
-      <div class="community-intro">
+      <div>
         <h1>{{.Data.Page.Title}}</h1>
-        <p>Discover what people are building, find a collaborator, or share a project of your own.</p>
-        {{if .User.ID}}
-          <div class="community-tools">
-            <a href="/pages/{{.Data.Page.ID}}/editor">Open shared-page editor</a>
-            {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">Review proposals</a>{{end}}
-          </div>
-        {{end}}
+        <p>{{.Lang.T "Share a project, ask for help, or get in touch with a collaborator." "发布项目、寻找帮助，或联系合作者。"}}</p>
       </div>
-      <div class="community-landscape" aria-hidden="true"></div>
+      {{if .User.ID}}
+        <div class="community-tools">
+          <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>
+          {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review proposals" "审核修改提案"}}</a>{{end}}
+        </div>
+      {{end}}
     </header>
-    <div class="community-layout{{if .Data.LiveURL}} has-live{{end}}">
+
+    <div class="community-layout">
       <section class="community-board" aria-labelledby="project-board">
-        <h2 id="project-board">Project board</h2>
+        <header class="board-section-heading"><h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2></header>
         {{if .User.ID}}
           <details class="board-composer">
-            <summary>Post a project</summary>
-            <form class="board-form" method="post" action="{{$path}}/projects">
-              <p>Posts and contact links are public. Your project appears as soon as you publish.</p>
-              {{template "projectFields" .Data.Blank}}
-              <div><button type="submit">Publish project</button></div>
+            <summary>{{.Lang.T "Post a project" "发布项目"}}</summary>
+            <form class="board-form" id="post-project" method="post" action="{{$path}}/projects">
+              <p>{{.Lang.T "Your project and contact link will be public as soon as you publish." "项目和联系方式将在发布后立即公开。"}}</p>
+              {{template "projectFields" (pair .Lang .Data.Blank)}}
+              <div><button type="submit">{{.Lang.T "Publish project" "发布项目"}}</button></div>
             </form>
           </details>
-        {{else}}<a class="button board-sign-in" href="/login">Sign in to post a project</a>{{end}}
-        <div class="project-grid">
+        {{else}}
+          <div id="post-project" class="board-composer"><a href="/login?next=post">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a></div>
+        {{end}}
+        <div class="board-projects">
           {{range .Data.Projects}}
-            <article class="board-project panel">
-              <h3>{{.Title}} {{if .Hidden}}<span class="badge">Hidden</span>{{end}}</h3>
+            <article id="project-{{.ID}}" class="board-project">
+              <h3><a href="#project-{{.ID}}">{{.Title}}</a> {{if .Hidden}}<span class="badge">{{$.Lang.T "Hidden" "已隐藏"}}</span>{{end}}</h3>
               <p class="plain">{{.Description}}</p>
               <div class="board-needs">
-                <h4>Help needed</h4>
+                <h4>{{$.Lang.T "Help needed" "需要的帮助"}}</h4>
                 <p class="plain">{{.Needs}}</p>
               </div>
-              <a class="board-contact" href="{{.Contact}}" rel="noreferrer">Contact project</a>
+              <a class="board-contact" href="{{.Contact}}" rel="noreferrer">{{$.Lang.T "Contact project" "联系发布者"}}</a>
               {{if eq .AuthorID $user.ID}}
                 <details class="board-edit">
-                  <summary>Edit your post</summary>
+                  <summary>{{$.Lang.T "Edit your post" "编辑帖子"}}</summary>
                   <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}">
-                    <p>Changes appear on the public board immediately.</p>
-                    {{template "projectFields" .}}
-                    <div><button type="submit">Publish changes</button></div>
+                    <p>{{$.Lang.T "Published changes appear on the board immediately." "修改发布后会立即显示在项目板上。"}}</p>
+                    {{template "projectFields" (pair $.Lang .)}}
+                    <div><button type="submit">{{$.Lang.T "Publish changes" "发布修改"}}</button></div>
                   </form>
                 </details>
               {{end}}
               {{if and $admin (not .Hidden)}}
-                <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">Hide from public board</button></form>
+                <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">{{$.Lang.T "Hide from public board" "从公开项目板隐藏"}}</button></form>
               {{end}}
             </article>
-          {{else}}
-            <div class="board-empty">
-              <span class="board-sheet" aria-hidden="true"></span>
-              <p>No projects have been posted yet.</p>
-            </div>
-          {{end}}
+          {{else}}<p class="board-empty">{{.Lang.T "No projects have been posted yet." "还没有人发布项目。"}}</p>{{end}}
         </div>
       </section>
-      {{with .Data.LiveURL}}
-        <section class="community-live" aria-labelledby="shared-live">
-          <h2 id="shared-live">Live community page</h2>
-          <div class="board-live-frame">
-            <iframe class="preview" title="Live {{$.Data.Page.Title}} page" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
-          </div>
-        </section>
-      {{end}}
+      <section class="community-live" aria-labelledby="shared-live">
+        <header class="board-section-heading"><h2 id="shared-live">{{.Lang.T "Live community page" "社区主页"}}</h2></header>
+        {{with .Data.LiveURL}}
+          <iframe class="preview" title="{{$.Lang.T "Live" "已发布的"}} {{$.Data.Page.Title}} {{$.Lang.T "page" "页面"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+        {{else}}
+          <p class="board-empty">{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
+        {{end}}
+      </section>
     </div>
   </div>
 {{template "foot" .}}{{end}}
 
 {{define "projectFields"}}
-  <label>Title <input name="title" value="{{with .}}{{.Title}}{{end}}" maxlength="100" required></label>
-  <label>Short description <textarea name="description" maxlength="1000" rows="3" required>{{with .}}{{.Description}}{{end}}</textarea></label>
-  <label>What help do you need? <textarea name="needs" maxlength="500" rows="2" required>{{with .}}{{.Needs}}{{end}}</textarea></label>
-  <label>Public contact link <input type="url" name="contact" value="{{with .}}{{.Contact}}{{end}}" placeholder="https://…" maxlength="2048" required></label>
+  <label>{{.Lang.T "Title" "项目名称"}} <input name="title" value="{{.Data.Title}}" maxlength="100" required></label>
+  <label>{{.Lang.T "Short description" "项目简介"}} <textarea name="description" maxlength="1000" rows="3" required>{{.Data.Description}}</textarea></label>
+  <label>{{.Lang.T "What help do you need?" "需要什么帮助？"}} <textarea name="needs" maxlength="500" rows="2" required>{{.Data.Needs}}</textarea></label>
+  <label>{{.Lang.T "Public contact link" "公开联系链接"}} <input type="url" name="contact" value="{{.Data.Contact}}" placeholder="https://…" maxlength="2048" required></label>
 {{end}}

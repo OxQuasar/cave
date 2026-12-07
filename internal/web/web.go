@@ -34,7 +34,7 @@ type Config struct {
 //go:embed templates/*.html static
 var assets embed.FS
 
-var templates = template.Must(template.ParseFS(assets, "templates/*.html"))
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair}).ParseFS(assets, "templates/*.html"))
 
 type app struct {
 	store                *store.Store
@@ -48,13 +48,16 @@ type app struct {
 }
 
 type view struct {
-	Screen      string
-	Title       string
-	User        store.User
-	Message     string
-	Back        string
-	PersonalTab string
-	Data        any
+	Lang                 language
+	LangENURL, LangZHURL string
+	Next                 string // Allowlisted login continuation key.
+	Screen               string
+	Title                string
+	User                 store.User
+	Message              string
+	Back                 string
+	PersonalTab          string
+	Data                 any
 }
 
 func New(s *store.Store, c Config) http.Handler {
@@ -69,13 +72,17 @@ func New(s *store.Store, c Config) http.Handler {
 		c.Log.Error("invalid Cave web configuration", "error", err)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			securityHeaders(w, "default-src 'none'; frame-ancestors 'none'")
-			http.Error(w, "Cave is unavailable", http.StatusServiceUnavailable)
+			http.Error(w, requestLanguage(r).T("Cave is unavailable", "Cave 暂不可用"), http.StatusServiceUnavailable)
 		})
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{asset...}", a.static)
 	mux.HandleFunc("GET /{$}", a.route(false, a.home))
+	mux.HandleFunc("GET /help/agent", a.route(false, func(w http.ResponseWriter, r *http.Request, u store.User) {
+		a.render(w, r, http.StatusOK, "agentGuide", view{Title: requestLanguage(r).T("Agent API guide", "Agent API 指南"), User: u})
+	}))
 	mux.HandleFunc("GET /login", a.route(false, a.login))
+	mux.HandleFunc("GET /login/sent", a.route(false, a.loginSent))
 	mux.HandleFunc("POST /login", a.route(false, a.sendLogin))
 	mux.HandleFunc("GET /login/confirm", a.route(false, a.confirmLogin))
 	mux.HandleFunc("POST /login/confirm", a.route(false, a.consumeLogin))
@@ -197,7 +204,7 @@ func (a *app) protect(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost {
 			origins := r.Header.Values("Origin")
 			if len(origins) != 1 || origins[0] != a.origin {
-				http.Error(w, "A same-origin request is required", http.StatusForbidden)
+				http.Error(w, requestLanguage(r).T("A same-origin request is required", "请求必须来自当前站点"), http.StatusForbidden)
 				return
 			}
 		}
@@ -209,6 +216,10 @@ func (a *app) protect(next http.Handler) http.Handler {
 // an injected chat handler can flush SSE directly.
 func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if lang := chosenLanguage(r); lang != "" {
+			http.SetCookie(w, &http.Cookie{Name: languageCookie, Value: string(lang), Path: "/",
+				MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
+		}
 		r, u, err := a.authenticate(r)
 		if err != nil {
 			a.fail(w, r, u, err, "")
@@ -218,7 +229,7 @@ func (a *app) route(required bool, h func(http.ResponseWriter, *http.Request, st
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 			} else {
-				http.Error(w, "Sign in to Cave first.", http.StatusUnauthorized)
+				http.Error(w, requestLanguage(r).T("Sign in to Cave first.", "请先登录 Cave。"), http.StatusUnauthorized)
 			}
 			return
 		}
@@ -239,12 +250,19 @@ func (a *app) static(w http.ResponseWriter, r *http.Request) {
 	http.ServeFileFS(w, r, assets, "static/"+asset)
 }
 
-func (a *app) render(w http.ResponseWriter, status int, name string, v view) {
+func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	v.Screen = name
+	v.Lang = requestLanguage(r)
+	v.LangENURL, v.LangZHURL = languageLinks(r, v)
+	if name != "board" { // A community page title is supplied by its author.
+		v.Title = v.Lang.Message(v.Title)
+	}
+	v.Message = v.Lang.Message(v.Message)
+	w.Header().Set("Content-Language", string(v.Lang))
 	var buf bytes.Buffer
 	if err := templates.ExecuteTemplate(&buf, name, v); err != nil {
 		a.config.Log.Error("render Cave template", "template", name, "error", err)
-		http.Error(w, "Cave could not render this page", http.StatusInternalServerError)
+		http.Error(w, requestLanguage(r).T("Cave could not render this page", "Cave 未能显示此页面"), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -264,19 +282,15 @@ func (a *app) fail(w http.ResponseWriter, r *http.Request, u store.User, err err
 	default:
 		a.config.Log.Error("Cave request failed", "route", r.Pattern, "error", err)
 	}
-	a.problem(w, status, u, message, back)
+	a.problem(w, r, status, u, message, back)
 }
 
-func (a *app) problem(w http.ResponseWriter, status int, u store.User, message, back string) {
-	a.render(w, status, "problem", view{Title: http.StatusText(status), User: u, Message: message, Back: back})
+func (a *app) problem(w http.ResponseWriter, r *http.Request, status int, u store.User, message, back string) {
+	a.render(w, r, status, "problem", view{Title: http.StatusText(status), User: u, Message: message, Back: back})
 }
 
 func readForm(w http.ResponseWriter, r *http.Request) bool {
 	// Read only submitted controls, never query parameters with the same names.
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	return r.ParseForm() == nil
-}
-
-func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, http.StatusOK, "home", view{Title: "Cave", User: u})
 }

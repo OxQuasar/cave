@@ -164,17 +164,17 @@ func (k *openAIKeys) delete(hash [sha256.Size]byte) {
 
 func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
-		a.problem(w, http.StatusBadRequest, u, "Invalid API key form.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid API key form.", aiSettings)
 		return
 	}
 	values := r.PostForm["api_key"]
 	if len(values) != 1 {
-		a.problem(w, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard.", aiSettings)
 		return
 	}
 	key := strings.TrimSpace(values[0])
 	if len(key) > 512 || !openAIKeyPattern.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
-		a.problem(w, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", aiSettings)
 		return
 	}
 	a.saveCredential(w, r, u, openAICredential{value: key})
@@ -183,7 +183,7 @@ func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User
 func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential openAICredential) {
 	saved, err := a.setOpenAIKey(r.Context(), requestSession(r), credential)
 	if errors.Is(err, store.ErrNotFound) {
-		a.problem(w, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
+		a.problem(w, r, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
 		return
 	}
 	if err != nil {
@@ -191,7 +191,7 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 		return
 	}
 	if !saved {
-		a.problem(w, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", aiSettings)
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", aiSettings)
 		return
 	}
 	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
