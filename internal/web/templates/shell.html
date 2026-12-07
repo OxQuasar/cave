@@ -1,9 +1,9 @@
-{{define "head"}}<!doctype html>
-<html lang="{{.Lang.T "en" "zh-CN"}}"{{if eq .Screen "home"}} class="landing-page"{{end}}>
+{{define "head"}}{{$manual := or (eq .Screen "home") (eq .Screen "directory")}}<!doctype html>
+<html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="{{if eq .Screen "home"}}#101010{{else}}#f9f9f5{{end}}">
+  <meta name="theme-color" content="{{if $manual}}#101010{{else}}#f9f9f5{{end}}">
   <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
@@ -14,7 +14,7 @@
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
 <header class="site-header">
   <nav aria-label="{{.Lang.T "Main" "主导航"}}">
-    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}">{{if eq .Screen "home"}}CAVE(1){{else}}<span class="brand-mark" aria-hidden="true"></span>Cave{{end}}</a>
+    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}">{{if $manual}}CAVE(1){{else}}<span class="brand-mark" aria-hidden="true"></span>Cave{{end}}</a>
     {{if or (ne .Screen "home") .User.ID}}
     <div class="nav-links">
       <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My Home" "我的主页"}}</a>

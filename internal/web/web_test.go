@@ -136,10 +136,10 @@ func TestTrustedShellTemplates(t *testing.T) {
 		v    view
 		want []string
 	}{
-		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="landing-page">`, `CAVE(1)`, `A homepage of your own.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/shared/hacker-house"`}},
-		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="landing-page">`, `一个属于自己的主页。`, `class="landing-action" href="/login">登录</a>`}},
+		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `A homepage of your own.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/shared/hacker-house"`}},
+		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `一个属于自己的主页。`, `class="landing-action" href="/login">登录</a>`}},
 		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="landing-action" href="/personal">Open my homepage</a>`}},
-		{"directory", view{Title: "Communities", Screen: "directory", Data: directoryView{}}, []string{`class="nav-communities" href="/directory" aria-current="page">Communities</a>`, `href="/personal">My Home</a>`, `id="recent-projects"`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`}},
+		{"directory", view{Title: "Communities", Screen: "directory", Data: directoryView{}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-communities" href="/directory" aria-current="page">Communities</a>`, `href="/personal">My Home</a>`, `id="recent-projects"`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
 		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},
@@ -159,6 +159,9 @@ func TestTrustedShellTemplates(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := buf.String()
+			if manual := tt.name == "home" || tt.name == "directory"; strings.Contains(body, `class="manual-page"`) != manual {
+				t.Errorf("expected manual theme: %t", manual)
+			}
 			for _, want := range tt.want {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)

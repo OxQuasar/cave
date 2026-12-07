@@ -1,5 +1,5 @@
-/* The front page borrows its typography and layout from a Unix manual. */
-.landing-page {
+/* Shared Unix manual styling for the landing page and Communities. */
+.manual-page {
   color-scheme: dark;
   --bg: #101010;
   --panel: #151515;
@@ -12,15 +12,15 @@
   --signal: #a4d879;
   font-family: var(--mono);
 }
-.landing-page .site-header { border: 0; }
-.landing-page :is(main, .site-header nav) { max-width: 51rem; }
-.landing-page .site-header nav { border-bottom: 1px solid var(--border); }
-.landing-page .brand { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
-.landing-page :is(.nav-links a, .header-tools a, .nav-action) { font-family: var(--mono); }
-.landing-page :focus-visible { outline-color: var(--signal); }
-.landing-page ::selection { background: var(--signal); color: var(--bg); }
-.landing-page main { padding-block: clamp(2.3rem, 7vh, 4rem) 3rem; }
-.landing-intro h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }
+.manual-page .site-header { border: 0; }
+.manual-page :is(main, .site-header nav) { max-width: 51rem; }
+.manual-page .site-header nav { border-bottom: 1px solid var(--border); }
+.manual-page .brand { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
+.manual-page :is(.nav-links a, .header-tools a, .nav-action) { font-family: var(--mono); }
+.manual-page :focus-visible { outline-color: var(--signal); }
+.manual-page ::selection { background: var(--signal); color: var(--bg); }
+.manual-page main { padding-block: clamp(2.3rem, 7vh, 4rem) 3rem; }
+.landing-intro h1, .directory > h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }
 .landing-intro p { max-width: 57ch; margin-top: 1rem; color: var(--muted); line-height: 1.6; }
 .landing-action {
   display: inline-block;
@@ -39,53 +39,38 @@
 .landing-links a { font-size: .95rem; }
 .landing-links p { margin-top: .2rem; color: var(--muted); font-size: .89rem; }
 
-.directory-mast { border-bottom: 4px double var(--rule); padding: .6rem 0 1.4rem; }
-.bilingual-title > span { display: block; letter-spacing: normal; }
+.bilingual-title > span { display: block; }
 .bilingual-title > [lang="en"] { margin-top: .25em; color: var(--muted); font-size: .8em; }
 
+.directory h2 { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
 .directory-index {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: clamp(1.2rem, 2.8vw, 2.65rem);
-  row-gap: 1.35rem;
-  margin-block: 1.7rem 2.25rem;
+  gap: 1.5rem;
+  margin-block: 2rem;
 }
-.directory-index section { min-width: 0; }
-.directory-index h2 {
-  padding: .6rem .7rem;
-  border-block: 1px solid var(--border);
-  background: var(--surface);
-}
-.directory-index ul, .listing-rows { list-style: none; padding: 0; margin: 0; }
-.directory-index li { border-bottom: 1px dotted var(--border); }
-.directory-index li a {
-  display: block;
-  padding: .56rem .7rem;
-  line-height: 1.42;
-  text-underline-offset: .15em;
-}
-.directory-index li a:hover, .directory-index li a:focus-visible { background: var(--surface); }
-.listings-heading { padding-bottom: .55rem; border-bottom: 2px solid var(--rule); }
+.directory-index section, .directory-listings { border-top: 1px solid var(--border); padding-top: 1rem; }
+.directory ul { list-style: none; padding: 0; margin-top: .45rem; }
+.directory-index li a { display: inline-block; padding-block: .25rem; font-size: .95rem; }
+#directory-community + ul a, .listing-rows li > a { color: var(--signal); }
 .listing-rows li {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
   gap: 1.2rem;
   align-items: baseline;
-  border-bottom: 1px dotted var(--border);
-  padding: .8rem .2rem;
+  padding-block: .6rem;
   overflow-wrap: anywhere;
 }
-.listing-rows li > a { font-weight: 620; }
+.listing-rows li + li { border-top: 1px solid var(--border); }
 .listing-rows p {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  margin: 0;
-  color: var(--muted);
 }
-.listing-rows p span { font-weight: 600; }
-.listings-empty { padding: .8rem .2rem; border-bottom: 1px solid var(--border); color: var(--muted); }
+.listing-rows p, .listings-empty { color: var(--muted); font-size: .89rem; }
+.listings-empty { margin-top: .65rem; }
+
 .entry-auth {
   max-width: 33rem;
   margin: clamp(.75rem, 4vw, 3rem) auto;
@@ -105,7 +90,7 @@
 
 @media (max-width: 36rem) {
   .directory-index { grid-template-columns: 1fr; margin-block: 1.15rem 1.5rem; row-gap: .9rem; }
-  .directory-index li a { min-height: 2.75rem; }
+  .directory-index li a { min-height: 2.75rem; padding-block: .6rem; }
   .listing-rows li { grid-template-columns: 1fr; gap: .15rem; }
 }
 
