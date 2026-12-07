@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,6 +136,13 @@ func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 	if a.config.Mailer == nil {
 		a.problem(w, http.StatusServiceUnavailable, u, "Email sign-in is unavailable.", "/login")
 		return
+	}
+	if a.secure {
+		if wait := a.loginLimit.reserve(email, time.Now()); wait > 0 {
+			w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+			a.problem(w, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", "/login")
+			return
+		}
 	}
 	secret, _, err := newToken()
 	token := secret + "." + tokenEncoding.EncodeToString([]byte(email))

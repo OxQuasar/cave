@@ -1,0 +1,7 @@
+sudocave.com {
+	reverse_proxy 127.0.0.1:8080
+}
+
+preview.sudocave.com {
+	reverse_proxy 127.0.0.1:8081
+}

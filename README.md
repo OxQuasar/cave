@@ -67,6 +67,8 @@ The smoke script requires Python 3 and a local Compose stack started with `CAVE_
 
 ## Boundaries and deployment
 
+For the single-server deployment, see [the VPS runbook](deploy/README.md).
+
 - Trusted handlers and the preview listener share a binary, not a web origin. Route separate hostnames to the two listeners. In production put both behind TLS, set `CAVE_APP_URL` and `CAVE_PREVIEW_URL` to their public origins, provide a random 32-byte hex `CAVE_PREVIEW_KEY`, and replace the test inbox with an SMTP relay (`CAVE_SMTP_ADDR`, `CAVE_MAIL_FROM`, `CAVE_SMTP_STARTTLS=true`, optional `CAVE_SMTP_USER` and `CAVE_SMTP_PASSWORD`). The app binds `CAVE_APP_ADDR` and `CAVE_PREVIEW_ADDR` and connects using `CAVE_DATABASE_URL`. Do not log login or preview grant URLs. See [preview constraints](internal/preview/README.md).
 - Draft tools borrow the Nous tool contract, exact-match editing, and turn-loop design. They operate only on the authorized revision’s file map. User code is static HTML/CSS/JS, uses relative asset URLs, and is never executed by Go. Chat stores user-facing messages; tool traces are not retained between runs.
 - Review uses a saved revision and rejects stale approvals. There is no automatic merge: an author can inspect and restart a stale draft from the latest published revision, then reapply edits. App review is independent of developer Git branches.

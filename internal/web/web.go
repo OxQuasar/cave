@@ -44,6 +44,7 @@ type app struct {
 	secure               bool
 	openAIKeys           openAIKeys
 	keyChanges           sync.Mutex // Orders key saves against session revocation.
+	loginLimit           loginLimiter
 }
 
 type view struct {

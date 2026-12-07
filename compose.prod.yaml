@@ -1,0 +1,39 @@
+name: sudocave
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Containerfile
+    restart: unless-stopped
+    env_file:
+      - /etc/cave/app.env
+      - /etc/cave/admin.env
+      - /etc/cave/smtp.env
+    environment:
+      CAVE_APP_ADDR: :8080
+      CAVE_PREVIEW_ADDR: :8081
+      CAVE_AI_PROVIDER: off
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    env_file: /etc/cave/db.env
+    environment:
+      POSTGRES_DB: cave
+      POSTGRES_USER: cave
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cave -d cave"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - db:/var/lib/postgresql/data
+
+volumes:
+  db:
