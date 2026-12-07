@@ -1,4 +1,7 @@
-{{define "head"}}{{$manual := or (eq .Screen "home") (eq .Screen "directory")}}<!doctype html>
+{{define "head"}}
+{{- $auth := eq .Screen "login" "loginSent" "confirmLogin" -}}
+{{- $manual := or (eq .Screen "home" "directory") $auth -}}
+<!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
 <head>
   <meta charset="utf-8">
@@ -7,7 +10,7 @@
   <title>{{.Title}}{{if ne .Title "Cave"}} · Cave{{end}}</title>
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
-  {{if or (eq .Screen "home") (eq .Screen "directory") (eq .Screen "agentGuide") (eq .Screen "login") (eq .Screen "loginSent") (eq .Screen "confirmLogin") (eq .Screen "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
+  {{if or $manual (eq .Screen "agentGuide" "problem")}}<link rel="stylesheet" href="/static/entry.css">{{end}}
   {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>

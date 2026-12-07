@@ -31,7 +31,7 @@ func TestUILanguagePreference(t *testing.T) {
 		{"zh-CN;q=0.3,en;q=0.8", "en"},
 	} {
 		w := get("/login", tt.accept, nil)
-		if w.Code != http.StatusOK || w.Header().Get("Content-Language") != tt.language || !strings.Contains(w.Body.String(), `<html lang="`+tt.language+`">`) {
+		if w.Code != http.StatusOK || w.Header().Get("Content-Language") != tt.language || !strings.Contains(w.Body.String(), `<html lang="`+tt.language+`" class="manual-page">`) {
 			t.Errorf("Accept-Language %q: status %d, content-language %q", tt.accept, w.Code, w.Header().Get("Content-Language"))
 		}
 	}

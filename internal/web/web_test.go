@@ -140,6 +140,10 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `一个属于自己的主页。`, `class="landing-action" href="/login">登录</a>`}},
 		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`class="landing-action" href="/personal">Open my homepage</a>`}},
 		{"directory", view{Title: "Communities", Screen: "directory", Data: directoryView{}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-communities" href="/directory" aria-current="page">Communities</a>`, `href="/personal">My Home</a>`, `id="recent-projects"`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
+		{"login", view{Screen: "login", Next: "agent"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `method="post" action="/login"`, `name="next" value="agent"`, `type="email" name="email"`}},
+		{"loginSent", view{Screen: "loginSent", Lang: chinese}, []string{`CAVE(1)`, `查看收件箱`, `class="entry-followup" href="/login"`}},
+		{"confirmLogin", view{Screen: "confirmLogin", Data: loginConfirmation{}}, []string{`CAVE(1)`, `method="post" action="/login/confirm"`, `type="hidden" name="token"`}},
+		{"problem", view{Screen: "problem", Title: "Not Found"}, []string{`class="brand-mark"`, `href="/static/entry.css"`, `Not Found`}},
 		{"board", view{User: user, Data: boardView{Page: page, Path: "/shared/hacker-house", Admin: true, LiveURL: "http://127.0.0.1:8081/live/hacker-house/", Projects: []store.Project{
 			{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"},
 		}}}, []string{`src="http://127.0.0.1:8081/live/hacker-house/"`, `sandbox="allow-scripts"`, `action="/shared/hacker-house/projects"`, `action="/shared/hacker-house/projects/project"`, `action="/shared/hacker-house/projects/project/hide"`, `&lt;img`}},
@@ -159,7 +163,12 @@ func TestTrustedShellTemplates(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := buf.String()
-			if manual := tt.name == "home" || tt.name == "directory"; strings.Contains(body, `class="manual-page"`) != manual {
+			manual := false
+			switch tt.name {
+			case "home", "directory", "login", "loginSent", "confirmLogin":
+				manual = true
+			}
+			if strings.Contains(body, `class="manual-page"`) != manual {
 				t.Errorf("expected manual theme: %t", manual)
 			}
 			for _, want := range tt.want {

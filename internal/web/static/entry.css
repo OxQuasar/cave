@@ -1,4 +1,4 @@
-/* Shared Unix manual styling for the landing page and Communities. */
+/* Shared Unix manual styling for public entry screens. */
 .manual-page {
   color-scheme: dark;
   --bg: #101010;
@@ -20,7 +20,7 @@
 .manual-page :focus-visible { outline-color: var(--signal); }
 .manual-page ::selection { background: var(--signal); color: var(--bg); }
 .manual-page main { padding-block: clamp(2.3rem, 7vh, 4rem) 3rem; }
-.landing-intro h1, .directory > h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }
+.manual-page main h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }
 .landing-intro p { max-width: 57ch; margin-top: 1rem; color: var(--muted); line-height: 1.6; }
 .landing-action {
   display: inline-block;
@@ -86,7 +86,24 @@
 .entry-form button { justify-self: start; margin-top: .45rem; }
 .entry-followup { margin-top: .8rem; }
 
-:lang(zh) .entry-auth h1 { letter-spacing: -.015em; }
+.entry-auth h1:where(:lang(zh)) { letter-spacing: -.015em; }
+
+.manual-page .entry-auth { margin: 0; border: 0; padding: 0; }
+.manual-page .entry-auth p { color: var(--muted); }
+.manual-page .entry-auth strong { color: var(--text); }
+.manual-page .entry-form {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.manual-page .entry-form input[type="email"] { border-radius: 0; }
+.manual-page .entry-form button {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--signal);
+  font-family: inherit;
+}
 
 @media (max-width: 36rem) {
   .directory-index { grid-template-columns: 1fr; margin-block: 1.15rem 1.5rem; row-gap: .9rem; }
