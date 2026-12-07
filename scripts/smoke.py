@@ -648,9 +648,13 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
           "forum must use a generated alias and show post bodies as text")
     my_home = author.page("/personal")
     check(my_home.link("Settings") == settings, "My Home is missing the alias settings tab")
-    for markup in (my_home, author.page(settings), admin.page(BOARD)):
+    for markup in (author.page(settings), admin.page(BOARD)):
         check(not markup.attrs("html", **{"class": "manual-page"}),
-              "Hacker House and personal pages should keep their existing theme")
+              "Hacker House board and personal settings should keep their existing theme")
+    for markup in (my_home, author.page(my_home.link("Open private editor")),
+                   author.page(author.page(BOARD).link("Open shared-page editor"))):
+        check(markup.attrs("html", **{"class": "manual-page"}) and markup.attrs("iframe", **{"data-draft-frame": None}),
+              "personal and shared editing surfaces should have the manual theme and a draft preview")
     for viewer, label_text in ((author, "Edit shared page"), (admin, "Review page proposals")):
         markup = viewer.page(viewer.page(forum).link(label_text))
         check(markup.attrs("html", **{"class": "manual-page"}),

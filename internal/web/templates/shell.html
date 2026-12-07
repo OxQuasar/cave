@@ -1,7 +1,7 @@
 {{define "head"}}
-{{- $manual := not .PersonalTab -}}
-{{- if and $manual (eq .Screen "board" "editor" "proposals" "review") -}}
-  {{- $manual = and (ne .Data.Page.Slug "hacker-house") (ne .Data.Page.Kind "personal") -}}
+{{- $manual := or (not .PersonalTab) (eq .Screen "personal") -}}
+{{- if eq .Screen "board" "proposals" "review" -}}
+  {{- $manual = ne .Data.Page.Slug "hacker-house" -}}
 {{- end -}}
 <!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
@@ -45,7 +45,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if eq .Screen "editor"}} class="editor-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>
