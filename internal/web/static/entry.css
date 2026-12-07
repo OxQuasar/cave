@@ -75,6 +75,13 @@
 }
 .directory-index a { display: inline-block; padding-block: .65rem; color: var(--signal); font-size: .95rem; }
 
+.users-list { border-top: 1px solid var(--border); }
+.users-list li { display: flex; align-items: baseline; gap: .55rem; padding-block: .5rem; font-size: .9rem; }
+.users-list a { flex: none; max-width: 55%; color: var(--signal); }
+.users-list a, .user-intro { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-intro { min-width: 0; color: var(--muted); }
+.users-nav { margin-top: 1rem; }
+
 .entry-auth { max-width: 33rem; }
 .auth-back, .entry-followup { display: inline-block; font-size: .94rem; }
 .auth-back { margin-bottom: 1.5rem; }

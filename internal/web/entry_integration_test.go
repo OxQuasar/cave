@@ -66,8 +66,24 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 			t.Fatalf("%s: status %d, redirect %q", action, w.Code, w.Header().Get("Location"))
 		}
 	}
+	usersPage := func() string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, origin+usersPath, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("public Users page: HTTP %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	link := `href="/members/` + applicant.ID + `"`
+	if body := usersPage(); strings.Contains(body, link) || strings.Contains(body, "Hello Cave") || strings.Contains(body, applicantEmail) {
+		t.Fatal("Users page exposed a pending applicant")
+	}
 	post("approve", rootPath+"?result=mail-failed")
 	post("retry", rootPath+"?result=mail-unavailable")
+	if body := usersPage(); !strings.Contains(body, link+`>新成员</a><span aria-hidden="true">|</span><span class="user-intro">Hello Cave</span>`) || strings.Contains(body, applicantEmail) {
+		t.Fatal("Users page should show the approved profile without the sign-in email")
+	}
 	q, err := st.Entries(ctx)
 	if err != nil || len(q.Pending) != 0 || len(q.Unsent) != 1 || q.Unsent[0].UserID != applicant.ID || attempts != 1 {
 		t.Fatalf("failed mail should stay in the retry queue without a duplicate send: %+v, %d, %v", q, attempts, err)

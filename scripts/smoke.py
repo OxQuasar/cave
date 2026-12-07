@@ -779,8 +779,9 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     check(any(text == "Sign in" and href == "/login" for text, href in landing.links)
           and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
     check(("Communities", "/directory") in landing.links and landing.link("Hacker House") == BOARD
-          and landing.link("Forum") == "/forum" and not landing.attrs("h2", id="recent-projects"),
-          "landing should link directly to Forum and Communities")
+          and landing.link("Forum") == "/forum" and landing.link("Users") == "/users"
+          and not landing.attrs("h2", id="recent-projects"),
+          "landing should link directly to Forum, Users and Communities")
     for lang, home_label, communities_label, about_label in (
             ("zh-CN", "我的主页", "社区", "关于 Cave"), ("en", "My Home", "Communities", "About Cave")):
         directory = guest.page("/directory?lang=" + lang)

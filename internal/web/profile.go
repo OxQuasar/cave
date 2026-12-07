@@ -1,13 +1,45 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-const accountPath = personalPath + "/settings"
+const (
+	accountPath  = personalPath + "/settings"
+	usersPath    = "/users"
+	usersPerPage = 50
+)
+
+type usersView struct {
+	Profiles   []store.Profile
+	Prev, Next string
+}
+
+func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
+	n, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 31)
+	if err != nil || n < 0 || n%usersPerPage != 0 {
+		n = 0
+	}
+	profiles, err := a.store.PublicProfiles(r.Context(), usersPerPage+1, int(n))
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	data := usersView{Profiles: profiles}
+	if n > 0 {
+		data.Prev = fmt.Sprintf("%s?offset=%d", usersPath, n-usersPerPage)
+	}
+	if len(profiles) > usersPerPage {
+		data.Profiles = profiles[:usersPerPage]
+		data.Next = fmt.Sprintf("%s?offset=%d", usersPath, n+usersPerPage)
+	}
+	a.render(w, r, http.StatusOK, "users", view{Title: requestLanguage(r).T("Users", "用户"), User: u, Data: data})
+}
 
 func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User) {
 	id := r.PathValue("userID")

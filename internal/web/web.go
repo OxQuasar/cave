@@ -87,6 +87,7 @@ func New(s *store.Store, c Config) http.Handler {
 	a.registerForum(mux)
 	mux.HandleFunc("GET "+accountPath, a.route(true, a.accountSettings))
 	mux.HandleFunc("POST "+accountPath, a.route(true, a.saveProfile))
+	mux.HandleFunc("GET "+usersPath, a.route(false, a.users))
 	mux.HandleFunc("GET /members/{userID}", a.route(false, a.memberProfile))
 	mux.HandleFunc("GET /help/agent", a.route(false, func(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.render(w, r, http.StatusOK, "agentGuide", view{Title: requestLanguage(r).T("Agent API guide", "Agent API 指南"), User: u})
