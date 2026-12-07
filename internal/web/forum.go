@@ -32,6 +32,7 @@ func (a *app) registerForum(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+forumPath+"/posts", a.route(true, a.addForumPost))
 	mux.HandleFunc("POST "+forumPath+"/{postID}/comments", a.forumAction(a.addForumComment))
 	mux.HandleFunc("POST "+forumPath+"/{postID}/like", a.forumAction(a.setForumLike))
+	mux.HandleFunc("POST "+forumPath+"/{postID}/delete", a.forumAction(a.deleteForumPost))
 	mux.HandleFunc("POST "+forumPath+"/{postID}/hide", a.forumAction(a.hideForumItem))
 	mux.HandleFunc("POST "+forumPath+"/{postID}/comments/{commentID}/hide", a.forumAction(a.hideForumItem))
 	mux.HandleFunc("GET /shared/"+store.ForumSlug, func(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +194,24 @@ func (a *app) setForumLike(w http.ResponseWriter, r *http.Request, u store.User)
 		return
 	}
 	http.Redirect(w, r, forumPath+"/"+r.PathValue("postID"), http.StatusSeeOther)
+}
+
+func (a *app) deleteForumPost(w http.ResponseWriter, r *http.Request, u store.User) {
+	postID := r.PathValue("postID")
+	back := forumPath + "/" + postID
+	if !readForm(w, r) || r.PostForm.Get("confirmation") != "delete" {
+		a.problem(w, r, http.StatusBadRequest, u, "Confirm that you want to delete this post.", back)
+		return
+	}
+	p, err := a.forumPage(r)
+	if err == nil {
+		err = a.store.DeleteForumPost(r.Context(), p.ID, postID, u.ID)
+	}
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, forumPath, http.StatusSeeOther)
 }
 
 func (a *app) hideForumItem(w http.ResponseWriter, r *http.Request, u store.User) {

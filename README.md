@@ -22,7 +22,7 @@ On the **AI settings** tab, paste just `tokens.access_token` from your local `~/
 
 Hacker House admins see **Admin** (proposal queue), **AI settings**, and a floating chat on the board. Admin chat on a shared page requires the same personal credential used in My Home and never uses Cave’s default provider. Chat edits the admin’s private shared-page draft; submitting and approving the pinned revision are still explicit actions.
 
-Anyone can read **Forum**. Signed-in members can publish plain-text posts, comment, and like or unlike a post. **My Home → Settings** lets members set their public alias, which also updates the byline on older posts and comments. Cave never uses the sign-in address as a byline. The seeded admin can hide posts and comments. Edits to the shared forum introduction still go through the page proposal workflow.
+Anyone can read **Forum**. Signed-in members can publish plain-text posts, comment, and like or unlike a post. Authors can permanently delete their own posts along with the thread’s comments and likes. **My Home → Settings** lets members set their public alias, which also updates the byline on older posts and comments. Cave never uses the sign-in address as a byline. The seeded admin can hide posts and comments. Edits to the shared forum introduction still go through the page proposal workflow.
 
 Only paste a token into a Cave instance you trust. Cave keeps credentials in server memory, not in the database or chat history. It does not refresh Codex tokens. Paste a fresh token after expiry, sign-out, or restart. Do not capture credential form bodies in proxies or observability tools.
 

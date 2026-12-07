@@ -690,6 +690,31 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     author.post(thread + "/comments", reply, 404)
     author.post(thread + "/like", {"like": "yes"}, 404)
 
+    # Exercise deletion separately from moderation, with dependent rows present.
+    fields["title"] += " to delete"
+    thread = author.post(forum + "/posts", fields)
+    other.post(thread + "/comments", reply, location=thread + "#comments")
+    other.post(thread + "/like", {"like": "yes"}, location=thread)
+    delete = thread + "/delete"
+    chinese_thread = author.page(thread + "?lang=zh-CN")
+    check(author.page(thread + "?lang=en").attrs("form", action=delete, method="post")
+          and "确认删除" in chinese_thread.text
+          and chinese_thread.attrs("input", name="confirmation", value="delete")
+          and not other.page(thread).attrs("form", action=delete)
+          and not admin.page(thread).attrs("form", action=delete)
+          and not guest.page(thread).attrs("form", action=delete), "only the author should see the delete form")
+    confirmed = {"confirmation": "delete"}
+    guest.post(delete, confirmed, 401)
+    other.post(delete, confirmed, 404)
+    admin.post(delete, confirmed, 404)
+    author.post(delete, confirmed, 403, origin=False)
+    author.post(delete, {}, 400)
+    guest.get(thread)
+    author.post(delete, confirmed, location=forum)
+    guest.get(thread, 404)
+    check(fields["title"] not in guest.page(forum).text, "deleted post is still listed")
+    author.post(delete, confirmed, 404)
+
 
 def smoke(app_url, preview_url, mailpit_url, admin_email):
     guest, admin, author, other = [HTTP(app_url, session=True) for _ in range(4)]

@@ -46,6 +46,14 @@
             {{else}}<button type="submit" name="like" value="yes">{{.Lang.T "Like" "点赞"}}</button>{{end}}
           </form>
         {{end}}
+        {{if and .User.ID (eq .User.ID $post.Author.ID)}}
+          <details><summary>{{.Lang.T "Delete post" "删除帖子"}}</summary>
+            <form class="stack" method="post" action="/forum/{{$post.ID}}/delete">
+              <label class="checkbox"><input type="checkbox" name="confirmation" value="delete" required> {{.Lang.T "Permanently delete this post and all its comments and likes." "永久删除此帖子及其所有评论和点赞。"}}</label>
+              <div><button type="submit" class="danger">{{.Lang.T "Confirm deletion" "确认删除"}}</button></div>
+            </form>
+          </details>
+        {{end}}
         {{if .Data.Admin}}
           <details><summary>{{.Lang.T "Moderate post" "管理帖子"}}</summary>
             <form method="post" action="/forum/{{$post.ID}}/hide"><button type="submit">{{.Lang.T "Hide post" "隐藏帖子"}}</button></form>

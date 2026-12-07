@@ -96,6 +96,28 @@ func (s *Store) SetForumLike(ctx context.Context, pageID, postID, userID string,
 	})
 }
 
+// DeleteForumPost only removes a post belonging to the signed-in author.
+func (s *Store) DeleteForumPost(ctx context.Context, pageID, postID, authorID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		// Lock the parent before removing children: replies and likes take a
+		// shared lock on the same row, so none can slip in during deletion.
+		var id string
+		err := tx.QueryRowContext(ctx, `SELECT id::text FROM forum_posts
+			WHERE page_id = $1 AND id = $2 AND author_id = $3 FOR UPDATE`, pageID, postID, authorID).Scan(&id)
+		if err != nil {
+			return lookupError(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM forum_comments WHERE post_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM forum_likes WHERE post_id = $1`, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `DELETE FROM forum_posts WHERE id = $1`, id)
+		return changed(result, err, ErrNotFound)
+	})
+}
+
 // The handler authorizes the admin before either moderation operation. Both
 // updates still scope the target to the requested page (and comment's post).
 func (s *Store) HideForumPost(ctx context.Context, pageID, postID string) error {
