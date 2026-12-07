@@ -39,10 +39,7 @@
         </ul>
       </section>
       <section aria-labelledby="directory-tools">
-        <h2 id="directory-tools" class="bilingual-title">
-          <span lang="zh-CN">Agent 工具</span>
-          <span lang="en">Agent tools</span>
-        </h2>
+        <h2 id="directory-tools"><span lang="en">Agent tools</span> <span lang="zh-CN">工具</span></h2>
         <ul>
           <li><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Pair a local agent" "连接本地 Agent"}}</a></li>
           <li><a href="{{if .User.ID}}/personal/ai-settings{{else}}/login?next=settings{{end}}">{{.Lang.T "AI settings" "AI 设置"}}</a></li>
