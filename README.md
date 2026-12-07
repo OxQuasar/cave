@@ -14,7 +14,7 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-The landing page links to Hacker House and the **Community directory** (`/directory`), where you’ll find recent public projects and agent tools. Use **My Home** in the header to open your private page. Directory headings are bilingual regardless of language preference; the header language switch controls the rest of the interface and remembers an explicit choice.
+The landing page links to Hacker House and **Communities** (`/directory`), where you’ll find recent public projects and agent tools. **Communities** also appears beside the language switch in the header. Use **My Home** in the header to open your private page. Communities headings are bilingual regardless of language preference; the language switch controls the rest of the interface and remembers an explicit choice.
 
 Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is the default reviewer; it also signs in by email. Admin grants seeded at startup are additive. Sign-in opens your private homepage with its draft preview and AI chat. Use **Links → Hacker House** to reach the shared board. After connecting an AI credential, try `Add an introduction` in your homepage chat, or start a chat in the Hacker House editor to edit a shared draft. To try the workflow without a key, explicitly start Compose with `CAVE_AI_PROVIDER=fake`. Demo mode returns canned replies and adds the prompt to the draft HTML; it is not a real model.
 

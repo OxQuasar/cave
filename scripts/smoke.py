@@ -636,17 +636,21 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
     landing = guest.page("/")
     check(any(text == "Sign in" and href == "/login" for text, href in landing.links)
           and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
-    check(landing.link("Community directory") == "/directory" and landing.link("Hacker House") == BOARD
-          and not landing.attrs("h2", id="recent-projects"), "landing should link to, not embed, the directory")
-    for lang, home_label in (("zh-CN", "我的主页"), ("en", "My Home")):
+    check(("Communities", "/directory") in landing.links and landing.link("Hacker House") == BOARD
+          and not landing.attrs("h2", id="recent-projects"), "landing should link to, not embed, Communities")
+    for lang, home_label, communities_label in (("zh-CN", "我的主页", "社区"), ("en", "My Home", "Communities")):
         directory = guest.page("/directory?lang=" + lang)
         check(directory.link(home_label) == "/personal" and directory.attrs("h2", id="recent-projects"),
-              "public directory is missing My Home or recent projects")
-        for zh, en in (("社区目录", "Community directory"), ("社区", "Community"),
+              "Communities is missing My Home or recent projects")
+        header = Markup(directory.text.split('</header>', 1)[0].encode())
+        check(header.link(communities_label) == "/directory" and not header.attrs("a", href=BOARD)
+              and header.links.index((communities_label, "/directory")) + 1
+              == next(i for i, (text, _) in enumerate(header.links) if text == "English"),
+              "header should show Communities beside the language switch, without a direct community link")
+        for zh, en in (("社区", "Communities"), ("社区", "Community"),
                        ("最近发布的项目", "Recent projects")):
-            chinese = directory.text.find(f'<span lang="zh-CN">{zh}</span>')
-            english = directory.text.find(f'<span lang="en">{en}</span>')
-            check(0 <= chinese < english, f"{lang}: expected {zh} above {en}")
+            heading_pair = rf'<span lang="zh-CN">{zh}</span>\s*<span lang="en">{en}</span>'
+            check(re.search(heading_pair, directory.text), f"{lang}: expected {zh} above {en}")
         check('<h2 id="directory-tools"><span lang="en">Agent tools</span> <span lang="zh-CN">工具</span></h2>'
               in directory.text, f"{lang}: expected one Agent tools heading with 工具 inline")
         directory_links = {href for _, href in directory.links}

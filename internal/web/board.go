@@ -37,7 +37,7 @@ func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	a.render(w, r, http.StatusOK, "directory", view{
-		Title: requestLanguage(r).T("Community directory", "社区目录"), User: u, Data: directoryView{Projects: projects},
+		Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: directoryView{Projects: projects},
 	})
 }
 
