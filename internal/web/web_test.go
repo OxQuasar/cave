@@ -181,6 +181,13 @@ func TestTrustedShellTemplates(t *testing.T) {
 			if strings.Contains(body, `class="manual-page"`) != wantManual || strings.Contains(body, `href="/static/entry.css"`) != wantManual {
 				t.Errorf("expected manual theme and stylesheet: %t", wantManual)
 			}
+			brand := "Cave"
+			if wantManual {
+				brand = "CAVE(1)"
+			}
+			if strings.Count(body, `<span class="brand-mark" aria-hidden="true"></span>`+brand+`</a>`) != 1 {
+				t.Errorf("expected one Cave arch immediately before %s", brand)
+			}
 			for _, want := range tt.want {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)

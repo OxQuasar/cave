@@ -19,6 +19,8 @@
 .manual-page:has(.editor-main) .site-header nav { max-width: 74rem; }
 .manual-page .personal-body .site-header nav { max-width: none; }
 .manual-page .brand { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
+.manual-page .brand-mark { width: 1.25rem; }
+.manual-page .brand-mark::before, .manual-page .brand-mark::after { border-width: 1px 1px 0; }
 .manual-page :is(.nav-links a, .header-tools a, .nav-action) { font-family: var(--mono); }
 .manual-page :focus-visible { outline-color: var(--signal); }
 .manual-page ::selection { background: var(--signal); color: var(--bg); }

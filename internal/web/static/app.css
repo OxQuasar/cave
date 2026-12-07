@@ -67,12 +67,12 @@ hr { margin: 1.3rem 0; border: 0; border-top: 1px solid var(--border); }
 .site-header { border-top: 3px solid var(--rule); border-bottom: 1px solid var(--border); }
 .site-header nav { display: flex; align-items: center; gap: clamp(1rem, 2.4vw, 2.25rem); min-height: 3.7rem; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--rule); text-decoration: none; font: 700 2rem/1 var(--serif); letter-spacing: -.07em; }
-.brand-mark { display: inline-block; position: relative; width: 1.65rem; height: 1.65rem; background: var(--rule); border-radius: .15rem; }
+.brand-mark { display: inline-block; position: relative; flex: none; width: 1.65rem; aspect-ratio: 1; background: var(--rule); border-radius: .15rem; }
 .brand-mark::before, .brand-mark::after {
-  position: absolute; content: ""; bottom: .3rem; left: .29rem; right: .29rem; height: .96rem;
+  position: absolute; content: ""; bottom: 18%; left: 18%; right: 18%; height: 58%;
   border: 1.6px solid var(--bg); border-bottom: 0; border-radius: 55% 55% 0 0;
 }
-.brand-mark::after { left: .55rem; right: .55rem; height: .68rem; }
+.brand-mark::after { left: 33%; right: 33%; height: 41%; }
 .nav-links, .header-tools, .language-switch { display: flex; align-items: center; }
 .nav-links { gap: clamp(.75rem, 1.5vw, 1.45rem); flex-wrap: wrap; }
 .nav-links a, .nav-communities, .nav-action, .language-switch a { display: inline-block; white-space: nowrap; font: 500 .86rem/1.4 var(--sans); }
