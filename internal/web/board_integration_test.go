@@ -1,0 +1,186 @@
+package web
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/ai"
+	"github.com/OxQuasar/cave/internal/chatrun"
+	"github.com/OxQuasar/cave/internal/preview"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func TestBoardAdminPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const adminEmail, peerEmail = "board-admin@example.test", "peer-admin@example.test"
+	for _, email := range []string{adminEmail, peerEmail} {
+		if err := st.Seed(ctx, email); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login := func(email string) (string, store.User) {
+		t.Helper()
+		cookie, hash, err := newToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		loginHash := []byte(email)
+		if err := st.CreateLogin(ctx, email, loginHash, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		u, err := st.ConsumeLogin(ctx, loginHash, hash, nil, now, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cookie, u
+	}
+	admin, adminUser := login(adminEmail)
+	peer, _ := login(peerEmail)
+	member, memberUser := login("board-member@example.test")
+	p, err := st.GetPageBySlug(ctx, "hacker-house")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin, previewOrigin = "https://cave.example", "https://preview.example"
+	pv, err := preview.New(st, origin, previewOrigin, bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "sk-proj-board-test-do-not-echo"
+	defaults, overrides := 0, 0
+	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Provider: func(string) ai.Provider {
+		defaults++
+		return ai.Fake{}
+	}}
+	h := New(st, Config{AppURL: origin, PreviewURL: previewOrigin, PreviewLink: pv.Link, DefaultAIProfile: "fake", Chat: svc.ServeRun,
+		openAIProvider: func(got string) ai.Provider {
+			if got != key {
+				t.Fatal("run did not select the signed-in admin's credential")
+			}
+			overrides++
+			return ai.Fake{}
+		}})
+	request := func(cookie, method, path, format, payload, selection string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, origin+path, strings.NewReader(payload))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", format)
+		r.Header.Set("X-Cave-AI-Selection", selection)
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status || strings.Contains(w.Body.String()+w.Header().Get("Location"), key) {
+			t.Fatalf("%s %s: status %d, want %d and no credential leak", method, path, w.Code, status)
+		}
+		return w
+	}
+	get := func(cookie, path string, status int) string {
+		return request(cookie, "GET", path, "", "", "", status).Body.String()
+	}
+	post := func(cookie, path string, form url.Values, status int) string {
+		return request(cookie, "POST", path, "application/x-www-form-urlencoded", form.Encode(), "", status).Header().Get("Location")
+	}
+	const prompt = "Private admin draft test marker"
+	run := func(cookie, path, selection string, status int) string {
+		return request(cookie, "POST", path, "application/json", `{"prompt":"`+prompt+`"}`, selection, status).Body.String()
+	}
+	board := sharedPath(p.Slug)
+	for _, cookie := range []string{"", member} {
+		body := get(cookie, board+"?panel=settings", 200)
+		for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
+			if strings.Contains(body, private) {
+				t.Fatalf("non-admin board exposed %s", private)
+			}
+		}
+	}
+	post(member, board+"/openai-key", url.Values{"api_key": {key}}, 403)
+	post(member, board+"/codex-token/remove", nil, 403)
+	post(member, "/pages/"+p.ID+"/threads?from=board", nil, 403)
+	memberThread, err := st.NewThread(ctx, p.ID, memberUser.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(member, board+threadPath(memberThread.ID)+"/run", "", 403)
+
+	body := get(admin, board, 200)
+	thread, err := st.DefaultThread(ctx, p.ID, adminUser.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminRun := board + threadPath(thread.ID) + "/run"
+	for _, want := range []string{`id="board-admin"`, `id="board-ai-settings"`, `<details class="chat-dock" open>`, `action="` + adminRun + `"`, "data-draft-frame"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("admin board missing %s", want)
+		}
+	}
+	run(admin, adminRun, "", 412)
+	run(admin, threadPath(thread.ID)+"/run", "", 412) // Generic route cannot bypass BYOK.
+	run(peer, adminRun, "", 404)
+	get(peer, board+"?thread="+thread.ID, 404)
+	run(admin, "/shared/wrong"+threadPath(thread.ID)+"/run", "", 404)
+
+	query := "?thread=" + thread.ID
+	if got := post(admin, board+"/openai-key"+query, url.Values{"api_key": {key}}, 303); got != board+"?panel=settings&thread="+thread.ID {
+		t.Fatalf("credential redirect = %q", got)
+	}
+	body = get(admin, board+"?panel=settings&thread="+thread.ID, 200)
+	_, tail, _ := strings.Cut(body, `data-ai-selection="`)
+	selection, _, _ := strings.Cut(tail, `"`)
+	if selection == "" || selection == defaultChatProvider || !strings.Contains(body, "data-auto-open") {
+		t.Fatal("board did not reconnect the active chat to the saved credential")
+	}
+	if !strings.Contains(get(admin, personalPath, 200), `data-ai-selection="`+selection+`"`) {
+		t.Fatal("My Home did not use the same session credential")
+	}
+	peerBoard := get(peer, board, 200)
+	if strings.Contains(peerBoard, selection) || !strings.Contains(peerBoard, "No AI credential connected") {
+		t.Fatal("credential leaked across admin sessions")
+	}
+	if stream := run(admin, adminRun, selection, 200); !strings.Contains(stream, "event: preview_updated") || !strings.Contains(stream, "event: done") {
+		t.Fatal("BYOK run did not update the draft and finish")
+	}
+	if overrides == 0 || defaults != 0 {
+		t.Fatalf("admin chat selected override %d times, default %d times", overrides, defaults)
+	}
+	d, err := st.GetDraft(ctx, p.ID, adminUser.ID)
+	if err != nil || d.BaseID == d.HeadID {
+		t.Fatalf("admin draft was not changed: %v", err)
+	}
+	live, err := st.GetPage(ctx, p.ID)
+	if err != nil || live.LiveID != p.LiveID {
+		t.Fatalf("chat changed the live page: %v", err)
+	}
+	if !strings.Contains(get(admin, board+query, 200), prompt) || strings.Contains(get(peer, board, 200), prompt) {
+		t.Fatal("chat transcript was not private to the editing admin")
+	}
+	form := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "thread_id": {thread.ID}}
+	if got := post(admin, "/pages/"+p.ID+"/draft/submit?from=board", form, 303); got != board+query+"&notice=submitted" {
+		t.Fatalf("submit redirect = %q", got)
+	}
+	if !strings.Contains(get(peer, board, 200), d.HeadID) {
+		t.Fatal("submitted revision did not reach the other admin's proposal queue")
+	}
+	queue, err := st.Proposals(ctx, p.ID, adminUser.ID)
+	if err != nil || len(queue) != 1 {
+		t.Fatalf("expected one pinned proposal: %v", err)
+	}
+	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	before := overrides
+	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your draft is out of date") || overrides != before {
+		t.Fatal("stale draft was not blocked before invoking the provider")
+	}
+	post(admin, board+"/openai-key/remove"+query, nil, 303)
+	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "No AI credential is connected") {
+		t.Fatal("removing the credential did not block further runs")
+	}
+}

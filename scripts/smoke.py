@@ -570,8 +570,7 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid shared editor link")
     page = editor.removesuffix("/editor")
     page_id = page.split("/")[2]
-    proposals = admin.page(BOARD).link("Review proposals")
-    check(proposals == page + "/proposals", "wrong admin proposal list")
+    proposals = page + "/proposals"
     author.get(proposals, 403)
     live = preview.local_path(live_url)
     before = preview.get(live)
@@ -590,15 +589,20 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     check(submit(author, thread, page, head2) == base, "candidates did not share the same live base")
     check(preview.get(live) == before, "the later run or submission changed the live page")
 
-    queue = admin.page(proposals)
+    queue = admin.page(BOARD)
     review1 = queue.link(f"Review revision {head1}")
     review2 = queue.link(f"Review revision {head2}")
-    check(all(re.fullmatch(f"{proposals}/{UUID}", path) for path in (review1, review2))
+    check(all(re.fullmatch(f"{proposals}/{UUID}", urlsplit(path).path)
+              and parse_qs(urlsplit(path).query).get("from") == ["board"] for path in (review1, review2))
           and review1 != review2, "invalid proposal review links")
     approve = {"decision": "approve"}
     author.get(review1, 403)
     author.post(review1, approve, 403)
     review = admin.page(review1)
+    queue_return = review.link("Back to proposals")
+    check(urlsplit(queue_return).path == BOARD and parse_qs(urlsplit(queue_return).query).get("panel") == ["admin"]
+          and admin.page(queue_return).attrs("dialog", id="board-admin", **{"data-auto-open": None}),
+          "review did not return to the Community Admin popup")
     check(first in review.text and second not in review.text and "index.html" in review.text,
           "review diff/source did not show the original submitted change")
     grant = review.attr("iframe", "src", title="Pinned proposal preview")
@@ -667,8 +671,12 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
 
     print("  sign-in and replay (admin first)", flush=True)
     login(admin, mailpit, admin_email)
-    check(any(text == "Review proposals" for text, _ in admin.page(BOARD).links),
-          f"{admin_email} is not the seeded Hacker House admin")
+    admin_board = admin.page(BOARD)
+    for panel in ("board-admin", "board-ai-settings"):
+        check(admin_board.attrs("dialog", id=panel) and not board.attrs("dialog", id=panel),
+              f"{panel} should only appear for the seeded admin {admin_email}")
+    check(admin_board.attrs("details", **{"class": "chat-dock", "open": None})
+          and not board.attrs("details", **{"class": "chat-dock"}), "only the admin should get a board chat")
     author_email = f"smoke-author-{run_id}@cave.test"
     login(author, mailpit, author_email)
     login(other, mailpit, f"smoke-other-{run_id}@cave.test")

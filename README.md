@@ -20,6 +20,8 @@ Sign in with any test email by opening its link in Mailpit. `admin@cave.test` is
 
 On the **AI settings** tab, paste just `tokens.access_token` from your local `~/.codex/auth.json` into **Codex OAuth access token**. Do not paste the whole file or a refresh token. For API billing instead, use the separate **OpenAI API key** field. Either credential lets chat edit private and shared drafts; shared edits still need admin approval. Only one credential is active per Cave sign-in, and Cave does not silently fall back if OpenAI rejects it.
 
+Hacker House admins see **Admin** (proposal queue), **AI settings**, and a floating chat on the board. Admin chat on a shared page requires the same personal credential used in My Home and never uses Cave’s default provider. Chat edits the admin’s private shared-page draft; submitting and approving the pinned revision are still explicit actions.
+
 Only paste a token into a Cave instance you trust. Cave keeps credentials in server memory, not in the database or chat history. It does not refresh Codex tokens. Paste a fresh token after expiry, sign-out, or restart. Do not capture credential form bodies in proxies or observability tools.
 
 

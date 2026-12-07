@@ -78,10 +78,7 @@
   </ul>
 {{template "foot" .}}{{end}}
 
-{{define "personalSettings"}}{{template "head" .}}
-  <h1 id="ai-settings-heading">{{$.Lang.T "AI settings" "AI 设置"}}</h1>
-  <script type="module" src="/static/editor.js"></script>
-  <div class="settings-layout">
+{{define "chatCredentials"}}
   <section class="panel" aria-labelledby="credentials-heading">
     <h2 id="credentials-heading">{{$.Lang.T "Chat credentials" "聊天凭据"}}</h2>
     {{if .Data.OwnOpenAI}}
@@ -99,12 +96,12 @@
     {{end}}
     <h3>{{$.Lang.T "Use a Codex access token" "使用 Codex 访问令牌"}}</h3>
     <p id="codex-token-help">{{if eq $.Lang "zh-CN"}}从本机的 Codex 登录文件复制 <code>tokens.access_token</code>。请勿粘贴整个文件或刷新令牌。请仅在受信任的 Cave 实例上使用。访问令牌仅保存在本次登录的服务器内存中，会替换已配置的 API 密钥，过期后需手动更新。{{else}}Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.{{end}}</p>
-    <form class="stack" method="post" action="/personal/codex-token" autocomplete="off">
+    <form class="stack" method="post" action="{{.Data.CredentialAction "/codex-token"}}" autocomplete="off">
       <label>{{$.Lang.T "Codex OAuth access token" "Codex OAuth 访问令牌"}} <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
       <div><button type="submit">{{$.Lang.T "Use Codex token" "使用 Codex 令牌"}}</button></div>
     </form>
     {{if or .Data.CodexActive .Data.CodexExpired}}
-      <form class="key-removal" method="post" action="/personal/codex-token/remove">
+      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/codex-token/remove"}}">
         <button type="submit" class="secondary">{{$.Lang.T "Remove token" "移除令牌"}}</button>
       </form>
     {{end}}
@@ -112,16 +109,23 @@
     <h3>{{$.Lang.T "Bring your own OpenAI API key" "使用自己的 OpenAI API 密钥"}}</h3>
     <p>{{$.Lang.T "With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥。"}}</p>
     <p id="api-key-help">{{$.Lang.T "Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI." "密钥保存在服务器内存中，移除密钥、退出登录、会话过期或重启服务时会清除。保存密钥会替换本次登录的 Codex 令牌，保存时不会调用 OpenAI。"}}</p>
-    <form class="stack" method="post" action="/personal/openai-key" autocomplete="off">
+    <form class="stack" method="post" action="{{.Data.CredentialAction "/openai-key"}}" autocomplete="off">
       <label>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}} <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
       <div><button type="submit">{{if .Data.OwnOpenAI}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if .Data.OwnOpenAI}}
-      <form class="key-removal" method="post" action="/personal/openai-key/remove">
+      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/openai-key/remove"}}">
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
     {{end}}
   </section>
+{{end}}
+
+{{define "personalSettings"}}{{template "head" .}}
+  <h1 id="ai-settings-heading">{{$.Lang.T "AI settings" "AI 设置"}}</h1>
+  <script type="module" src="/static/editor.js"></script>
+  <div class="settings-layout">
+  {{template "chatCredentials" .}}
   <section class="panel" aria-labelledby="local-agent-heading">
     <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
          data-agent-connection="{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}">

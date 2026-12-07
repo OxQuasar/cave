@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,12 +15,20 @@ const personalPath = "/personal"
 func sharedPath(slug string) string { return "/shared/" + url.PathEscape(slug) }
 
 type boardView struct {
-	Page     store.Page
-	Projects []store.Project
-	Blank    store.Project
-	Admin    bool
-	LiveURL  string
-	Path     string
+	Page      store.Page
+	Projects  []store.Project
+	Blank     store.Project
+	Admin     bool
+	LiveURL   string
+	Path      string
+	Editor    editorView
+	Settings  settingsView
+	Proposals []store.Proposal
+	OpenPanel string
+}
+
+func (v boardView) ReviewQuery() string {
+	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
 }
 
 type directoryView struct {
@@ -59,10 +68,14 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 	if a.preview != "" {
 		v.LiveURL = a.preview + "/live/" + url.PathEscape(p.Slug) + "/"
 	}
-	if u.ID != "" {
-		v.Admin, err = a.store.IsAdmin(r.Context(), p.ID, u.ID)
-		if err != nil {
-			a.fail(w, r, u, err, "/")
+	v.Admin, err = a.pageAdmin(r, p, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	if v.Admin {
+		if err := a.loadBoardAdmin(r, u, &v); err != nil {
+			a.fail(w, r, u, err, v.Path)
 			return
 		}
 	}
@@ -72,6 +85,51 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
+}
+
+func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error {
+	t, err := a.selectedThread(r, v.Page.ID, u)
+	if err != nil {
+		return err
+	}
+	v.Editor, err = a.loadEditor(r, u, v.Page.ID, t, boardEditor)
+	if err != nil {
+		return err
+	}
+	v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID, u.ID)
+	if err != nil {
+		return err
+	}
+	v.Settings = settingsView{aiStatus: aiStatus{AIKind: v.Editor.AIKind, AIProfile: "off"}, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
+	v.OpenPanel = r.URL.Query().Get("panel")
+	return nil
+}
+
+func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {
+	return func(w http.ResponseWriter, r *http.Request, u store.User) {
+		p, err := a.sharedPage(r)
+		if err == nil {
+			var admin bool
+			admin, err = a.pageAdmin(r, p, u)
+			if err == nil && !admin {
+				err = store.ErrForbidden
+			}
+		}
+		if err != nil {
+			a.fail(w, r, u, err, "/")
+			return
+		}
+		t, err := a.selectedThread(r, p.ID, u)
+		if err != nil {
+			a.fail(w, r, u, err, pagePath(p))
+			return
+		}
+		query := url.Values{"panel": {"settings"}}
+		if t.ID != "" {
+			query.Set("thread", t.ID)
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), credentialReturnKey{}, pagePath(p)+"?"+query.Encode())), u)
+	}
 }
 
 func validContact(contact string) bool {

@@ -274,6 +274,16 @@ function editor() {
     };
 }
 
+for (const button of document.querySelectorAll("[data-open-dialog]")) {
+    button.addEventListener("click", () => {
+        const dialog = document.getElementById(button.dataset.openDialog);
+        if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
+    });
+}
+for (const dialog of document.querySelectorAll("dialog[data-auto-open]")) {
+    dialog.showModal();
+}
+
 document.addEventListener("alpine:init", () => window.Alpine.data("caveEditor", editor), { once: true });
 // The official CSP CDN build starts Alpine automatically. Register first.
 import("./vendor/alpine-csp-3.17.5.min.js");

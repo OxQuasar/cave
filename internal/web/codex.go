@@ -50,10 +50,10 @@ func (a *app) saveCodexToken(w http.ResponseWriter, r *http.Request, u store.Use
 			return
 		}
 	}
-	a.problem(w, r, http.StatusBadRequest, u, "Enter an unexpired Codex access token, not your whole auth file or a refresh token.", aiSettings)
+	a.problem(w, r, http.StatusBadRequest, u, "Enter an unexpired Codex access token, not your whole auth file or a refresh token.", credentialReturn(r))
 }
 
 func (a *app) removeCodexToken(w http.ResponseWriter, r *http.Request, _ store.User) {
 	a.openAIKeys.removeKind(requestSession(r).hash, true)
-	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
+	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
 }

@@ -162,19 +162,29 @@ func (k *openAIKeys) delete(hash [sha256.Size]byte) {
 	}
 }
 
+type credentialReturnKey struct{}
+
+func credentialReturn(r *http.Request) string {
+	if target, ok := r.Context().Value(credentialReturnKey{}).(string); ok {
+		return target
+	}
+	return aiSettings
+}
+
 func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
+	back := credentialReturn(r)
 	if !readForm(w, r) {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid API key form.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid API key form.", back)
 		return
 	}
 	values := r.PostForm["api_key"]
 	if len(values) != 1 {
-		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard.", back)
 		return
 	}
 	key := strings.TrimSpace(values[0])
 	if len(key) > 512 || !openAIKeyPattern.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
-		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", aiSettings)
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", back)
 		return
 	}
 	a.saveCredential(w, r, u, openAICredential{value: key})
@@ -187,14 +197,14 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 		return
 	}
 	if err != nil {
-		a.fail(w, r, u, err, aiSettings)
+		a.fail(w, r, u, err, credentialReturn(r))
 		return
 	}
 	if !saved {
-		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", aiSettings)
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", credentialReturn(r))
 		return
 	}
-	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
+	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
 }
 
 // Parse the body before locking. Recheck the session under the same lock
@@ -210,5 +220,5 @@ func (a *app) setOpenAIKey(ctx context.Context, s sessionInfo, credential openAI
 
 func (a *app) removeOpenAIKey(w http.ResponseWriter, r *http.Request, _ store.User) {
 	a.openAIKeys.removeKind(requestSession(r).hash, false)
-	http.Redirect(w, r, aiSettings, http.StatusSeeOther)
+	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
 }

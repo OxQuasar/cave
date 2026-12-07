@@ -18,9 +18,30 @@ const personalLinksPath = personalPath + "/links"
 
 type settingsView struct {
 	aiStatus
-	Origin string
-	Agent  store.AgentConnection
+	Origin    string
+	Agent     store.AgentConnection
+	BoardPath string
+	ThreadID  string
 }
+
+func (v settingsView) CredentialAction(suffix string) string {
+	if v.BoardPath == "" {
+		return personalPath + suffix
+	}
+	path := v.BoardPath + suffix
+	if v.ThreadID != "" {
+		path += "?" + url.Values{"thread": {v.ThreadID}}.Encode()
+	}
+	return path
+}
+
+type editorSurface string
+
+const (
+	fullEditor  editorSurface = ""
+	homeEditor  editorSurface = "home"
+	boardEditor editorSurface = "board"
+)
 
 type pageLink struct{ Title, Path string }
 
@@ -37,18 +58,20 @@ type editorView struct {
 	PreviewSite string
 	Stale       bool
 	Notice      string
-	Home        bool
+	Surface     editorSurface
 	PagePath    string
 	AISelection string
+	OwnOnly     bool
 	AgentCursor int64
 	ImagePaths  []string
 	aiStatus
 }
 
 type proposalsView struct {
-	Page      store.Page
-	Proposals []store.Proposal
-	PagePath  string
+	Page        store.Page
+	Proposals   []store.Proposal
+	PagePath    string
+	ReviewQuery string
 }
 
 type reviewView struct {
@@ -56,6 +79,7 @@ type reviewView struct {
 	Proposal                  store.Proposal
 	Diff, BaseFiles, NewFiles string
 	PreviewURL, ImagePrefix   string
+	ReviewURL, BackURL        string
 	AddedImages               []string
 	Stale                     bool
 }
@@ -98,18 +122,12 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	var active store.Thread
-	if id := r.URL.Query().Get("thread"); id != "" {
-		active, err = a.store.Thread(ctx, id, u.ID)
-		if err == nil && active.PageID != p.ID {
-			err = store.ErrNotFound
-		}
-		if err != nil {
-			a.fail(w, r, u, err, personalPath)
-			return
-		}
+	active, err := a.selectedThread(r, p.ID, u)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
 	}
-	data, err := a.loadEditor(r, u, p.ID, active, true)
+	data, err := a.loadEditor(r, u, p.ID, active, homeEditor)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
@@ -139,7 +157,7 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 	}
 	credential, _ := a.openAIKeys.get(requestSession(r))
 	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: settingsView{aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}, a.origin, agent}})
+		Data: settingsView{aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}, Origin: a.origin, Agent: agent}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -156,7 +174,7 @@ func (a *app) thread(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, pageID string, t store.Thread) {
-	data, err := a.loadEditor(r, u, pageID, t, false)
+	data, err := a.loadEditor(r, u, pageID, t, fullEditor)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -164,7 +182,29 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 	a.render(w, r, http.StatusOK, "editor", view{Title: requestLanguage(r).T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data})
 }
 
-func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.Thread, home bool) (editorView, error) {
+func (a *app) selectedThread(r *http.Request, pageID string, u store.User) (store.Thread, error) {
+	return a.pageThread(r, pageID, u, r.URL.Query().Get("thread"))
+}
+
+func (a *app) pageThread(r *http.Request, pageID string, u store.User, id string) (store.Thread, error) {
+	if id == "" {
+		return store.Thread{}, nil
+	}
+	t, err := a.store.Thread(r.Context(), id, u.ID)
+	if err == nil && t.PageID != pageID {
+		return store.Thread{}, store.ErrNotFound
+	}
+	return t, err
+}
+
+func (a *app) pageAdmin(r *http.Request, p store.Page, u store.User) (bool, error) {
+	if p.Kind != "shared" || u.ID == "" {
+		return false, nil
+	}
+	return a.store.IsAdmin(r.Context(), p.ID, u.ID)
+}
+
+func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.Thread, surface editorSurface) (editorView, error) {
 	ctx := r.Context()
 	// GetDraft authorizes and pins live during initialization. Read the page
 	// afterward so the stale check can't compare against an older live ID.
@@ -179,7 +219,14 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
-	if home && t.ID == "" {
+	ownOnly, err := a.pageAdmin(r, p, u)
+	if err != nil {
+		return editorView{}, err
+	}
+	if surface == boardEditor && !ownOnly {
+		return editorView{}, store.ErrForbidden
+	}
+	if surface != fullEditor && t.ID == "" {
 		t, err = a.store.DefaultThread(ctx, p.ID, u.ID)
 		if err != nil {
 			return editorView{}, err
@@ -215,7 +262,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	credential, selection := a.openAIKeys.get(requestSession(r))
 	return editorView{
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
-		Stale: d.BaseID != p.LiveID, Notice: notice, Home: home, PagePath: pagePath(p),
+		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p), OwnOnly: ownOnly,
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
 		AISelection: selection, aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile},
 	}, nil
@@ -228,11 +275,58 @@ func pagePath(p store.Page) string {
 	return personalPath
 }
 
-func chatPath(threadID string, home bool) string {
-	if home {
-		return personalPath + "?" + url.Values{"thread": {threadID}}.Encode()
+func (v editorView) Home() bool  { return v.Surface == homeEditor }
+func (v editorView) Board() bool { return v.Surface == boardEditor }
+
+func (v editorView) SurfaceQuery() string {
+	if v.Surface != fullEditor {
+		return "?from=" + string(v.Surface)
+	}
+	return ""
+}
+
+func (v editorView) ThreadPath(id string) string {
+	return chatPath(v.Page, id, v.Surface)
+}
+
+func (v editorView) RunPath() string {
+	if v.Board() {
+		return v.PagePath + threadPath(v.Active.ID) + "/run"
+	}
+	return threadPath(v.Active.ID) + "/run"
+}
+
+func chatPath(p store.Page, threadID string, surface editorSurface) string {
+	if surface != fullEditor {
+		path := pagePath(p)
+		if threadID != "" {
+			path += "?" + url.Values{"thread": {threadID}}.Encode()
+		}
+		return path
+	}
+	if threadID == "" {
+		return editorPath(p.ID)
 	}
 	return threadPath(threadID)
+}
+
+func (a *app) actionSurface(r *http.Request, p store.Page, u store.User) (editorSurface, error) {
+	switch editorSurface(r.URL.Query().Get("from")) {
+	case homeEditor:
+		if p.Kind == "personal" {
+			return homeEditor, nil
+		}
+	case boardEditor:
+		admin, err := a.pageAdmin(r, p, u)
+		if err != nil {
+			return fullEditor, err
+		}
+		if !admin {
+			return fullEditor, store.ErrForbidden
+		}
+		return boardEditor, nil
+	}
+	return fullEditor, nil
 }
 
 func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -241,12 +335,17 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	t, err := a.store.NewThread(r.Context(), p.ID, u.ID)
+	surface, err := a.actionSurface(r, p, u)
 	if err != nil {
-		a.fail(w, r, u, err, editorPath(p.ID))
+		a.fail(w, r, u, err, pagePath(p))
 		return
 	}
-	http.Redirect(w, r, chatPath(t.ID, p.Kind == "personal" && r.URL.Query().Get("from") == "home"), http.StatusSeeOther)
+	t, err := a.store.NewThread(r.Context(), p.ID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, chatPath(p, "", surface))
+		return
+	}
+	http.Redirect(w, r, chatPath(p, t.ID, surface), http.StatusSeeOther)
 }
 
 func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == openAIAPIKey }
@@ -255,8 +354,23 @@ func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
-	if err == nil {
-		_, err = a.participant(r, t.PageID, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	p, err := a.participant(r, t.PageID, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	ownOnly, err := a.pageAdmin(r, p, u)
+	if err == nil && r.PathValue("slug") != "" {
+		switch {
+		case p.Kind != "shared" || p.Slug != r.PathValue("slug"):
+			err = store.ErrNotFound
+		case !ownOnly:
+			err = store.ErrForbidden
+		}
 	}
 	if err != nil {
 		a.fail(w, r, u, err, "/")
@@ -292,13 +406,28 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	if expected == "" {
 		expected = defaultChatProvider
 	}
-	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
+	if selection == defaultChatProvider && (ownOnly || a.config.DefaultAIProfile == "off") {
 		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 Codex 访问令牌或 OpenAI API 密钥。"), http.StatusPreconditionFailed)
 		return
 	}
 	if expected != selection {
 		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
 		return
+	}
+	if ownOnly {
+		draft, err := a.store.GetDraft(r.Context(), p.ID, u.ID)
+		if err == nil {
+			// Read live after ensuring the draft exists, as in loadEditor.
+			p, err = a.store.GetPage(r.Context(), p.ID)
+		}
+		if err != nil {
+			a.fail(w, r, u, err, pagePath(p))
+			return
+		}
+		if draft.BaseID != p.LiveID {
+			http.Error(w, requestLanguage(r).T("Your draft is out of date. Restart it from the latest live version before sending.", "草稿已过期。请先从最新线上版本重新创建草稿，再发送消息。"), http.StatusPreconditionFailed)
+			return
+		}
 	}
 	var provider ai.Provider
 	if selection != defaultChatProvider {
@@ -335,26 +464,22 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	home := p.Kind == "personal" && r.URL.Query().Get("from") == "home"
-	back := editorPath(p.ID)
-	if home {
-		back = personalPath
+	surface, err := a.actionSurface(r, p, u)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
 	}
+	back := chatPath(p, "", surface)
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
 		return
 	}
-	if id := r.PostForm.Get("thread_id"); id != "" {
-		t, err := a.store.Thread(ctx, id, u.ID)
-		if err == nil && t.PageID != p.ID {
-			err = store.ErrNotFound
-		}
-		if err != nil {
-			a.fail(w, r, u, err, back)
-			return
-		}
-		back = chatPath(t.ID, home)
+	t, err := a.pageThread(r, p.ID, u, r.PostForm.Get("thread_id"))
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
 	}
+	back = chatPath(p, t.ID, surface)
 	// Do not fetch the latest draft or rewrite these IDs. The store atomically
 	// compares the revision shown to the participant with the current draft.
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
@@ -442,10 +567,12 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 	added := slices.DeleteFunc(candidateImages, func(path string) bool { return slices.Contains(baseImages, path) })
 	before, after := changedSources(base.Files, candidate.Files)
 	previewURL := a.revisionURL(p.ID, candidate.ID)
+	reviewURL, backURL := proposalNavigation(r, p, proposal.ID)
 	v := reviewView{
 		Page: p, Proposal: proposal, Diff: draft.Diff(base.Files, candidate.Files),
 		BaseFiles: before, NewFiles: after, AddedImages: added,
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
+		ReviewURL: reviewURL, BackURL: backURL,
 	}
 	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
 }
@@ -481,6 +608,20 @@ func changedSources(base, candidate map[string]string) (string, string) {
 	return show(base), show(candidate)
 }
 
+func proposalNavigation(r *http.Request, p store.Page, proposalID string) (reviewURL, backURL string) {
+	backURL = reviewPath(p.ID)
+	reviewURL = backURL + "/" + proposalID
+	if r.URL.Query().Get("from") != string(boardEditor) {
+		return
+	}
+	from, back := url.Values{"from": {string(boardEditor)}}, url.Values{"panel": {"admin"}}
+	if t := r.URL.Query().Get("thread"); revisionID(t) {
+		from.Set("thread", t)
+		back.Set("thread", t)
+	}
+	return reviewURL + "?" + from.Encode(), pagePath(p) + "?" + back.Encode()
+}
+
 func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", personalPath)
@@ -499,7 +640,12 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	back := reviewPath(p.PageID) + "/" + p.ID
+	page, err := a.store.GetPage(ctx, p.PageID)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
+	back, _ := proposalNavigation(r, page, p.ID)
 	if err := a.store.Decide(ctx, p.PageID, p.ID, u.ID, decision == "approve"); err != nil {
 		a.fail(w, r, u, err, back)
 		return
