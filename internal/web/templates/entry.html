@@ -1,7 +1,7 @@
 {{define "home"}}{{template "head" .}}
   <section class="landing-intro" aria-labelledby="entry-title">
-    <h1 id="entry-title">{{.Lang.T "A homepage of your own." "一个属于自己的主页。"}}</h1>
-    <p>{{.Lang.T "Build a private space on the web. Describe a change in your agent chat and watch your page update." "在网上建一个私密空间。在 Agent 对话中说说你想改什么，然后看着自己的页面更新。"}}</p>
+    <h1 id="entry-title">{{.Lang.T "Let's Build." "一起开工。"}}</h1>
+    <p>{{.Lang.T "Build your home page on Cave. Want to advertise your product? Great. Publish your writings? Wonderful. Build a game? Deploy a world? Please, build whatever you want. Connect with other creators. Join and build community pages together. Whatever we want. Let's go." "在 Cave 搭建你的主页。想推广自己的产品？好啊。想发表自己的文章？太好了。想做个游戏？上线一个世界？尽管动手，想做什么就做什么。认识其他创作者，一起加入社区、搭建社区页面。我们想做什么，就做什么。走，开工。"}}</p>
     <a class="landing-action" href="{{if .User.Approved}}/personal{{else if .User.ID}}/enter{{else}}/login{{end}}">{{if .User.Approved}}{{.Lang.T "Open my homepage" "打开我的主页"}}{{else if .User.ID}}{{.Lang.T "Enter" "加入"}}{{else}}{{.Lang.T "Sign in" "登录"}}{{end}}</a>
   </section>
   <nav class="landing-links" aria-labelledby="landing-links-heading">
