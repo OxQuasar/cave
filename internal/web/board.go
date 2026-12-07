@@ -31,23 +31,12 @@ func (v boardView) ReviewQuery() string {
 	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
 }
 
-type directoryView struct {
-	Projects []store.Project
-}
-
 func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
 	a.render(w, r, http.StatusOK, "home", view{Title: "Cave", User: u})
 }
 
 func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
-	projects, err := a.store.RecentPublicProjects(r.Context(), "hacker-house", 6)
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	a.render(w, r, http.StatusOK, "directory", view{
-		Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: directoryView{Projects: projects},
-	})
+	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u})
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {

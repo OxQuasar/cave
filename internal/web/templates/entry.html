@@ -23,44 +23,9 @@
       <span lang="en">Communities</span>
     </h1>
 
-    <div class="directory-index">
-      <section aria-labelledby="directory-community">
-        <h2 id="directory-community" class="bilingual-title">
-          <span lang="zh-CN">社区</span>
-          <span lang="en">Community</span>
-        </h2>
-        <ul>
-          <li><a href="/shared/hacker-house">Hacker House</a></li>
-        </ul>
-      </section>
-      <section aria-labelledby="directory-tools">
-        <h2 id="directory-tools"><span lang="en">Agent tools</span> <span lang="zh-CN">工具</span></h2>
-        <ul>
-          <li><a href="{{if .User.ID}}/personal/ai-settings#local-agent-heading{{else}}/login?next=agent{{end}}">{{.Lang.T "Pair a local agent" "连接本地 Agent"}}</a></li>
-          <li><a href="{{if .User.ID}}/personal/ai-settings{{else}}/login?next=settings{{end}}">{{.Lang.T "AI settings" "AI 设置"}}</a></li>
-          <li><a href="/help/agent">{{.Lang.T "Agent API guide" "Agent API 指南"}}</a></li>
-        </ul>
-      </section>
-    </div>
-
-    <section class="directory-listings" aria-labelledby="recent-projects">
-      <h2 id="recent-projects" class="bilingual-title">
-        <span lang="zh-CN">最近发布的项目</span>
-        <span lang="en">Recent projects</span>
-      </h2>
-      {{if and .Data .Data.Projects}}
-        <ul class="listing-rows">
-          {{range .Data.Projects}}
-            <li>
-              <a href="/shared/hacker-house#project-{{.ID}}">{{.Title}}</a>
-              <p><span>{{$.Lang.T "Looking for" "正在寻找"}}</span> {{.Needs}}</p>
-            </li>
-          {{end}}
-        </ul>
-      {{else}}
-        <p class="listings-empty">{{.Lang.T "No projects posted yet." "还没有人发布项目。"}}</p>
-      {{end}}
-    </section>
+    <ul class="directory-index">
+      <li><a href="/shared/hacker-house">Hacker House</a></li>
+    </ul>
   </div>
 {{template "foot" .}}{{end}}
 

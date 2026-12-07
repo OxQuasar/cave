@@ -227,9 +227,8 @@ def project_flow(guest, admin, author, other, label):
     check(all(value in public for value in fields.values()), "new project was not public immediately")
     edit = one([attrs["action"] for attrs in author.page(BOARD).attrs("form", method="post")
                 if re.fullmatch(f"{PROJECTS}/{UUID}", attrs.get("action", ""))], "author project edit form")
-    project_anchor = "#project-" + edit.rsplit("/", 1)[1]
-    check(guest.page("/directory").link(fields["title"]) == BOARD + project_anchor,
-          "directory did not link the new public project to its board entry")
+    check(fields["title"] not in guest.page("/directory").text,
+          "project posts belong on the board, not in Communities")
     updated = dict(fields, title=f"{label} edited")
     author.post(edit, updated, location=BOARD)
     public = guest.page(BOARD).text
@@ -243,7 +242,6 @@ def project_flow(guest, admin, author, other, label):
     check(updated["title"] in public and denied["title"] not in public, "denied mutation changed the project")
     admin.post(edit + "/hide", {}, location=BOARD)
     check(updated["title"] not in guest.page(BOARD).text, "hidden project is still public")
-    check(updated["title"] not in guest.page("/directory").text, "directory still lists a hidden project")
     check(updated["title"] in admin.page(BOARD).text, "hidden project disappeared from moderation view")
 
 
@@ -644,24 +642,18 @@ def smoke(app_url, preview_url, mailpit_url, admin_email):
           and not landing.attrs("h2", id="recent-projects"), "landing should link to, not embed, Communities")
     for lang, home_label, communities_label in (("zh-CN", "我的主页", "社区"), ("en", "My Home", "Communities")):
         directory = guest.page("/directory?lang=" + lang)
-        check(directory.link(home_label) == "/personal" and directory.attrs("h2", id="recent-projects"),
-              "Communities is missing My Home or recent projects")
-        header = Markup(directory.text.split('</header>', 1)[0].encode())
-        check(header.link(communities_label) == "/directory" and not header.attrs("a", href=BOARD)
+        header_html, content = directory.text.split('</header>', 1)
+        header = Markup(header_html.encode())
+        check(header.link(home_label) == "/personal" and header.link(communities_label) == "/directory"
+              and not header.attrs("a", href=BOARD)
               and header.links.index((communities_label, "/directory")) + 1
               == next(i for i, (text, _) in enumerate(header.links) if text == "English"),
-              "header should show Communities beside the language switch, without a direct community link")
-        for zh, en in (("社区", "Communities"), ("社区", "Community"),
-                       ("最近发布的项目", "Recent projects")):
-            heading_pair = rf'<span lang="zh-CN">{zh}</span>\s*<span lang="en">{en}</span>'
-            check(re.search(heading_pair, directory.text), f"{lang}: expected {zh} above {en}")
-        check('<h2 id="directory-tools"><span lang="en">Agent tools</span> <span lang="zh-CN">工具</span></h2>'
-              in directory.text, f"{lang}: expected one Agent tools heading with 工具 inline")
-        directory_links = {href for _, href in directory.links}
-        check(not directory_links.intersection({BOARD + "#project-board", BOARD + "#shared-live",
-                                               BOARD + "#post-project", "/login?next=post"})
-              and not directory.attrs("section", **{"aria-labelledby": "directory-personal"}),
-              "directory still has the removed shortcuts")
+              "header should keep My Home and Communities beside the language switch")
+        check(re.search(r'<span lang="zh-CN">社区</span>\s*<span lang="en">Communities</span>', content),
+              f"{lang}: expected Chinese above English in the directory title")
+        check(Markup(content.encode()).links == [("Hacker House", BOARD)]
+              and not directory.attrs("h2", id="recent-projects"),
+              "Communities should only list community links")
     assert_login_redirect(guest, "/personal")
     board = guest.page(BOARD)
     check("Project board" in board.text, "public board is missing projects section")
