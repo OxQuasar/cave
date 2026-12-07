@@ -14,9 +14,9 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-The landing page links to **Forum** (`/forum`), Hacker House, and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** also appears beside the language switch in the header. The directory title shows Chinese above English in either language setting.
+The landing page links to **Forum** (`/forum`), Hacker House, and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** and **About Cave** (`/about`) sit together in the header. Both pages show Chinese above English in their titles in either language setting.
 
-Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to the root admin’s **Entry queue** instead, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.
+Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to **My Home → Entry queue** for root admins, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.
 
 Every member’s alias and **About me** appear on My Home and on their public profile (`/members/{id}`), linked from forum bylines. Members can edit both in **My Home → Settings**. The editable workspace, chats, and sign-in email stay private. Intros submitted under the earlier private wording aren’t published.
 

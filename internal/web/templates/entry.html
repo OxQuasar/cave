@@ -30,6 +30,22 @@
   </div>
 {{template "foot" .}}{{end}}
 
+{{define "about"}}{{template "head" .}}
+  <article class="entry-guide">
+    <h1 class="bilingual-title"><span lang="zh-CN">关于 Cave</span><span lang="en">About Cave</span></h1>
+    <p>{{.Lang.T "Linux for communities. Cave gives each member a page of their own and groups a place to build together." "社区的 Linux。每位成员都有自己的主页，每个社群都有一起建设的空间。"}}</p>
+    <section>
+      <h2>{{.Lang.T "Personal pages" "个人主页"}}</h2>
+      <p>{{.Lang.T "My Home is your private workspace. Edit your page or ask your AI chat to help. Only the alias and About me on your public profile are visible to others." "「我的主页」是你的私人工作空间。你可以自己编辑，也可以请 AI 帮忙。其他人只能在你的公开资料中看到昵称和自我介绍。"}}</p>
+    </section>
+    <section>
+      <h2>{{.Lang.T "Shared pages" "共享页面"}}</h2>
+      <p>{{.Lang.T "Members can propose changes to shared pages. Community admins review those changes before they go live." "成员可以为共享页面提出修改。修改由社区管理员审核后发布。"}}</p>
+      <p><a href="/directory">{{.Lang.T "Communities" "社区"}}</a> · <a href="/forum">{{.Lang.T "Forum" "论坛"}}</a></p>
+    </section>
+  </article>
+{{template "foot" .}}{{end}}
+
 {{define "login"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
     <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>

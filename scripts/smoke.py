@@ -781,15 +781,21 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     check(("Communities", "/directory") in landing.links and landing.link("Hacker House") == BOARD
           and landing.link("Forum") == "/forum" and not landing.attrs("h2", id="recent-projects"),
           "landing should link directly to Forum and Communities")
-    for lang, home_label, communities_label in (("zh-CN", "我的主页", "社区"), ("en", "My Home", "Communities")):
+    for lang, home_label, communities_label, about_label in (
+            ("zh-CN", "我的主页", "社区", "关于 Cave"), ("en", "My Home", "Communities", "About Cave")):
         directory = guest.page("/directory?lang=" + lang)
         header_html, content = directory.text.split('</header>', 1)
         header = Markup(header_html.encode())
-        check(header.link(home_label) == "/personal" and header.link(communities_label) == "/directory"
-              and not header.attrs("a", href=BOARD)
-              and header.links.index((communities_label, "/directory")) + 1
-              == next(i for i, (text, _) in enumerate(header.links) if text == "English"),
-              "header should keep My Home and Communities beside the language switch")
+        about_position = header.links.index((communities_label, "/directory")) + 1
+        check(header.link(home_label) == "/personal" and not header.attrs("a", href=BOARD)
+              and header.links[about_position] == (about_label, "/about")
+              and header.links[about_position + 1][0] == "English",
+              "About Cave should sit between Communities and the language switch")
+        about = guest.page("/about?lang=" + lang)
+        check(about.attrs("html", lang=lang, **{"class": "manual-page"})
+              and about.attrs("a", href="/about", **{"aria-current": "page"})
+              and re.search(r'<span lang="zh-CN">关于 Cave</span>\s*<span lang="en">About Cave</span>', about.text),
+              "About Cave should use the manual theme with Chinese above English")
         check(re.search(r'<span lang="zh-CN">社区</span>\s*<span lang="en">Communities</span>', content),
               f"{lang}: expected Chinese above English in the directory title")
         check(Markup(content.encode()).links == [("Hacker House", BOARD)]
@@ -805,6 +811,9 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     print("  sign-in and replay (admin first)", flush=True)
     login(admin, mailpit, admin_email)
     admin_board = admin.page(BOARD)
+    check(admin.page("/personal").link("Entry queue") == "/admin/entry", "root admin cannot find Entry queue in My Home")
+    for page in (landing, admin_board, admin.page("/"), admin.page("/personal/settings"), admin.page("/about")):
+        check(not page.attrs("a", href="/admin/entry"), "Entry queue link appeared outside root admin My Home")
     for panel in ("board-admin", "board-ai-settings"):
         check(admin_board.attrs("dialog", id=panel) and not board.attrs("dialog", id=panel),
               f"{panel} should only appear for the seeded admin {admin_email}")
@@ -814,6 +823,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     print("  Enter form, membership gate and public profile", flush=True)
     enter_member(author, mailpit, admin, author_email, require_approval=require_approval, verify=True)
     enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test", require_approval=require_approval)
+    check(not author.page("/personal").attrs("a", href="/admin/entry"), "regular member can see Entry queue")
+    author.get("/admin/entry", 403)
     author.post("/personal/settings", {"alias": "", "about_me": ""}, location="/personal/settings?saved=profile")
     print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)
     forum_flow(guest, admin, author, other, preview, label, author_email)

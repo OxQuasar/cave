@@ -81,6 +81,9 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /static/{asset...}", a.static)
 	mux.HandleFunc("GET /{$}", a.route(false, a.home))
 	mux.HandleFunc("GET /directory", a.route(false, a.directory))
+	mux.HandleFunc("GET /about", a.route(false, func(w http.ResponseWriter, r *http.Request, u store.User) {
+		a.render(w, r, http.StatusOK, "about", view{Title: requestLanguage(r).T("About Cave", "关于 Cave"), User: u})
+	}))
 	a.registerForum(mux)
 	mux.HandleFunc("GET "+accountPath, a.route(true, a.accountSettings))
 	mux.HandleFunc("POST "+accountPath, a.route(true, a.saveProfile))
