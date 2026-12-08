@@ -21,7 +21,7 @@ var eventFiles = map[string]string{
 var personalFiles = map[string]string{
 	"index.html": `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>My page</title>
-<link rel="stylesheet" href="style.css"><main><h1>My page</h1><p>A private space to try an idea.</p></main>
+<link rel="stylesheet" href="style.css"><main><h1>My page</h1><p>A place to build and share.</p></main>
 <script src="script.js" defer></script></html>
 `,
 	"style.css": `body {
