@@ -821,12 +821,16 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
         check(admin_board.attrs("dialog", id=panel) and not board.attrs("dialog", id=panel),
               f"{panel} should only appear for the seeded admin {admin_email}")
     check(admin_board.attrs("details", **{"class": "chat-dock", "open": None})
-          and not board.attrs("details", **{"class": "chat-dock"}), "only the admin should get a board chat")
+          and not board.attrs("details", **{"class": "chat-dock"}), "signed-out visitors should get no board chat")
     author_email = f"smoke-author-{run_id}@cave.test"
     print("  Enter form, membership gate and public profile", flush=True)
     enter_member(author, mailpit, admin, author_email, require_approval=require_approval, verify=True)
     enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test", require_approval=require_approval)
     check(not author.page("/personal").attrs("a", href="/admin/entry"), "regular member can see Entry queue")
+    author_board = author.page(BOARD)
+    check(author_board.attrs("details", **{"class": "chat-dock", "open": None})
+          and author_board.attrs("dialog", id="board-ai-settings") and not author_board.attrs("dialog", id="board-admin"),
+          "members should get the board chat and AI settings, but not the Admin panel")
     author.get("/admin/entry", 403)
     author.post("/personal/settings", {"alias": "", "about_me": ""}, location="/personal/settings?saved=profile")
     print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)

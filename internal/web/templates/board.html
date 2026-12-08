@@ -2,14 +2,14 @@
   {{$path := .Data.Path}}
   {{$user := .User}}
   {{$admin := .Data.Admin}}
-  <div class="community{{if $admin}} community-admin{{end}}" {{if $admin}}{{template "editorState" .Data.Editor}}{{end}}>
+  {{$editing := .Data.Editing}}
+  <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}{{end}}>
     <div class="community-nav">
       <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
-      {{if $admin}}
+      {{if $editing}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
-          <button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>
+          {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
           <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
-          <noscript><a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review proposals" "审核修改提案"}}</a></noscript>
         </div>
       {{end}}
     </div>
@@ -86,7 +86,7 @@
         {{end}}
       </section>
     </div>
-    {{if $admin}}
+    {{if $editing}}
       <script type="module" src="/static/editor.js"></script>
       <div class="community-draft">
         {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
@@ -94,6 +94,7 @@
         {{template "editorPreview" .Data.Editor}}
       </div>
       {{template "editorDock" .Data.Editor}}
+      {{if $admin}}
       <dialog id="board-admin" class="board-dialog" aria-labelledby="board-admin-title" {{if eq .Data.OpenPanel "admin"}}data-auto-open{{end}}>
         <header class="board-dialog-header">
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
@@ -127,12 +128,13 @@
           </form>
         {{end}}
       </dialog>
+      {{end}}
       <dialog id="board-ai-settings" class="board-dialog" aria-labelledby="board-ai-settings-title" {{if eq .Data.OpenPanel "settings"}}data-auto-open{{end}}>
         <header class="board-dialog-header">
           <h2 id="board-ai-settings-title">{{.Lang.T "AI settings" "AI 设置"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
-        <p>{{.Lang.T "Admin chat uses your own credential. This is the same credential you use in My Home for this sign-in." "管理员对话使用你自己的凭据，与本次登录中「我的主页」使用的凭据相同。"}}</p>
+        <p>{{.Lang.T "Chat here uses the same credential as My Home for this sign-in." "此处对话使用与本次登录中「我的主页」相同的凭据。"}}</p>
         {{template "chatCredentials" (pair .Lang .Data.Settings)}}
       </dialog>
     {{end}}

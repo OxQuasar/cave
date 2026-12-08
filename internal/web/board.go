@@ -26,7 +26,8 @@ type boardView struct {
 	Page       store.Page
 	Projects   []store.Project
 	Blank      store.Project
-	Admin      bool
+	Admin      bool // Can approve proposals, edit About, propose deletion.
+	Editing    bool // Every approved member edits a private draft here.
 	LiveURL    string
 	Path       string
 	Editor     editorView
@@ -131,8 +132,8 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	if v.Admin {
-		if err := a.loadBoardAdmin(r, u, &v); err != nil {
+	if u.Approved {
+		if err := a.loadBoardEditor(r, u, &v); err != nil {
 			a.fail(w, r, u, err, v.Path)
 			return
 		}
@@ -151,7 +152,9 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
 }
 
-func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error {
+// loadBoardEditor gives an approved member the page's chat and draft preview,
+// and admins their Admin panel.
+func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error {
 	t, err := a.selectedThread(r, v.Page.ID, u)
 	if err != nil {
 		return err
@@ -160,16 +163,14 @@ func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error 
 	if err != nil {
 		return err
 	}
-	v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID)
-	if err != nil {
-		return err
-	}
-	status := v.Editor.aiStatus
-	status.AIProfile = "off" // Admin chat never uses Cave's default provider.
-	v.Settings = settingsView{aiStatus: status, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
+	v.Editing = true
+	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
 	v.OpenPanel = r.URL.Query().Get("panel")
-	v.AboutSaved = r.URL.Query().Get("about") == "saved"
-	return nil
+	if v.Admin {
+		v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID)
+		v.AboutSaved = r.URL.Query().Get("about") == "saved"
+	}
+	return err
 }
 
 func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -204,13 +205,6 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {
 	return func(w http.ResponseWriter, r *http.Request, u store.User) {
 		p, err := a.sharedPage(r)
-		if err == nil {
-			var admin bool
-			admin, err = a.pageAdmin(r, p, u)
-			if err == nil && !admin {
-				err = store.ErrForbidden
-			}
-		}
 		if err != nil {
 			a.fail(w, r, u, err, "/")
 			return

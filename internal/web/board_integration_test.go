@@ -128,22 +128,29 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	get(peer, rootPath, 403) // A community admin is not a root admin.
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
-	for _, cookie := range []string{"", member} {
-		body := get(cookie, board+"?panel=settings", 200)
-		for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
-			if strings.Contains(body, private) {
-				t.Fatalf("non-admin board exposed %s", private)
-			}
+	// Every approved member edits from the community page the same way; only
+	// admins get the Admin panel.
+	guestBoard := get("", board+"?panel=settings", 200)
+	for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
+		if strings.Contains(guestBoard, private) {
+			t.Fatalf("signed-out board exposed %s", private)
 		}
 	}
-	post(member, board+"/openai-key", url.Values{"api_key": {key}}, 403)
-	post(member, board+"/codex-token/remove", nil, 403)
-	post(member, "/pages/"+p.ID+"/threads?from=board", nil, 403)
-	memberThread, err := st.NewThread(ctx, p.ID, memberUser.ID)
+	memberBoard := get(member, board+"?panel=settings", 200)
+	if strings.Contains(memberBoard, `id="board-admin"`) || !strings.Contains(memberBoard, `id="board-ai-settings"`) ||
+		!strings.Contains(memberBoard, `<details class="chat-dock" open>`) || !strings.Contains(memberBoard, "data-draft-frame") ||
+		!strings.Contains(memberBoard, "Cave demo") {
+		t.Fatal("a member's board should have chat, draft preview and AI settings, but no Admin panel")
+	}
+	if got := post(member, "/pages/"+p.ID+"/threads?from=board", nil, 303); !strings.HasPrefix(got, board+"?thread=") {
+		t.Fatalf("member new chat redirect = %q", got)
+	}
+	memberThread, err := st.DefaultThread(ctx, p.ID, memberUser.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run(member, board+threadPath(memberThread.ID)+"/run", "", 403)
+	run(member, board+threadPath(memberThread.ID)+"/run", "", 200) // No credential: the Cave default.
+	run(member, "/shared/wrong"+threadPath(memberThread.ID)+"/run", "", 404)
 
 	body := get(admin, board, 200)
 	thread, err := st.DefaultThread(ctx, p.ID, adminUser.ID)
@@ -156,8 +163,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 			t.Errorf("admin board missing %s", want)
 		}
 	}
-	run(admin, adminRun, "", 412)
-	run(admin, threadPath(thread.ID)+"/run", "", 412) // Generic route cannot bypass BYOK.
+	run(admin, adminRun, "", 200) // Admins follow the same provider rule as members.
 	run(peer, adminRun, "", 404)
 	get(peer, board+"?thread="+thread.ID, 404)
 	run(admin, "/shared/wrong"+threadPath(thread.ID)+"/run", "", 404)
@@ -176,13 +182,14 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal("My Home did not use the same session credential")
 	}
 	peerBoard := get(peer, board, 200)
-	if strings.Contains(peerBoard, selection) || !strings.Contains(peerBoard, "No AI credential connected") {
+	if strings.Contains(peerBoard, selection) || !strings.Contains(peerBoard, "Cave demo") {
 		t.Fatal("credential leaked across admin sessions")
 	}
+	byokFrom := defaults
 	if stream := run(admin, adminRun, selection, 200); !strings.Contains(stream, "event: preview_updated") || !strings.Contains(stream, "event: done") {
 		t.Fatal("BYOK run did not update the draft and finish")
 	}
-	if overrides == 0 || defaults != 0 {
+	if overrides == 0 || defaults != byokFrom || byokFrom == 0 {
 		t.Fatalf("admin chat selected override %d times, default %d times", overrides, defaults)
 	}
 	d, err := st.GetDraft(ctx, p.ID, adminUser.ID)
@@ -231,7 +238,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal("stale draft was not blocked before invoking the provider")
 	}
 	post(admin, board+"/openai-key/remove"+query, nil, 303)
-	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "No AI credential is connected") {
+	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your AI provider changed") {
 		t.Fatal("removing the credential did not block further runs")
 	}
 }

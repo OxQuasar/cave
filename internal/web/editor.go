@@ -90,7 +90,6 @@ type editorView struct {
 	Surface     editorSurface
 	PagePath    string
 	AISelection string
-	OwnOnly     bool
 	AgentCursor int64
 	ImagePaths  []string
 	Usage       store.ThreadUsage // Of the active chat.
@@ -259,12 +258,8 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
-	ownOnly, err := a.pageAdmin(r, p, u)
-	if err != nil {
-		return editorView{}, err
-	}
-	if surface == boardEditor && !ownOnly {
-		return editorView{}, store.ErrForbidden
+	if surface == boardEditor && p.Kind != "shared" {
+		return editorView{}, store.ErrNotFound
 	}
 	if surface != fullEditor && t.ID == "" {
 		t, err = a.store.DefaultThread(ctx, p.ID, u.ID)
@@ -313,7 +308,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	}
 	return editorView{
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
-		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p), OwnOnly: ownOnly,
+		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
 		AISelection: selection, aiStatus: status,
 	}, nil
@@ -324,6 +319,12 @@ func pagePath(p store.Page) string {
 		return sharedPath(p.Slug)
 	}
 	return personalPath
+}
+
+// NeedsCredential reports that chat has no provider: no credential of the
+// member's own, no shared grant, and no Cave default.
+func (v editorView) NeedsCredential() bool {
+	return !v.HasCredential() && !v.CodexExpired() && v.AIProfile == "off"
 }
 
 func (v editorView) Home() bool  { return v.Surface == homeEditor }
@@ -368,14 +369,9 @@ func (a *app) actionSurface(r *http.Request, p store.Page, u store.User) (editor
 			return homeEditor, nil
 		}
 	case boardEditor:
-		admin, err := a.pageAdmin(r, p, u)
-		if err != nil {
-			return fullEditor, err
+		if p.Kind == "shared" {
+			return boardEditor, nil
 		}
-		if !admin {
-			return fullEditor, store.ErrForbidden
-		}
-		return boardEditor, nil
 	}
 	return fullEditor, nil
 }
@@ -422,17 +418,8 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	ownOnly, err := a.pageAdmin(r, p, u)
-	if err == nil && r.PathValue("slug") != "" {
-		switch {
-		case p.Kind != "shared" || p.Slug != r.PathValue("slug"):
-			err = store.ErrNotFound
-		case !ownOnly:
-			err = store.ErrForbidden
-		}
-	}
-	if err != nil {
-		a.fail(w, r, u, err, "/")
+	if slug := r.PathValue("slug"); slug != "" && (p.Kind != "shared" || p.Slug != slug) {
+		a.fail(w, r, u, store.ErrNotFound, "/")
 		return
 	}
 	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
@@ -468,7 +455,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	if expected == "" {
 		expected = defaultChatProvider
 	}
-	if selection == defaultChatProvider && (ownOnly || a.config.DefaultAIProfile == "off") {
+	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
 		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"), http.StatusPreconditionFailed)
 		return
 	}
@@ -476,20 +463,19 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
 		return
 	}
-	if ownOnly {
-		draft, err := a.store.GetDraft(r.Context(), p.ID, u.ID)
-		if err == nil {
-			// Read live after ensuring the draft exists, as in loadEditor.
-			p, err = a.store.GetPage(r.Context(), p.ID)
-		}
-		if err != nil {
-			a.fail(w, r, u, err, pagePath(p))
-			return
-		}
-		if draft.BaseID != p.LiveID {
-			http.Error(w, requestLanguage(r).T("Your draft is out of date. Restart it from the latest live version before sending.", "草稿已过期。请先从最新线上版本重新创建草稿，再发送消息。"), http.StatusPreconditionFailed)
-			return
-		}
+	// Edits to an out-of-date draft could never be submitted or applied.
+	draft, err := a.store.GetDraft(r.Context(), p.ID, u.ID)
+	if err == nil {
+		// Read live after ensuring the draft exists, as in loadEditor.
+		p, err = a.store.GetPage(r.Context(), p.ID)
+	}
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	if draft.BaseID != p.LiveID {
+		http.Error(w, requestLanguage(r).T("Your draft is out of date. Restart it from the latest live version before sending.", "草稿已过期。请先从最新线上版本重新创建草稿，再发送消息。"), http.StatusPreconditionFailed)
+		return
 	}
 	var provider ai.Provider
 	if credential.kind == codexToken && credential.value == "" {
