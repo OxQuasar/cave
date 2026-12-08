@@ -1,0 +1,191 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func TestCommunityPairingPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const origin = "https://cave.example"
+	const board = "/shared/hacker-house"
+	const adminEmail = "agent-admin@example.test"
+	if err := st.Seed(ctx, adminEmail); err != nil {
+		t.Fatal(err)
+	}
+	login := func(email string, approve bool) (string, string) {
+		t.Helper()
+		cookie, hash, err := newToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		login := []byte(email)
+		if err := st.CreateLogin(ctx, email, login, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		u, err := st.ConsumeLogin(ctx, login, hash, nil, now, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !u.Approved && approve {
+			if err := st.SubmitEntry(ctx, u.ID, "Pairing fixture", "Fixture", "en", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return cookie, u.ID
+	}
+	admin, _ := login(adminEmail, true)
+	alice, aliceID := login("agent-alice@example.test", true)
+	bob, bobID := login("agent-bob@example.test", true)
+	pending, _ := login("agent-pending@example.test", false)
+	p, err := st.GetPageBySlug(ctx, "hacker-house")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, Config{AppURL: origin})
+	call := func(method, path, cookie, token string, payload any, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, origin+path, nil)
+		switch body := payload.(type) {
+		case url.Values:
+			r = httptest.NewRequest(method, origin+path, strings.NewReader(body.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		case nil:
+		default:
+			data, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r = httptest.NewRequest(method, origin+path, bytes.NewReader(data))
+			r.Header.Set("Content-Type", "application/json")
+		}
+		r.Header.Set("Origin", origin)
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: cookie})
+		}
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		var rw http.ResponseWriter = w
+		if strings.Contains(path, "/agent/events?") {
+			streamCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			r = r.WithContext(streamCtx)
+			rw = &stopAfterFlush{w, cancel}
+		}
+		h.ServeHTTP(rw, r)
+		if w.Code != want {
+			body := w.Body.String()
+			t.Fatalf("%s %s: got %d, want %d: %.512s", method, path, w.Code, want, body)
+		}
+		return w
+	}
+	decode := func(w *httptest.ResponseRecorder, out any) {
+		t.Helper()
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pair := func(page, cookie string) string {
+		t.Helper()
+		var code, token map[string]string
+		decode(call("POST", page+"/agent/pair", cookie, "", nil, 200), &code)
+		decode(call("POST", "/api/agent/exchange", "", "", code, 200), &token)
+		return token["token"]
+	}
+	call("POST", board+"/agent/pair", "", "", nil, 401)
+	call("POST", board+"/agent/pair", pending, "", nil, 403)
+	call("POST", "/shared/forum/agent/pair", alice, "", nil, 404)
+	if body := call("GET", board, alice, "", nil, 200).Body.String(); !strings.Contains(body, `data-agent-events="`+board+`/agent/events"`) || !strings.Contains(body, `data-agent-path="`+board+`/agent"`) {
+		t.Fatal("member's board does not point pairing and preview to the community")
+	}
+	personal := pair(personalPath, alice)
+	a, b := pair(board, alice), pair(board, bob)
+	const messages = "/api/agent/messages"
+	const finish = "/api/agent/finish"
+	const turn = "ce9386bf-4719-4df0-a424-704604dab370"
+	prompt := map[string]string{"turn_id": turn, "prompt": "Update the community draft"}
+	var from store.AgentSnapshot
+	decode(call("POST", messages, "", a, prompt, 200), &from)
+	// A second member cannot finish another member's turn, even with its IDs.
+	files := map[string]string{"index.html": "<h1>Private paired draft</h1>"}
+	files["bundle.js"] = strings.Repeat(" ", draft.MaxBytes-len(files["index.html"])-len("index.html")-len("bundle.js"))
+	edit := map[string]any{"turn_id": turn, "revision_id": from.RevisionID, "files": files}
+	call("POST", finish, "", b, edit, 409)
+	call("POST", finish, "", personal, edit, 409)
+	files["bundle.js"] += " "
+	call("POST", finish, "", a, edit, 400)
+	files["bundle.js"] = files["bundle.js"][:len(files["bundle.js"])-1]
+	var saved map[string]string
+	decode(call("POST", finish, "", a, edit, 200), &saved)
+	if saved["revision_id"] == from.RevisionID {
+		t.Fatal("paired edit did not advance the draft")
+	}
+	var other store.AgentSnapshot
+	decode(call("POST", messages, "", b, prompt, 200), &other) // Same turn ID is scoped to Bob.
+	if other.RevisionID != p.LiveID || other.Files["index.html"] == files["index.html"] {
+		t.Fatal("second member saw the private paired edit")
+	}
+	stream := board + "/agent/events?after=0"
+	if body := call("GET", stream, alice, "", nil, 200).Body.String(); !strings.Contains(body, saved["revision_id"]) || !strings.Contains(body, `"kind":"draft_updated"`) {
+		t.Fatal("paired edit did not reach the right browser stream")
+	}
+	if body := call("GET", stream, bob, "", nil, 200).Body.String(); strings.Contains(body, saved["revision_id"]) || strings.Contains(body, "draft_updated") {
+		t.Fatal("paired edit leaked onto another member's stream")
+	}
+	if got, err := st.GetPage(ctx, p.ID); err != nil || got.LiveID != p.LiveID {
+		t.Fatalf("agent changed the live page: %v", err)
+	}
+	if got, err := st.GetDraft(ctx, p.ID, bobID); err != nil || got.HeadID != p.LiveID {
+		t.Fatalf("agent changed another member's draft: %v", err)
+	}
+	call("POST", board+"/agent/disconnect", alice, "", nil, 204)
+	call("POST", messages, "", a, prompt, 401)
+	call("POST", messages, "", personal, prompt, 200)
+	call("POST", messages, "", b, prompt, 200)
+
+	d, err := st.GetDraft(ctx, p.ID, aliceID)
+	if err != nil || d.HeadID != saved["revision_id"] {
+		t.Fatalf("paired edit is not the current member draft: %v", err)
+	}
+	form := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}}
+	call("POST", "/pages/"+p.ID+"/draft/submit?from=board", alice, "", form, 303)
+	proposals, err := st.Proposals(ctx, p.ID)
+	if err != nil || len(proposals) != 1 || proposals[0].CandidateID != d.HeadID {
+		t.Fatalf("agent's edit was not submitted as an exact proposal: %v", err)
+	}
+	decision := reviewPath(p.ID) + "/" + proposals[0].ID
+	call("POST", decision, alice, "", url.Values{"decision": {"approve"}}, 403)
+	call("POST", decision, admin, "", url.Values{"decision": {"approve"}}, 303)
+	if got, err := st.GetPage(ctx, p.ID); err != nil || got.LiveID != d.HeadID {
+		t.Fatalf("admin did not publish the exact paired draft: %v", err)
+	}
+	var replay store.AgentSnapshot
+	decode(call("POST", messages, "", b, prompt, 200), &replay)
+	if replay.RevisionID != other.RevisionID {
+		t.Fatal("publication changed the snapshot of an already registered turn")
+	}
+	call("POST", messages, "", b, map[string]string{"turn_id": "ce9386bf-4719-4df0-a424-704604dab371", "prompt": "Edit stale draft"}, 409)
+}
+
+type stopAfterFlush struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (w *stopAfterFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	w.cancel()
+}

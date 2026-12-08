@@ -76,7 +76,9 @@ func fakeTurn(ctx context.Context, prompt string, recent []Message, onText func(
 			}
 		}
 	}
-	if !found || next != 0 {
+	// Read small pages in full. For a large page, use an exact prefix edit
+	// rather than spending the entire demo turn reading it back.
+	if !found || (next != 0 && next < 2*maxRead) {
 		return fakeCall("fake-read", "read", readArgs{Path: "index.html", Offset: next})
 	}
 	prompt = strings.TrimSpace(prompt)
@@ -90,7 +92,20 @@ func fakeTurn(ctx context.Context, prompt string, recent []Message, onText func(
 	addition := "\n<section data-cave-demo><h2>Draft update</h2><p>" + html.EscapeString(prompt) + "</p></section>\n"
 	content := page.String()
 	c := change{Op: "write", Path: "index.html", Content: &content}
-	if content == "" {
+	if next != 0 {
+		end := min(len(content), 1024)
+		for end < len(content) && !utf8.RuneStart(content[end]) {
+			end--
+		}
+		prefix := content[:end]
+		// Keep the document's leading doctype in place when there is one.
+		insert := 0
+		if strings.HasPrefix(strings.ToLower(prefix), "<!doctype") {
+			insert = strings.IndexByte(prefix, '>') + 1
+		}
+		replacement := prefix[:insert] + addition + prefix[insert:]
+		c = change{Op: "edit", Path: "index.html", OldString: &prefix, NewString: &replacement}
+	} else if content == "" {
 		content = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Cave draft</title></head><body>" + addition + "</body></html>\n"
 	} else {
 		at := strings.LastIndex(strings.ToLower(content), "</body>")

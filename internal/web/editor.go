@@ -23,6 +23,13 @@ type settingsView struct {
 	ThreadID  string
 }
 
+func (v settingsView) AgentPath() string {
+	if v.BoardPath != "" {
+		return v.BoardPath + "/agent"
+	}
+	return personalPath + "/agent"
+}
+
 func (v settingsView) CredentialAction(suffix string) string {
 	if v.BoardPath == "" {
 		return personalPath + suffix
@@ -88,6 +95,7 @@ type editorView struct {
 	UserID           string
 	AISelection      string
 	AgentCursor      int64
+	AgentEventsPath  string
 	ImagePaths       []string
 	WebSearchEnabled bool
 	Usage            store.ThreadUsage // Of the active chat.
@@ -146,7 +154,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	cursor, err := a.store.AgentCursor(ctx, p.ID)
+	cursor, err := a.store.AgentCursor(ctx, p.ID, u.ID)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -162,11 +170,17 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	data.AgentCursor = cursor
+	data.AgentEventsPath = personalPath + "/agent/events"
 	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data, ExternalApps: data.PreviewSite != ""})
 }
 
 func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {
-	agent, err := a.store.AgentConnection(r.Context(), u.ID)
+	p, err := a.store.PersonalPage(r.Context(), u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
+	agent, err := a.store.AgentConnection(r.Context(), p.ID, u.ID)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return

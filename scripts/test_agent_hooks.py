@@ -32,6 +32,16 @@ class AgentHooksTest(unittest.TestCase):
             agent.hook(self.root, {**event, **fields})
         return output.getvalue()
 
+    def test_launcher_uses_the_five_mib_draft_limit(self):
+        path = self.site / "index.html"
+        body = b"x" * ((5 << 20) - len(path.name))
+        path.write_bytes(body)
+        self.assertEqual(agent.load_files(self.site)[path.name].encode(), body)
+        with path.open("ab") as f:
+            f.write(b"x")
+        with self.assertRaisesRegex(ValueError, "5 MiB"):
+            agent.load_files(self.site)
+
     def test_only_bound_session_and_matching_stop_can_publish(self):
         with patch.object(agent, "post", return_value=self.snapshot) as post:
             self.event("UserPromptSubmit", agent_id="child", prompt="private")

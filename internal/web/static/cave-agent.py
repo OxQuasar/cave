@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Connect a local Codex CLI or Claude Code session to a Cave personal homepage."""
+"""Connect a local Codex CLI or Claude Code session to one Cave draft."""
 import argparse
 import fcntl
 import getpass
@@ -20,7 +20,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-MAX_BYTES = 1 << 20
+MAX_MIB = 5
+MAX_BYTES = MAX_MIB << 20
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -94,11 +95,11 @@ def load_files(folder):
                     raise ValueError(f"Unsupported page file: {name}")
                 remaining -= len(name)
                 if info.st_size > remaining:
-                    raise ValueError("Page exceeds the 1 MiB limit.")
+                    raise ValueError(f"Draft exceeds the {MAX_MIB} MiB limit.")
                 data = f.read(remaining + 1)
             remaining -= len(data)
             if remaining < 0:
-                raise ValueError("Page exceeds the 1 MiB limit.")
+                raise ValueError(f"Draft exceeds the {MAX_MIB} MiB limit.")
             files[name] = data.decode("utf-8")
     return files
 
@@ -221,7 +222,7 @@ def hook(root, event):
                 fresh = post(config, "rebase", {"turn_id": turn["turn_id"]})
                 turn.update(revision_id=fresh["revision_id"], rebased=True)
                 checkout(workspace, turn, fresh["files"])
-                reason = (f"Cave received a newer homepage revision. Read ./{turn_folder(workspace, turn).name}/ "
+                reason = (f"Cave received a newer draft revision. Read ./{turn_folder(workspace, turn).name}/ "
                           f"and reapply the original request there, preserving the newer edits. Your previous "
                           f"attempt is in ./{folder.name}/. If the request is already fulfilled, leave the files unchanged.")
                 if fresh.get("image_paths"):
@@ -238,7 +239,7 @@ def hook(root, event):
             return
         active.unlink()
         if result["revision_id"] != turn["revision_id"]:
-            print(json.dumps({"systemMessage": "Cave saved a draft revision (apply it in the browser): " + result["revision_id"]}))
+            print(json.dumps({"systemMessage": "Cave saved a draft revision (review it in the browser): " + result["revision_id"]}))
 
 
 def launch(origin, agent="claude"):
@@ -267,7 +268,7 @@ def launch(origin, agent="claude"):
             for event in ("UserPromptSubmit", "Stop"):
                 flags.extend(["-c", f"hooks.{event}={handler}"])
             (workspace / "AGENTS.md").write_text(
-                "This workspace edits a Cave personal homepage. Work only in the turn directory supplied "
+                "This workspace edits a private Cave draft. Work only in the turn directory supplied "
                 "by the Cave UserPromptSubmit hook. If no directory was supplied, ask the user to review "
                 "the two Cave hooks in /hooks before editing. Edit the site only when requested.\n",
                 encoding="utf-8")
@@ -278,7 +279,7 @@ def launch(origin, agent="claude"):
                               for name in ("UserPromptSubmit", "Stop", "StopFailure")}}
         return subprocess.call(["claude", "--session-id", config["session"], "--settings", json.dumps(settings),
                                 "--tools", "Read,Write,Edit,Glob,Grep", "--append-system-prompt",
-                                "This is a Cave personal homepage session. Follow the per-turn folder supplied "
+                                "This session edits a private Cave draft. Follow the per-turn folder supplied "
                                 "by the Cave hook. Edit static HTML/CSS/JS/text files only when requested."], cwd=workspace)
     finally:
         if (root / "active").exists():
@@ -301,7 +302,7 @@ if __name__ == "__main__":
         else:
             parser = argparse.ArgumentParser(description=__doc__)
             parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
-            parser.add_argument("origin", help="Cave origin shown on your personal homepage")
+            parser.add_argument("origin", help="Cave origin shown in the page's AI settings")
             args = parser.parse_args()
             sys.exit(launch(args.origin, args.agent))
     except (ValueError, OSError, KeyError) as exc:

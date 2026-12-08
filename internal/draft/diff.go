@@ -9,6 +9,7 @@ import (
 
 const (
 	diffMaxBytes  = 16 << 10
+	diffMaxSource = 256 << 10
 	diffMaxLine   = 256
 	diffMaxSide   = 24
 	diffContext   = 2
@@ -48,10 +49,21 @@ func Diff(base, candidate map[string]string) string {
 		} else if !exists {
 			header = "Removed"
 		}
-		if !write(fmt.Sprintf("%s %q\n", header, path)) || !diffFile(write, before, after) {
+		if !write(fmt.Sprintf("%s %q\n", header, path)) {
 			out.WriteString(diffLimit)
 			break
 		}
+		if len(before) > diffMaxSource || len(after) > diffMaxSource {
+			// Don't allocate line indexes for large files just to truncate the
+			// output. The review still exposes the complete escaped source.
+			if write("  … file too large for inline diff …\n") {
+				continue
+			}
+		} else if diffFile(write, before, after) {
+			continue
+		}
+		out.WriteString(diffLimit)
+		break
 	}
 	return out.String()
 }

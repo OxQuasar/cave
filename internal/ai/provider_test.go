@@ -221,7 +221,7 @@ func TestAnthropicInvalidTurnNeverCommits(t *testing.T) {
 				sendFrames(w, test.frames...)
 			}))
 			defer srv.Close()
-			_, err := Run(context.Background(), anthropicFixture(srv), userHistory("change"), nil, noCommit(t), func(text string) error {
+			_, err := Run(context.Background(), anthropicFixture(srv), userHistory("change"), map[string]string{"index.html": ""}, noCommit(t), func(text string) error {
 				t.Fatalf("unexpected visible text %q", text)
 				return nil
 			}, RunOptions{})

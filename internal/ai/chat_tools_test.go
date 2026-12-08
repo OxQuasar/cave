@@ -69,6 +69,16 @@ func TestReadOnlyChatToolsAndActivity(t *testing.T) {
 	}
 }
 
+func TestPreviewCheckBoundsDenseCSS(t *testing.T) {
+	files := map[string]string{
+		"index.html": "",
+		"dense.css":  strings.Repeat(`a{background:url(https://example.test/a.png)}`, 6000),
+	}
+	if got := checkPreview(files, nil); !got.OK || !got.Truncated || len(*got.Issues) != 0 {
+		t.Fatalf("dense CSS was not bounded: %+v", got)
+	}
+}
+
 func TestBraveSearchUsesOnlyPublicKeywords(t *testing.T) {
 	const key = "fixture-key"
 	const query = "Cave communities 中文"

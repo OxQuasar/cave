@@ -24,7 +24,9 @@ func findDraft(files map[string]string, needle, prefix string) toolResult {
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
 			continue
 		}
-		for i, line := range strings.Split(files[name], "\n") {
+		lineNumber := 0
+		for line := range strings.SplitSeq(files[name], "\n") {
+			lineNumber++
 			at := strings.Index(line, needle)
 			if at < 0 {
 				continue
@@ -32,7 +34,7 @@ func findDraft(files map[string]string, needle, prefix string) toolResult {
 			if len(matches) == maxFindings {
 				return toolResult{OK: true, Matches: &matches, Truncated: true}
 			}
-			matches = append(matches, draftMatch{name, i + 1, shortText(line[at:], 240)})
+			matches = append(matches, draftMatch{name, lineNumber, shortText(line[at:], 240)})
 		}
 	}
 	return toolResult{OK: true, Matches: &matches}
@@ -140,13 +142,30 @@ func checkPreview(files map[string]string, images []string) toolResult {
 			issue(name, ref, "local target is missing or cannot be served")
 		}
 	}
+	const maxCSSRefs = 5000
+	cssRefs := 0
 	checkCSS := func(name, text string) {
-		for _, match := range cssRef.FindAllStringSubmatch(text, -1) {
+		for !truncated {
+			m := cssRef.FindStringSubmatchIndex(text)
+			if m == nil {
+				return
+			}
+			if cssRefs == maxCSSRefs {
+				truncated = true
+				return
+			}
+			cssRefs++
 			kind := "image"
-			if match[1] != "" || match[5] != "" {
+			if m[2] >= 0 || m[10] >= 0 {
 				kind = "style"
 			}
-			check(name, match[2]+match[3]+match[4]+match[5], kind)
+			for i := 4; i < len(m); i += 2 {
+				if m[i] >= 0 { // Only one URL capture participates.
+					check(name, text[m[i]:m[i+1]], kind)
+					break
+				}
+			}
+			text = text[m[1]:]
 		}
 	}
 	for _, name := range sortedPaths(files) {

@@ -7,11 +7,14 @@ import (
 	"unicode/utf8"
 )
 
-const MaxBytes = 1 << 20
+const (
+	MaxBytes     = 5 << 20
+	MaxPathBytes = 255
+)
 
 // ValidPath accepts only canonical, relative paths to browser text files.
 func ValidPath(path string) bool {
-	if len(path) == 0 || len(path) > 255 {
+	if len(path) == 0 || len(path) > MaxPathBytes {
 		return false
 	}
 	for _, part := range strings.Split(path, "/") {

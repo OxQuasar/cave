@@ -62,7 +62,7 @@
 
 {{define "personal"}}{{template "head" .}}
   <script type="module" src="/static/editor.js"></script>
-  <div class="personal-workspace" data-agent-cursor="{{.Data.AgentCursor}}" {{template "editorState" .Data}}>
+  <div class="personal-workspace" {{template "editorState" .Data}}>
     <section class="personal-toolbar" aria-label="{{$.Lang.T "Private page controls" "私有主页操作"}}">
       <div class="actions">
         <strong>{{$.Lang.T "Private page" "私有主页"}}</strong>
@@ -175,11 +175,17 @@
   <script type="module" src="/static/editor.js"></script>
   <div class="settings-layout">
   {{template "chatCredentials" .}}
+  {{template "agentSettings" .}}
+  </div>
+{{template "foot" .}}{{end}}
+
+{{define "agentSettings"}}
   <section class="panel" aria-labelledby="local-agent-heading">
-    <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
+    <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}" data-agent-path="{{.Data.AgentPath}}" data-agent-board="{{.Data.BoardPath}}"
          data-agent-connection="{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}">
       <h2 id="local-agent-heading">{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</h2>
-      <p>{{$.Lang.T "Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My Home to save them. A pairing survives Cave sign-out and expires within 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑同一份私有草稿，再到「我的主页」应用修改。退出 Cave 后配对仍然有效，最长有效期为 24 小时。"}}</p>
+      <p>{{$.Lang.T "Edit your draft from an existing agent chat, Codex CLI or Claude Code. A pairing survives sign-out for up to 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑你的草稿。退出后配对仍然有效，最长 24 小时。"}}
+        {{if .Data.BoardPath}}{{$.Lang.T "Submit in Cave when ready; a community admin must approve." "完成后在 Cave 提交，由社区管理员审核。"}}{{else}}{{$.Lang.T "Apply changes from My Home when ready." "完成后在「我的主页」应用修改。"}}{{end}}</p>
       <p x-text="agentConnection">{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}</p>
       <div class="actions">
         <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
@@ -201,5 +207,4 @@ python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
       <p><a href="/help/agent">{{$.Lang.T "Agent API guide" "Agent API 指南"}}</a></p>
     </div>
   </section>
-  </div>
-{{template "foot" .}}{{end}}
+{{end}}

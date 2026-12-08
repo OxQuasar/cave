@@ -51,11 +51,11 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
   docker compose -p cave-other up --build -d --wait
 ```
 
-## Edit your private homepage from an existing agent chat
+## Edit a draft from an existing agent chat
 
-In **AI settings**, choose **Authorize and copy** and paste the instructions into the chat you already use. You can append your first edit request. The instructions include a ten-minute one-time code and the [HTTP protocol guide](internal/web/static/cave-agent.md). For a localhost site, the agent must run somewhere it can reach the local service.
+Open **AI settings** on **My Home** or on a community page. Choose **Authorize and copy** and paste the instructions into a trusted agent chat that can make HTTP requests. The instructions include a ten-minute one-time code and the [HTTP protocol guide](internal/web/static/cave-agent.md). For a localhost site, the agent must run somewhere it can reach the local service.
 
-Browser chat and the paired agent edit the same private draft. **My Home** shows the updated preview; click **Apply to my page** to save it.
+Browser chat and the paired agent edit the same private draft, with a 5 MiB limit for source files and their paths. The browser chat reads source in chunks; its model context does not grow to 5 MiB. The page shows the updated draft preview. Use **Apply to my page** on My Home, or **Submit for review** on a community page. Only a community admin can approve and publish the exact proposal. Pairing cannot edit other members’ drafts or the live page.
 
 ### Start a dedicated Codex CLI or Claude Code session
 
@@ -70,7 +70,7 @@ Paste the pairing code at the hidden prompt and keep the homepage open. For Code
 
 Each turn gets a fresh directory with the current draft’s HTML, CSS, JS, and text files. Edits update the draft preview; an unchanged turn keeps the same revision. If the draft changes during a turn, the agent can reapply its edit once against the new head. On another conflict, the launcher keeps the attempted edits locally.
 
-Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI settings revokes access; issuing a new code replaces the prior connection. Cave stores an idempotency digest, not the paired agent’s prompt text.
+Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI settings revokes access; issuing a new code replaces the prior connection for that draft only. Cave stores an idempotency digest, not the paired agent’s prompt text. Download the current launcher to work with drafts larger than 1 MiB.
 
 ## Page images
 

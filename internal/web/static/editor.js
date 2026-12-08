@@ -99,7 +99,7 @@ function count(value) {
 }
 
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentOrigin;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
     let scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
@@ -120,7 +120,10 @@ function editor() {
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
             agentCursor = state.agentCursor;
+            agentEvents = state.agentEvents;
             agentOrigin = state.agentOrigin;
+            agentPath = state.agentPath;
+            agentBoard = state.agentBoard;
             this.agentConnection = state.agentConnection || "";
             this.scrollTranscript();
             this.watchAgent();
@@ -144,8 +147,8 @@ function editor() {
             agentStream?.close();
         },
         watchAgent() {
-            if (agentCursor === undefined) return;
-            agentStream = new EventSource("/personal/agent/events?after=" + encodeURIComponent(agentCursor));
+            if (!agentEvents) return;
+            agentStream = new EventSource(agentEvents + "?after=" + encodeURIComponent(agentCursor));
             agentStream.addEventListener("agent", event => {
                 if (event.target !== agentStream) return;
                 const data = JSON.parse(event.data);
@@ -157,15 +160,16 @@ function editor() {
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
                 if (data.kind === "failed") this.agentStatus = uiText("Local agent edit interrupted. Check the agent window for details.", "本地 Agent 的编辑已中断，请到 Agent 窗口查看详情。");
                 if (data.kind === "complete") this.agentStatus = uiText("Local agent finished with no page changes.", "本地 Agent 已完成，本次没有页面修改。");
-                if (data.kind === "draft_updated") this.agentStatus = uiText("Local agent updated your draft. Apply to save it.", "本地 Agent 已更新草稿。应用草稿即可保存到主页。");
+                if (data.kind === "draft_updated") this.agentStatus = uiText("Paired agent updated your draft. Review the changes below.", "已连接的 Agent 更新了草稿，请查看下方修改。");
             });
         },
         get agentInstructions() {
             if (!this.pairCode) return "";
-            if (document.documentElement.lang.startsWith("zh")) {
-                return `请在当前对话中连接我的 Cave 私人主页（${agentOrigin}）。先阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode} 完成连接。每次我提出修改时，请按说明读取并更新当前草稿。如果我还没提出修改，只需确认已连接。配对码和令牌仅用于本站，请勿在回复中显示。我会在 Cave 中应用修改。`;
-            }
-            return `Pair this chat with my private Cave homepage at ${agentOrigin}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. For each edit request, follow the guide to read and update the current draft. If I haven't asked for an edit yet, just confirm pairing. Keep the code and token out of replies and use them only on this site. I will apply changes in Cave.`;
+            const target = agentBoard ? uiText(`my private community draft for ${agentOrigin}${agentBoard}`, `我在 ${agentOrigin}${agentBoard} 的私有社区草稿`) : uiText(`my private Cave homepage at ${agentOrigin}`, `我在 ${agentOrigin} 的 Cave 私人主页`);
+            return uiText(
+                `Pair this chat with ${target}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. Follow the guide for each requested edit. If I haven't requested an edit, just confirm pairing. Keep the code and token out of replies and use them only on this site. I'll review changes in Cave.`,
+                `请在当前对话中连接${target}。阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode}。每次收到修改请求时按指南编辑；没有请求时仅确认连接。配对码和令牌仅用于本站，请勿在回复中显示。我会在 Cave 中检查修改。`
+            );
         },
         async authorizeAndCopy() {
             if (await this.setPairing("pair")) await this.copyAgentInstructions();
@@ -191,7 +195,7 @@ function editor() {
             this.pairCode = "";
             this.pairStatus = "";
             try {
-                const response = await fetch("/personal/agent/" + action, { method: "POST", redirect: "error" });
+                const response = await fetch(agentPath + "/" + action, { method: "POST", mode: "same-origin", redirect: "error" });
                 if (!response.ok) throw new Error("Pairing request failed");
                 if (action === "pair") {
                     this.pairCode = (await response.json()).code;

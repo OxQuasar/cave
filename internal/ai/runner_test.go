@@ -8,6 +8,8 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
 
 type providerFunc func(context.Context, Request) (Turn, error)
@@ -23,11 +25,8 @@ func userHistory(text string) []Message { return []Message{{Role: "user", Conten
 const draftWrite = `{"changes":[{"op":"write","path":"index.html","content":"new"}]}`
 
 func TestFakeDraftEdit(t *testing.T) {
-	for _, index := range []string{"", "<body><h1>Hello</h1></BODY>", "<body>" + strings.Repeat("é", maxRead) + "</body>"} {
-		files := map[string]string{"assets/a.css": "body{}"}
-		if index != "" {
-			files["index.html"] = index
-		}
+	for _, index := range []string{"", "<body><h1>Hello</h1></BODY>", "<body>" + strings.Repeat("é", maxRead) + "</body>", "<!doctype html><body>" + strings.Repeat("é", 1<<19) + "</body>"} {
+		files := map[string]string{"assets/a.css": "body{}", "index.html": index}
 		before := cloneDraft(files)
 		const prompt = `hello <script>alert('demo')</script>`
 		var out []string
@@ -146,7 +145,7 @@ func TestRunRollsBackFailedExactMatch(t *testing.T) {
 			}
 			return Turn{Text: "No change"}, nil
 		})
-		text, err := Run(context.Background(), p, userHistory("change"), map[string]string{"test.html": old}, noCommit(t), nil, RunOptions{})
+		text, err := Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": "original", "test.html": old}, noCommit(t), nil, RunOptions{})
 		if err != nil || text != "No change" || rounds != 2 {
 			t.Fatalf("Run = %q, %v; %d rounds", text, err, rounds)
 		}
@@ -182,7 +181,7 @@ func TestRunCancellationAndNoRetry(t *testing.T) {
 			if stage == "commit" {
 				commit = func(map[string]string) error { return failed }
 			}
-			text, err := Run(ctx, p, userHistory("change"), nil, commit, func(string) error { return failed }, RunOptions{})
+			text, err := Run(ctx, p, userHistory("change"), map[string]string{"index.html": ""}, commit, func(string) error { return failed }, RunOptions{})
 			want := failed
 			if stage == "context" {
 				want = context.Canceled
@@ -200,7 +199,7 @@ func TestRunBoundsAndCommitIsolation(t *testing.T) {
 		rounds++
 		return Turn{Calls: []ToolCall{mkCall("a", "apply", fmt.Sprintf(`{"changes":[{"op":"write","path":"index.html","content":"%d"}]}`, rounds))}}, nil
 	})
-	_, err := Run(context.Background(), p, userHistory("change"), nil, func(snapshot map[string]string) error {
+	_, err := Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": ""}, func(snapshot map[string]string) error {
 		commits++
 		if len(snapshot) != 1 {
 			t.Fatal("commit callback shares its map with the runner")
@@ -216,9 +215,36 @@ func TestRunBoundsAndCommitIsolation(t *testing.T) {
 	if err == nil || rounds != 0 {
 		t.Fatalf("oversized history dispatched %d calls, err %v", rounds, err)
 	}
-	_, err = Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": strings.Repeat("x", maxFile+1)}, noCommit(t), nil, RunOptions{})
+	_, err = Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": strings.Repeat("x", draft.MaxBytes)}, noCommit(t), nil, RunOptions{})
 	if err == nil || rounds != 0 {
 		t.Fatalf("oversized draft dispatched %d calls, err %v", rounds, err)
+	}
+}
+
+func TestRunEditsDraftAtSharedLimit(t *testing.T) {
+	const path = "bundle.js"
+	const marker = "// start\n"
+	const replacement = "// ready\n"
+	const index = `<script src="bundle.js"></script>`
+	body := marker + strings.Repeat(" ", draft.MaxBytes-len(marker)-len(path)-len("index.html")-len(index))
+	files := map[string]string{"index.html": index, path: body}
+	rounds, commits := 0, 0
+	provider := providerFunc(func(_ context.Context, req Request) (Turn, error) {
+		rounds++
+		if rounds == 1 {
+			return Turn{Calls: []ToolCall{mkCall("change", "apply", `{"changes":[{"op":"edit","path":"bundle.js","old_string":"// start\n","new_string":"// ready\n"}]}`)}}, nil
+		}
+		return Turn{Text: "Done"}, nil
+	})
+	_, err := Run(context.Background(), provider, userHistory("edit the bundle header"), files, func(next map[string]string) error {
+		commits++
+		if next[path] != replacement+body[len(marker):] || next["index.html"] != index {
+			t.Fatal("large draft edit did not preserve untouched source")
+		}
+		return nil
+	}, nil, RunOptions{})
+	if err != nil || commits != 1 || rounds != 2 {
+		t.Fatalf("large draft: %v, commits=%d rounds=%d", err, commits, rounds)
 	}
 }
 

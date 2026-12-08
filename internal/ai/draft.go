@@ -9,22 +9,21 @@ import (
 	"maps"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
 
 const (
-	maxFiles = 64
-	maxPath  = 255
-	maxFile  = 64 << 10
-	maxDraft = 512 << 10
-	maxRead  = 16 << 10
-	maxOps   = 16
+	maxRead      = 16 << 10
+	maxOps       = 16
+	listPageSize = 100
 )
 
 var draftTools = []ToolDef{
 	{"search_images", "Find public-domain or CC0 photos on Wikimedia Commons. Use short subject keywords only, never URLs, credentials or private text. Returns direct image URLs and credit links. When asked to choose an image for a page, use a matching image_url with apply.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
 	{"search_draft", "Find literal, case-sensitive text in the active draft. Returns paths, line numbers and short snippets. Optionally restrict to a path prefix.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"path_prefix":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
 	{"check_preview", "Statically check the current draft snapshot for missing local links, scripts, stylesheets and uploaded images, including ordinary CSS asset references. Does not run scripts, render a page, or fetch external URLs. Run after committing an edit so you check the updated draft.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
-	{"list", "List all draft file paths in sorted order.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
+	{"list", "List draft file paths in sorted order. Use next_offset to continue listing.", json.RawMessage(`{"type":"object","properties":{"offset":{"type":"integer","minimum":0}},"additionalProperties":false}`)},
 	{"read", "Read a UTF-8 draft file, returning exact text. Use next_offset when present to continue reading from that byte offset.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":16384}},"required":["path"],"additionalProperties":false}`)},
 	{"apply", "Atomically apply changes in order to relative .html, .css, .js or .txt draft paths. write creates or replaces a whole file; edit replaces old_string only if it occurs exactly once (including whitespace); remove deletes an existing file except index.html. A failed change aborts the whole turn's edits.", json.RawMessage(`{"type":"object","properties":{"changes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"op":{"type":"string","enum":["write","edit","remove"]},"path":{"type":"string"},"content":{"type":"string","description":"Required for write only"},"old_string":{"type":"string","description":"Required and nonempty for edit only"},"new_string":{"type":"string","description":"Required for edit only; can be empty"}},"required":["op","path"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}`)},
 }
@@ -47,50 +46,7 @@ func cloneDraft(files map[string]string) map[string]string {
 	return copy
 }
 
-func validPath(p string) bool {
-	if p == "" || len(p) > maxPath {
-		return false
-	}
-	for _, part := range strings.Split(p, "/") {
-		if part == "" || part[0] == '.' || part[len(part)-1] == '.' {
-			return false
-		}
-		for _, c := range part {
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("_.-", c)) {
-				return false
-			}
-		}
-	}
-	return strings.HasSuffix(p, ".html") || strings.HasSuffix(p, ".css") || strings.HasSuffix(p, ".js") || strings.HasSuffix(p, ".txt")
-}
-
-func validateDraft(files map[string]string) error {
-	if len(files) > maxFiles {
-		return errors.New("draft has too many files")
-	}
-	n := 0
-	for path, content := range files {
-		if !validPath(path) || !validFile(content) {
-			return errors.New("draft has an invalid path or non-text/oversized file")
-		}
-		for i := range path {
-			if path[i] == '/' {
-				if _, ok := files[path[:i]]; ok {
-					return errors.New("draft file path conflicts with a directory")
-				}
-			}
-		}
-		n += len(path) + len(content)
-		if n > maxDraft {
-			return errors.New("draft exceeds the total byte limit")
-		}
-	}
-	return nil
-}
-
-func validFile(s string) bool {
-	return len(s) <= maxFile && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
-}
+func validEditText(s string) bool { return !strings.ContainsRune(s, 0) }
 
 type change struct {
 	Op        string  `json:"op"`
@@ -204,7 +160,7 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 		if err := decodeArgs(call.Input, &args, "query", "path_prefix"); err != nil {
 			return nil, err
 		}
-		if args.Query == "" || len(args.Query) > 240 || strings.ContainsAny(args.Query, "\r\n\x00") || len(args.Prefix) > maxPath {
+		if args.Query == "" || len(args.Query) > 240 || strings.ContainsAny(args.Query, "\r\n\x00") || len(args.Prefix) > draft.MaxPathBytes {
 			return nil, errors.New("expected a short literal query and optional path prefix")
 		}
 		return func(files map[string]string) (toolResult, error) {
@@ -232,19 +188,30 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 			return toolResult{OK: true, Images: &images}, nil
 		}, nil
 	case "list":
-		if err := decodeArgs(call.Input, nil); err != nil {
+		var args struct{ Offset int }
+		if err := decodeArgs(call.Input, &args, "offset"); err != nil {
 			return nil, err
+		}
+		if args.Offset < 0 {
+			return nil, errors.New("invalid listing offset")
 		}
 		return func(files map[string]string) (toolResult, error) {
 			paths := sortedPaths(files)
-			return toolResult{OK: true, Files: &paths}, nil
+			start := min(args.Offset, len(paths))
+			end := min(start+listPageSize, len(paths))
+			page := paths[start:end]
+			result := toolResult{OK: true, Files: &page}
+			if end < len(paths) {
+				result.NextOffset = &end
+			}
+			return result, nil
 		}, nil
 	case "read":
 		args := readArgs{Limit: maxRead}
 		if err := decodeArgs(call.Input, &args, "path", "offset", "limit"); err != nil {
 			return nil, err
 		}
-		if !validPath(args.Path) || args.Offset < 0 || args.Limit < 1 || args.Limit > maxRead {
+		if !draft.ValidPath(args.Path) || args.Offset < 0 || args.Limit < 1 || args.Limit > maxRead {
 			return nil, errors.New("invalid path or read range")
 		}
 		return func(files map[string]string) (toolResult, error) { return readDraft(files, args), nil }, nil
@@ -264,15 +231,15 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 			if err := decodeArgs(raw, c, "op", "path", "content", "old_string", "new_string"); err != nil {
 				return nil, err
 			}
-			if !validPath(c.Path) {
+			if !draft.ValidPath(c.Path) {
 				return nil, errors.New("invalid draft path")
 			}
 			valid := false
 			switch c.Op {
 			case "write":
-				valid = c.Content != nil && validFile(*c.Content) && c.OldString == nil && c.NewString == nil
+				valid = c.Content != nil && validEditText(*c.Content) && c.OldString == nil && c.NewString == nil
 			case "edit":
-				valid = c.Content == nil && c.OldString != nil && *c.OldString != "" && validFile(*c.OldString) && c.NewString != nil && validFile(*c.NewString)
+				valid = c.Content == nil && c.OldString != nil && *c.OldString != "" && validEditText(*c.OldString) && c.NewString != nil && validEditText(*c.NewString)
 			case "remove":
 				valid = c.Path != "index.html" && c.Content == nil && c.OldString == nil && c.NewString == nil
 			}
@@ -328,7 +295,7 @@ func applyChanges(files map[string]string, changes []change) error {
 			if at < 0 || strings.Contains(old[at+1:], needle) {
 				return fmt.Errorf("old_string must match exactly once in %s", c.Path)
 			}
-			if len(old)-len(needle)+len(*c.NewString) > maxFile {
+			if len(old)-len(needle)+len(*c.NewString) > draft.MaxBytes {
 				return fmt.Errorf("edit would make %s exceed its byte limit", c.Path)
 			}
 			files[c.Path] = old[:at] + *c.NewString + old[at+len(needle):]
@@ -339,7 +306,7 @@ func applyChanges(files map[string]string, changes []change) error {
 			delete(files, c.Path)
 		}
 	}
-	return validateDraft(files)
+	return draft.Validate(files)
 }
 
 func (r toolResult) findings() int {

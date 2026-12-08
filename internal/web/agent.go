@@ -38,20 +38,32 @@ func agentInput(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 
 func (a *app) agentError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrForbidden):
-		http.Error(w, "Connection expired, already used or revoked. Pair again on your homepage.", http.StatusUnauthorized)
+	case errors.Is(err, store.ErrForbidden), errors.Is(err, store.ErrNotFound):
+		http.Error(w, "Connection expired, already used or revoked. Pair again in the page’s AI settings.", http.StatusUnauthorized)
 	case errors.Is(err, store.ErrConflict):
-		http.Error(w, "Version conflict. Check your homepage for pending drafts or newer edits, then reapply your changes in a new turn.", http.StatusConflict)
+		http.Error(w, "Version conflict. Check the page’s draft for newer edits or restart it if the live page changed.", http.StatusConflict)
 	default:
 		a.config.Log.Error("local agent operation failed", "type", fmt.Sprintf("%T", err))
 		http.Error(w, "Agent service unavailable", http.StatusServiceUnavailable)
 	}
 }
 
+func (a *app) agentTarget(r *http.Request, u store.User) (store.Page, error) {
+	if r.PathValue("slug") != "" {
+		return a.sharedPage(r)
+	}
+	return a.store.PersonalPage(r.Context(), u.ID)
+}
+
 func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.agentTarget(r, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
 	code, hash, err := newToken()
 	if err == nil {
-		err = a.store.PairAgent(r.Context(), u.ID, hash)
+		err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
 	}
 	if err != nil {
 		a.agentError(w, err)
@@ -61,7 +73,12 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) disconnectAgent(w http.ResponseWriter, r *http.Request, u store.User) {
-	if err := a.store.DisconnectAgent(r.Context(), u.ID); err != nil {
+	p, err := a.agentTarget(r, u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	if err := a.store.DisconnectAgent(r.Context(), p.ID, u.ID); err != nil {
 		a.agentError(w, err)
 		return
 	}
@@ -152,11 +169,16 @@ func (a *app) finishAgentTurn(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, store.ErrForbidden)
 		return
 	}
+	if err := a.store.CheckAgent(r.Context(), hash); err != nil {
+		a.agentError(w, err)
+		return
+	}
 	var in struct {
 		Turn string `json:"turn_id"`
 		store.AgentSnapshot
 		Failed bool `json:"failed"`
 	}
+	// JSON escaping can expand each source byte to six wire bytes.
 	if !agentInput(w, r, 8*draft.MaxBytes, &in) {
 		return
 	}
@@ -194,9 +216,9 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, "Invalid event cursor", http.StatusBadRequest)
 		return
 	}
-	p, err := a.store.PersonalPage(r.Context(), u.ID)
+	p, err := a.agentTarget(r, u)
 	if err != nil {
-		a.agentError(w, err)
+		a.fail(w, r, u, err, "/")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -209,14 +231,14 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 	defer expiry.Stop()
 	first := true
 	for {
-		events, err := a.store.AgentEvents(r.Context(), p.ID, cursor)
+		events, err := a.store.AgentEvents(r.Context(), p.ID, u.ID, cursor)
 		if err != nil {
 			return
 		}
 		if first || len(events) > 0 {
 			// A logout in another tab must end delivery on the open stream.
 			_, current, err := a.authenticate(r)
-			if err != nil || current.ID != u.ID {
+			if err != nil || current.ID != u.ID || !current.Approved {
 				return
 			}
 			d, err := a.store.GetDraft(r.Context(), p.ID, u.ID)

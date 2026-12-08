@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -391,4 +391,17 @@ var schemaV18 = []string{
 	`CREATE INDEX direct_messages_sent ON direct_messages (sender_id, recipient_id, id DESC)`,
 	`CREATE INDEX direct_messages_received ON direct_messages (recipient_id, sender_id, id DESC)`,
 	`CREATE INDEX direct_messages_rate ON direct_messages (sender_id, created_at)`,
+}
+
+var schemaV19 = []string{
+	`ALTER TABLE agent_connections ADD COLUMN user_id uuid REFERENCES users(id)`,
+	`UPDATE agent_connections c SET user_id = p.owner_id FROM pages p WHERE p.id = c.page_id`,
+	`ALTER TABLE agent_connections ALTER COLUMN user_id SET NOT NULL,
+		DROP CONSTRAINT agent_connections_pkey, ADD PRIMARY KEY (page_id, user_id)`,
+	`ALTER TABLE agent_events ADD COLUMN user_id uuid REFERENCES users(id)`,
+	`UPDATE agent_events e SET user_id = p.owner_id FROM pages p WHERE p.id = e.page_id`,
+	`ALTER TABLE agent_events ALTER COLUMN user_id SET NOT NULL,
+		DROP CONSTRAINT agent_events_page_id_turn_id_kind_key, ADD UNIQUE (page_id, user_id, turn_id, kind)`,
+	`DROP INDEX agent_events_by_page`,
+	`CREATE INDEX agent_events_by_draft ON agent_events (page_id, user_id, id)`,
 }

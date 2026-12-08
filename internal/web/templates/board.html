@@ -91,6 +91,7 @@
       <div class="community-draft">
         {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
         <p>{{.Lang.T "Only you can see this draft. The live community page above won’t change until an admin approves a proposal." "只有你能看到此草稿。管理员批准提案后，才会更新上方的线上社区主页。"}}</p>
+        <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
         {{template "editorPreview" .Data.Editor}}
       </div>
       {{template "editorDock" .Data.Editor}}
@@ -136,6 +137,7 @@
         </header>
         <p>{{.Lang.T "Chat here uses the same credential as My Home for this sign-in." "此处对话使用与本次登录中「我的主页」相同的凭据。"}}</p>
         {{template "chatCredentials" (pair .Lang .Data.Settings)}}
+        {{template "agentSettings" (pair .Lang .Data.Settings)}}
       </dialog>
     {{end}}
   </div>

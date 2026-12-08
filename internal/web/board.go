@@ -158,6 +158,15 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 // loadBoardEditor gives an approved member the page's chat and draft preview,
 // and admins their Admin panel.
 func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error {
+	ctx := r.Context()
+	cursor, err := a.store.AgentCursor(ctx, v.Page.ID, u.ID)
+	if err != nil {
+		return err
+	}
+	agent, err := a.store.AgentConnection(ctx, v.Page.ID, u.ID)
+	if err != nil {
+		return err
+	}
 	t, err := a.selectedThread(r, v.Page.ID, u)
 	if err != nil {
 		return err
@@ -167,7 +176,9 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 		return err
 	}
 	v.Editing = true
-	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
+	v.Editor.AgentCursor = cursor
+	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agent: agent}
+	v.Editor.AgentEventsPath = v.Settings.AgentPath() + "/events"
 	v.OpenPanel = r.URL.Query().Get("panel")
 	if v.Admin {
 		v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID)

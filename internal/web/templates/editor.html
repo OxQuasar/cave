@@ -28,6 +28,7 @@
 {{define "editorState"}}x-data="caveEditor"
        data-preview="{{.PreviewURL}}" data-preview-origin="{{.PreviewSite}}"
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
+       {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
        data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
 
 {{define "editorChat"}}

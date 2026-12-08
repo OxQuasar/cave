@@ -8,6 +8,8 @@ import (
 	"maps"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
 
 const (
@@ -68,7 +70,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 	if err := checkHistory(history); err != nil {
 		return "", err
 	}
-	if err := validateDraft(files); err != nil {
+	if err := draft.Validate(files); err != nil {
 		return "", err
 	}
 	current := cloneDraft(files)
