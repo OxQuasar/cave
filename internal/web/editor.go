@@ -54,13 +54,24 @@ type aiStatus struct {
 	Model                         string     // The model chat uses with this credential.
 	ModelOptions                  []ai.Model // Models the member may switch between; none for the shared account.
 	SharedUsed, SharedCap         int64      // Shared tokens this week and the cap (0 = none).
+	CanRememberDeepSeek           bool
+	UsingRememberedDeepSeek       bool
+	HasRememberedDeepSeek         bool // Also set when a session credential takes priority.
 }
 
 // SharedCapReached reports a used-up weekly shared-account cap.
 func (v aiStatus) SharedCapReached() bool { return v.SharedCap > 0 && v.SharedUsed >= v.SharedCap }
 
 func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiStatus, error) {
-	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile}
+	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile, CanRememberDeepSeek: a.config.RememberedKeys != nil,
+		UsingRememberedDeepSeek: c.remembered, HasRememberedDeepSeek: c.remembered}
+	if !c.remembered && c.kind != "" && c.kind != sharedAccount {
+		version, err := a.store.RememberedDeepSeekVersion(ctx, u.ID)
+		if err != nil {
+			return s, err
+		}
+		s.HasRememberedDeepSeek = version != ""
+	}
 	if a.config.Shared != nil {
 		s.SharedName = a.config.Shared.Name
 	}
@@ -436,17 +447,19 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	// Recheck at provider selection, ordered with logout and credential changes.
 	// A revoked session must not be mistaken for an authenticated default one.
 	a.keyChanges.Lock()
-	_, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
+	currentUser, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
 	session.expires = expiry
-	credential, selection := a.credentials.get(session)
-	a.keyChanges.Unlock()
-	if errors.Is(err, store.ErrNotFound) || err == nil && !expiry.After(time.Now().UTC()) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (currentUser.ID != u.ID || !currentUser.Approved || !expiry.After(time.Now().UTC())) {
+		a.keyChanges.Unlock()
 		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
 		return
 	}
-	if err == nil && selection == defaultChatProvider {
-		credential, selection, err = a.chatSelection(r.Context(), session, u)
+	var credential aiCredential
+	var selection string
+	if err == nil {
+		credential, selection, err = a.chatSelection(r.Context(), session, currentUser)
 	}
+	a.keyChanges.Unlock()
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -463,6 +476,10 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	if expected != selection {
 		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
+		return
+	}
+	if credential.remembered && a.config.RememberedKeys == nil {
+		http.Error(w, requestLanguage(r).T("Your saved DeepSeek key is unavailable. Remove it in AI settings or contact the server admin.", "已保存的 DeepSeek 密钥不可用。请在 AI 设置中移除，或联系站点管理员。"), http.StatusPreconditionFailed)
 		return
 	}
 	// Edits to an out-of-date draft could never be submitted or applied.
@@ -501,8 +518,10 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 			}
 			provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider(model)}
 		} else {
-			provider = credentialRun{keys: &a.credentials, session: session, selection: selection, model: model,
-				newProvider: a.config.providerFor}
+			provider = credentialRun{selection: selection, model: model, newProvider: a.config.providerFor,
+				resolve: func(ctx context.Context) (aiCredential, string, error) {
+					return a.turnCredential(ctx, session, u.ID, selection)
+				}}
 		}
 	}
 	a.config.Chat(w, r, u, t, provider, string(credential.kind))

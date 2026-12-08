@@ -45,6 +45,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if os.Getenv("CAVE_DATABASE_URL") == "" {
 		return errors.New("CAVE_DATABASE_URL is required")
 	}
+	rememberedKeys, err := web.NewRememberedKeyCipher(os.Getenv("CAVE_REMEMBERED_KEY_SECRET"))
+	if err != nil {
+		return err
+	}
 	db, err := sql.Open("pgx", os.Getenv("CAVE_DATABASE_URL"))
 	if err != nil {
 		return errors.New("invalid PostgreSQL configuration")
@@ -113,7 +117,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
 		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes",
-		WebSearchEnabled: chat.WebSearch != nil})
+		WebSearchEnabled: chat.WebSearch != nil, RememberedKeys: rememberedKeys})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
@@ -136,7 +140,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if shared != nil {
 		sharedName = shared.Name
 	}
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedName, "require_approval", approvalMode)
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedName, "require_approval", approvalMode, "remember_deepseek_keys", rememberedKeys != nil)
 	var serveErr error
 	select {
 	case <-ctx.Done():

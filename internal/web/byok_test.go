@@ -58,7 +58,10 @@ func TestOpenAIRunRechecksSelection(t *testing.T) {
 	t.Cleanup(func() { keys.remove(s.hash) })
 	_, selected := keys.get(s)
 	calls := 0
-	p := credentialRun{keys: &keys, session: s, selection: selected, newProvider: func(c aiCredential) ai.Provider {
+	p := credentialRun{selection: selected, resolve: func(context.Context) (aiCredential, string, error) {
+		c, version := keys.get(s)
+		return c, version, nil
+	}, newProvider: func(c aiCredential) ai.Provider {
 		if c.value != "sk-proj-run-fixture" || c.kind != openAIKey {
 			t.Fatal("wrong key reached the provider")
 		}

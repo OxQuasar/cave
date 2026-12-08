@@ -52,11 +52,12 @@ type aiCredentials struct {
 }
 
 type aiCredential struct {
-	kind    credentialKind
-	value   string    // Emptied when a Codex token expires.
-	account string    // Optional account header for a Codex token.
-	expires time.Time // Nonzero only for a Codex token.
-	model   ai.Model  // The member's model, set for each run; never stored here.
+	kind       credentialKind
+	value      string    // Emptied when a Codex token expires.
+	account    string    // Optional account header for a Codex token.
+	expires    time.Time // Nonzero only for a Codex token.
+	model      ai.Model  // The member's model, set for each run; never stored here.
+	remembered bool      // Account-level DeepSeek key; never cached in aiCredentials.
 }
 
 type credentialEntry struct {
@@ -124,15 +125,17 @@ func (a *app) modelFor(ctx context.Context, userID string, kind credentialKind) 
 // Revoking it does not undo an already-started request, but it prevents
 // later turns of the run.
 type credentialRun struct {
-	keys        *aiCredentials
-	session     sessionInfo
+	resolve     func(context.Context) (aiCredential, string, error)
 	selection   string
 	model       ai.Model
 	newProvider func(aiCredential) ai.Provider
 }
 
 func (p credentialRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
-	c, selection := p.keys.get(p.session)
+	c, selection, err := p.resolve(ctx)
+	if err != nil {
+		return ai.Turn{}, err
+	}
 	if c.value == "" || selection != p.selection {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
@@ -156,15 +159,26 @@ func (k *aiCredentials) get(s sessionInfo) (aiCredential, string) {
 }
 
 func (k *aiCredentials) save(s sessionInfo, c aiCredential) bool {
+	saved, _ := k.saveAfter(s, c, nil)
+	return saved
+}
+
+// saveAfter installs a session key only after its optional storage change
+// succeeds. An unsuccessful session save must not erase a remembered key.
+func (k *aiCredentials) saveAfter(s sessionInfo, c aiCredential, beforeInstall func() error) (bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := time.Now().UTC()
 	if !s.expires.After(now) || (!c.expires.IsZero() && !c.expires.After(now)) {
-		return false
+		return false, nil
 	}
-	prev := k.entries[s.hash]
-	if prev == nil && len(k.entries) >= maxCredentials {
-		return false
+	if k.entries[s.hash] == nil && len(k.entries) >= maxCredentials {
+		return false, nil
+	}
+	if beforeInstall != nil {
+		if err := beforeInstall(); err != nil {
+			return false, err
+		}
 	}
 	k.delete(s.hash)
 	if k.entries == nil {
@@ -190,7 +204,7 @@ func (k *aiCredentials) save(s sessionInfo, c aiCredential) bool {
 		})
 	}
 	k.entries[s.hash] = e
-	return true
+	return true, nil
 }
 
 func (k *aiCredentials) remove(hash [sha256.Size]byte) {
@@ -265,17 +279,50 @@ func (a *app) saveDeepSeekKey(w http.ResponseWriter, r *http.Request, u store.Us
 		a.problem(w, r, http.StatusBadRequest, u, "Enter an API key from the DeepSeek Platform.", credentialReturn(r))
 		return
 	}
-	a.saveCredential(w, r, u, aiCredential{kind: deepSeekKey, value: key})
+	remember := r.PostForm["remember"]
+	if len(remember) == 0 {
+		a.saveCredential(w, r, u, aiCredential{kind: deepSeekKey, value: key})
+		return
+	}
+	back := credentialReturn(r)
+	if len(remember) != 1 || remember[0] != "yes" {
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid remember key option.", back)
+		return
+	}
+	if a.config.RememberedKeys == nil {
+		a.problem(w, r, http.StatusServiceUnavailable, u, "This Cave server cannot remember API keys.", back)
+		return
+	}
+	s := requestSession(r)
+	ciphertext := a.config.RememberedKeys.seal(u.ID, key)
+	if err := a.changeCredential(r.Context(), s, u.ID, func() error {
+		if err := a.store.SetRememberedDeepSeekKey(r.Context(), u.ID, ciphertext); err != nil {
+			return err
+		}
+		a.credentials.remove(s.hash)
+		return nil
+	}); err != nil {
+		a.credentialChangeError(w, r, u, err)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential aiCredential) {
-	saved, err := a.setCredential(r.Context(), requestSession(r), credential)
-	if errors.Is(err, store.ErrNotFound) {
-		a.problem(w, r, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
-		return
+	s := requestSession(r)
+	var beforeInstall func() error
+	if credential.kind == deepSeekKey {
+		// Replacing a remembered DeepSeek key without opting in removes the old copy.
+		beforeInstall = func() error { return a.store.RemoveRememberedDeepSeekKey(r.Context(), u.ID) }
 	}
+	var saved bool
+	err := a.changeCredential(r.Context(), s, u.ID, func() error {
+		var err error
+		saved, err = a.credentials.saveAfter(s, credential, beforeInstall)
+		return err
+	})
 	if err != nil {
-		a.fail(w, r, u, err, credentialReturn(r))
+		a.credentialChangeError(w, r, u, err)
 		return
 	}
 	if !saved {
@@ -285,15 +332,27 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
 }
 
+func (a *app) credentialChangeError(w http.ResponseWriter, r *http.Request, u store.User, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		a.problem(w, r, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
+		return
+	}
+	a.fail(w, r, u, err, credentialReturn(r))
+}
+
 // Parse the body before locking. Recheck the session under the same lock
-// that revokes it so a delayed form submission cannot reinsert a signed-out key.
-func (a *app) setCredential(ctx context.Context, s sessionInfo, credential aiCredential) (bool, error) {
+// that revokes it so a delayed form submission cannot save a signed-out key.
+func (a *app) changeCredential(ctx context.Context, s sessionInfo, userID string, change func() error) error {
 	a.keyChanges.Lock()
 	defer a.keyChanges.Unlock()
-	if _, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC()); err != nil {
-		return false, err
+	u, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC())
+	if err != nil {
+		return err
 	}
-	return a.credentials.save(s, credential), nil
+	if !u.Approved || u.ID != userID {
+		return store.ErrForbidden
+	}
+	return change()
 }
 
 // saveModel switches the model of the member's own active credential.
@@ -308,7 +367,7 @@ func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, back)
 		return
 	}
-	if credential.value == "" {
+	if credential.value == "" && !credential.remembered {
 		a.problem(w, r, http.StatusBadRequest, u, "Connect your own API key or token before choosing a model.", back)
 		return
 	}
@@ -325,8 +384,20 @@ func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) removeCredential(kind credentialKind) userHandler {
-	return func(w http.ResponseWriter, r *http.Request, _ store.User) {
-		a.credentials.removeKind(requestSession(r).hash, kind)
+	return func(w http.ResponseWriter, r *http.Request, u store.User) {
+		s := requestSession(r)
+		if err := a.changeCredential(r.Context(), s, u.ID, func() error {
+			if kind == deepSeekKey {
+				if err := a.store.RemoveRememberedDeepSeekKey(r.Context(), u.ID); err != nil {
+					return err
+				}
+			}
+			a.credentials.removeKind(s.hash, kind)
+			return nil
+		}); err != nil {
+			a.credentialChangeError(w, r, u, err)
+			return
+		}
 		http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
 	}
 }

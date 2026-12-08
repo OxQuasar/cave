@@ -30,7 +30,8 @@ type Config struct {
 	// source, or with the default provider when that is nil.
 	Chat             func(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string)
 	DefaultAIProfile string
-	Shared           *SharedAI // nil when no shared account is configured
+	Shared           *SharedAI            // nil when no shared account is configured
+	RememberedKeys   *RememberedKeyCipher // nil when remembering API keys is disabled
 	RequireApproval  bool
 	WebSearchEnabled bool
 	providerFor      func(aiCredential) ai.Provider // Allows a local fixture without changing the public endpoints.

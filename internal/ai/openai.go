@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-var ErrCredentialChanged = errors.New("AI credential removed, replaced, or expired")
+var (
+	ErrCredentialChanged    = errors.New("AI credential removed, replaced, or expired")
+	ErrCredentialUnreadable = errors.New("saved AI credential could not be decrypted")
+)
 
 const (
 	openAIResponsesURL = "https://api.openai.com/v1/responses"

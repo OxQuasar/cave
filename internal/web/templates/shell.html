@@ -104,7 +104,8 @@
     {{else if .Data.OwnAnthropic}}
       <p role="status">{{$.Lang.T "Your Anthropic API key is set for this session." "本次登录已配置 Anthropic API 密钥。"}}</p>
     {{else if .Data.OwnDeepSeek}}
-      <p role="status">{{$.Lang.T "Your DeepSeek API key is set for this session." "本次登录已配置 DeepSeek API 密钥。"}}</p>
+      {{if .Data.UsingRememberedDeepSeek}}<p role="status">{{$.Lang.T "Your DeepSeek API key is saved to your account." "DeepSeek API 密钥已保存到你的账户。"}}</p>
+      {{else}}<p role="status">{{$.Lang.T "Your DeepSeek API key is set for this session." "本次登录已配置 DeepSeek API 密钥。"}}</p>{{end}}
     {{else if .Data.CodexActive}}
       <p role="status">{{$.Lang.T "Using your Codex access token for this session." "本次登录正在使用你的 Codex 访问令牌。"}}</p>
     {{else if .Data.SharedActive}}
@@ -173,12 +174,16 @@
     </details>
     <details name="ai-provider" {{if .Data.OwnDeepSeek}}open{{end}}>
     <summary>{{$.Lang.T "DeepSeek API key" "DeepSeek API 密钥"}}</summary>
-    <p id="deepseek-key-help">{{$.Lang.T "Use a key from the DeepSeek Platform. Chat context and draft content needed for edits are sent to DeepSeek, and usage is billed to your account. Cave keeps the key only in server memory; it replaces any other AI credential for this sign-in." "请使用在 DeepSeek 开放平台创建的密钥。编辑所需的聊天上下文和草稿内容会发送至 DeepSeek，费用计入你的账户。密钥仅保存在服务器内存中，并替换本次登录的其他 AI 凭据。"}}</p>
+    <p id="deepseek-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to DeepSeek, and usage is billed to your account." "编辑所需的聊天上下文和草稿内容会发送至 DeepSeek，费用计入你的账户。"}}
+      {{$.Lang.T "By default, a new key is kept only for this sign-in." "默认情况下，新密钥仅保留到本次登录结束。"}}</p>
+    {{if and .Data.HasRememberedDeepSeek (not .Data.UsingRememberedDeepSeek)}}<p>{{$.Lang.T "A DeepSeek key is saved to your account but another credential is active for this sign-in." "你的账户已保存 DeepSeek 密钥，但本次登录正在使用其他凭据。"}}</p>{{end}}
     <form class="stack" method="post" action="{{.Data.CredentialAction "/deepseek-key"}}" autocomplete="off">
       <label>{{$.Lang.T "DeepSeek API key" "DeepSeek API 密钥"}} <input type="password" name="deepseek_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="deepseek-key-help" required></label>
-      <div><button type="submit">{{if .Data.OwnDeepSeek}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
+      {{if .Data.CanRememberDeepSeek}}<label class="checkbox"><input type="checkbox" name="remember" value="yes" aria-describedby="deepseek-remember-help"> {{$.Lang.T "Remember this key" "记住此密钥"}}</label>
+      <small id="deepseek-remember-help">{{$.Lang.T "Save this key encrypted to your account until you remove it." "将密钥加密保存到你的账户，直到你移除它。"}} {{if .Data.HasRememberedDeepSeek}}{{$.Lang.T "Leaving this unchecked deletes the previously saved key when you submit a replacement." "如果不勾选，提交新密钥时将删除此前保存的密钥。"}}{{end}}</small>{{end}}
+      <div><button type="submit">{{if or .Data.OwnDeepSeek .Data.HasRememberedDeepSeek}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
-    {{if .Data.OwnDeepSeek}}
+    {{if or .Data.OwnDeepSeek .Data.HasRememberedDeepSeek}}
       <form class="key-removal" method="post" action="{{.Data.CredentialAction "/deepseek-key/remove"}}">
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>

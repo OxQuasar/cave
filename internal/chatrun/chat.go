@@ -301,6 +301,9 @@ func runError(err error) string {
 }
 
 func credentialRunError(err error) string {
+	if errors.Is(err, ai.ErrCredentialUnreadable) {
+		return "Your saved DeepSeek key could not be read. Replace or remove it in AI settings."
+	}
 	if errors.Is(err, ai.ErrCredentialChanged) {
 		return "Your AI credential changed or expired. Reload and check AI settings on your homepage."
 	}

@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -404,4 +404,12 @@ var schemaV19 = []string{
 		DROP CONSTRAINT agent_events_page_id_turn_id_kind_key, ADD UNIQUE (page_id, user_id, turn_id, kind)`,
 	`DROP INDEX agent_events_by_page`,
 	`CREATE INDEX agent_events_by_draft ON agent_events (page_id, user_id, id)`,
+}
+
+var schemaV20 = []string{
+	`CREATE TABLE remembered_deepseek_keys (
+		user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		version uuid NOT NULL DEFAULT gen_random_uuid(),
+		ciphertext bytea NOT NULL
+	)`,
 }
