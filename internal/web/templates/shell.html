@@ -33,6 +33,7 @@
         <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
         <a href="/personal/settings"{{if eq .PersonalTab "account"}} aria-current="page"{{end}}>{{.Lang.T "Settings" "设置"}}</a>
       {{end}}
+      {{if .User.Approved}}<a href="/notifications"{{if eq .Screen "notifications"}} aria-current="page"{{end}}>{{.Lang.T "Notifications" "通知"}}{{if .Unread}} ({{.Unread}}){{end}}</a>{{end}}
     </div>
     {{end}}
     <div class="header-tools">

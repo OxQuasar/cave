@@ -13,6 +13,14 @@
         </div>
       {{end}}
     </div>
+    {{with .Data.Deletion}}{{if eq .Status "open"}}
+      <section id="deletion" class="deletion-banner" aria-labelledby="deletion-title">
+        <h2 id="deletion-title">{{$.Lang.T "Scheduled for deletion" "计划删除"}}</h2>
+        <p>{{$.Lang.T "The admins agreed to delete this community. It will be deleted at" "管理员已同意删除此社区。社区将于"}} {{utc .ClosesAt}} {{$.Lang.T "unless members step up as admins. Everyone who steps up by then becomes an admin." "删除，除非有成员站出来担任管理员。届时所有站出来的成员都将成为管理员。"}}</p>
+        {{template "deletionState" (pair $.Lang .)}}
+        {{template "deletionActions" (deletionForm $.Lang . "board")}}
+      </section>
+    {{end}}{{end}}
     <header class="community-mast">
       <div>
         <h1>{{.Data.Page.Title}}</h1>
@@ -103,6 +111,23 @@
         </form>
         <h3>{{.Lang.T "Page proposals" "页面修改提案"}}</h3>
         {{template "proposalList" (pair .Lang .Data)}}
+        <h3>{{.Lang.T "Delete community" "删除社区"}}</h3>
+        {{with .Data.Deletion}}
+          {{if eq .Status "voting"}}
+            <p><a href="/members/{{.Proposer.ID}}">{{.Proposer.DisplayAlias}}</a> {{$.Lang.T "proposed deleting this community. Every admin must agree." "提议删除此社区，需所有管理员同意。"}}</p>
+            {{template "deletionState" (pair $.Lang .)}}
+            {{template "deletionActions" (deletionForm $.Lang . "board")}}
+          {{else}}
+            <p>{{$.Lang.T "Every admin agreed. Members are being asked to step up; this can no longer be cancelled." "所有管理员已同意。正在请成员站出来接任，此流程已无法取消。"}}</p>
+            {{template "deletionState" (pair $.Lang .)}}
+          {{end}}
+        {{else}}
+          <p>{{.Lang.T "Deleting needs every admin to agree. Then every member is notified and has a week to step up as an admin. Everyone who steps up becomes an admin and the community stays; if no one does, it is deleted." "删除需要所有管理员同意。之后所有成员都会收到通知，并有一周时间站出来担任管理员。只要有人站出来，他们都会成为管理员，社区将保留；如无人站出来，社区将被删除。"}}</p>
+          <form class="board-form" method="post" action="{{$path}}/deletion">
+            <label><span><input type="checkbox" name="confirm" required> {{.Lang.T "I understand that once every admin agrees, the week starts and cannot be cancelled." "我了解：所有管理员同意后，一周的接任期即开始，且无法取消。"}}</span></label>
+            <div><button class="danger" type="submit">{{.Lang.T "Propose deletion" "提议删除"}}</button></div>
+          </form>
+        {{end}}
       </dialog>
       <dialog id="board-ai-settings" class="board-dialog" aria-labelledby="board-ai-settings-title" {{if eq .Data.OpenPanel "settings"}}data-auto-open{{end}}>
         <header class="board-dialog-header">

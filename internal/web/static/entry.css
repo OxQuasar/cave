@@ -99,3 +99,4 @@
 .entry-guide h2 { margin-bottom: .75rem; }
 .entry-guide dt { margin-top: .9rem; font-weight: 650; }
 .entry-guide dd { margin: .25rem 0; padding-bottom: .75rem; border-bottom: 1px dotted var(--border); }
+.manual-page .notification.unread { border-left-color: var(--signal); }

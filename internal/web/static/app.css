@@ -190,3 +190,10 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .admin-table form { margin: 0; }
 .cap-form { display: flex; gap: .35rem; align-items: center; }
 .cap-form input { width: 7rem; }
+.notification-list { margin-top: 1rem; }
+.notification { padding: .8rem 0; border-top: 1px solid var(--border); }
+.notification.unread { padding-left: .75rem; border-left: 3px solid var(--accent); }
+.notification-meta, .deletion-state { color: var(--muted); font-size: .875rem; }
+.notification > * + *, .deletion-banner > * + * { margin-top: .5rem; }
+.deletion-banner { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--caution); }
+.deletion-banner h2 { margin: 0; font-size: 1.1rem; color: var(--caution); }

@@ -34,6 +34,7 @@ type boardView struct {
 	Proposals  []store.Proposal
 	OpenPanel  string
 	AboutSaved bool
+	Deletion   *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -135,6 +136,12 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			a.fail(w, r, u, err, v.Path)
 			return
 		}
+	}
+	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, u.ID); err == nil {
+		v.Deletion = &d
+	} else if !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, r, u, err, "/")
+		return
 	}
 	v.Projects, err = a.store.Projects(r.Context(), p.ID, v.Admin)
 	if err != nil {

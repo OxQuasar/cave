@@ -38,7 +38,7 @@ type Config struct {
 //go:embed templates/*.html static
 var assets embed.FS
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens}).ParseFS(assets, "templates/*.html"))
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc}).ParseFS(assets, "templates/*.html"))
 
 // tokens formats a token count compactly, like the chat status line.
 func tokens(n int64) string {
@@ -70,6 +70,7 @@ type view struct {
 	Message              string
 	Back                 string
 	PersonalTab          string
+	Unread               int // The member's unread notifications, for the header.
 	Data                 any
 }
 
@@ -113,6 +114,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /logout", a.sessionRoute(a.logout))
 	a.registerEntry(mux)
 	a.registerAdmin(mux)
+	a.registerDeletions(mux)
 	mux.HandleFunc("GET /hacker-house", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, sharedPath("hacker-house"), http.StatusPermanentRedirect)
 	})
@@ -319,6 +321,13 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		v.Title = v.Lang.Message(v.Title)
 	}
 	v.Message = v.Lang.Message(v.Message)
+	if v.User.Approved {
+		n, err := a.store.UnreadNotifications(r.Context(), v.User.ID)
+		if err != nil {
+			a.config.Log.Error("count unread notifications", "error", err)
+		}
+		v.Unread = n
+	}
 	w.Header().Set("Content-Language", string(v.Lang))
 	var buf bytes.Buffer
 	if err := templates.ExecuteTemplate(&buf, name, v); err != nil {

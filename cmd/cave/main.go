@@ -125,6 +125,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	goErrors := make(chan error, 2)
 	go func() { goErrors <- s1.Serve(l1) }()
 	go func() { goErrors <- s2.Serve(l2) }()
+	go settleDeletions(ctx, st, log)
 	sharedName := "off"
 	if shared != nil {
 		sharedName = shared.Name
@@ -207,4 +208,23 @@ func env(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// settleDeletions closes community deletions whose member week has ended:
+// volunteers become admins, or the community is deleted.
+func settleDeletions(ctx context.Context, st *store.Store, log *slog.Logger) {
+	tick := time.NewTicker(5 * time.Minute)
+	defer tick.Stop()
+	for {
+		if n, err := st.SettleDeletions(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Error("settle community deletions", "error", err)
+		} else if n > 0 {
+			log.Info("settled community deletions", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

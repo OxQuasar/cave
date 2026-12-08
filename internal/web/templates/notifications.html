@@ -1,0 +1,72 @@
+{{define "notifications"}}{{template "head" .}}
+  <h1>{{.Lang.T "Notifications" "通知"}}</h1>
+  <p>{{.Lang.T "Notices for every member, and for the communities you help run. Opening this page marks them read." "面向所有成员的通知，以及你参与管理的社区的通知。打开此页面即标记为已读。"}}</p>
+  <div class="notification-list">
+    {{range .Data}}
+      <article id="n-{{.ID}}" class="notification{{if .Unread}} unread{{end}}">
+        <p class="notification-meta"><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z"}}">{{utc .CreatedAt}}</time>{{if .Unread}} · <strong>{{$.Lang.T "New" "新"}}</strong>{{end}}</p>
+        {{template "notice" (pair $.Lang .)}}
+      </article>
+    {{else}}
+      <p>{{.Lang.T "No notifications yet." "暂无通知。"}}</p>
+    {{end}}
+  </div>
+{{template "foot" .}}{{end}}
+
+{{define "notice"}}{{$n := .Data}}{{$d := $n.Deletion}}
+  {{if eq $n.Kind "deletion-proposed"}}
+    <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "proposed deleting" "提议删除"}} {{template "communityName" $d}}{{.Lang.T ". Every admin must agree before members are asked to step up." "。所有管理员同意后，才会请成员站出来接任管理员。"}}</p>
+    {{template "deletionState" (pair .Lang $d)}}
+    {{template "deletionActions" (deletionForm .Lang $d "notifications")}}
+  {{else if eq $n.Kind "deletion-rejected"}}
+    <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "rejected deleting" "拒绝删除"}} {{template "communityName" $d}}{{.Lang.T ". The community stays." "，社区将保留。"}}</p>
+  {{else if eq $n.Kind "deletion-open"}}
+    <p>{{.Lang.T "All admins of" "社区"}} {{template "communityName" $d}} {{.Lang.T "agreed to delete it. Step up as an admin to keep it: everyone who steps up by" "的所有管理员已同意删除。如想保留它，请站出来担任管理员：在"}} {{utc $d.ClosesAt}} {{.Lang.T "becomes an admin. If no one does, the community is deleted." "前站出来的成员都将成为管理员。如无人站出来，社区将被删除。"}}</p>
+    {{template "deletionState" (pair .Lang $d)}}
+    {{template "deletionActions" (deletionForm .Lang $d "notifications")}}
+  {{else if eq $n.Kind "deletion-rescued"}}
+    <p>{{.Lang.T "You stepped up and are now an admin of" "你已站出来，现在是以下社区的管理员："}} {{template "communityName" $d}}{{.Lang.T "." "。"}}</p>
+  {{else if eq $n.Kind "deletion-handover"}}
+    <p>{{$d.Volunteers}} {{.Lang.T "member(s) stepped up, so" "位成员站了出来，因此"}} {{template "communityName" $d}} {{.Lang.T "stays and they are now admins. Do you want to stay on as an admin?" "将保留，他们现在是管理员。你是否继续担任管理员？"}}</p>
+    {{if eq $n.Response "stay"}}<p>{{.Lang.T "You stayed on as an admin." "你选择继续担任管理员。"}}</p>
+    {{else if eq $n.Response "leave"}}<p>{{.Lang.T "You stepped down as an admin." "你已卸任管理员。"}}</p>
+    {{else}}
+      <div class="actions">
+        <form method="post" action="/notifications/{{$n.ID}}"><button type="submit" name="action" value="stay">{{.Lang.T "Stay on" "继续担任"}}</button></form>
+        <form method="post" action="/notifications/{{$n.ID}}"><button class="secondary" type="submit" name="action" value="leave">{{.Lang.T "Step down" "卸任"}}</button></form>
+      </div>
+    {{end}}
+  {{else if eq $n.Kind "deletion-deleted"}}
+    <p>{{template "communityName" $d}} {{.Lang.T "was deleted: no one stepped up within the week." "已被删除：一周内无人站出来接任。"}}</p>
+  {{end}}
+{{end}}
+
+{{define "communityName"}}{{if eq .Status "deleted"}}<strong>{{.Title}}</strong>{{else}}<a href="/shared/{{.Slug}}">{{.Title}}</a>{{end}}{{end}}
+
+{{define "deletionState"}}{{$d := .Data}}
+  <p class="deletion-state">
+    {{- if eq $d.Status "voting"}}{{$d.Agreed}} / {{$d.Admins}} {{.Lang.T "admins agree" "位管理员已同意"}}{{if $d.AgreedByMe}} · {{.Lang.T "you agreed" "你已同意"}}{{end}}
+    {{- else if eq $d.Status "open"}}{{.Lang.T "Members can step up until" "成员可在以下时间前站出来："}} {{utc $d.ClosesAt}} · {{$d.Volunteers}} {{.Lang.T "stepped up so far" "人已站出来"}}{{if $d.Volunteered}} · {{.Lang.T "including you" "包括你"}}{{end}}
+    {{- else if eq $d.Status "rejected"}}{{.Lang.T "Rejected. The community stays." "已被拒绝，社区将保留。"}}
+    {{- else if eq $d.Status "rescued"}}{{$d.Volunteers}} {{.Lang.T "member(s) stepped up. The community stays." "位成员站了出来，社区将保留。"}}
+    {{- else if eq $d.Status "deleted"}}{{.Lang.T "Deleted. No one stepped up." "已删除，无人站出来。"}}{{end -}}
+  </p>
+{{end}}
+
+{{define "deletionActions"}}{{$d := .Data}}
+  {{if and (eq $d.Status "voting") $d.Admin}}
+    <div class="actions">
+      {{if not $d.AgreedByMe}}
+        <form method="post" action="/deletions/{{$d.ID}}"><input type="hidden" name="back" value="{{$d.Back}}"><button class="danger" type="submit" name="action" value="agree">{{.Lang.T "Agree to delete" "同意删除"}}</button></form>
+      {{end}}
+      <form method="post" action="/deletions/{{$d.ID}}"><input type="hidden" name="back" value="{{$d.Back}}"><button class="secondary" type="submit" name="action" value="reject">{{.Lang.T "Reject and keep the community" "拒绝并保留社区"}}</button></form>
+    </div>
+  {{else if $d.CanVolunteer}}
+    <div class="actions">
+      <form method="post" action="/deletions/{{$d.ID}}"><input type="hidden" name="back" value="{{$d.Back}}">
+        {{if $d.Volunteered}}<button class="secondary" type="submit" name="action" value="withdraw">{{.Lang.T "Withdraw" "撤回"}}</button>
+        {{else}}<button type="submit" name="action" value="step-up">{{.Lang.T "Step up as admin" "站出来担任管理员"}}</button>{{end}}
+      </form>
+    </div>
+  {{end}}
+{{end}}

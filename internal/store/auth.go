@@ -64,7 +64,8 @@ var forumFiles = map[string]string{
 }
 
 // Seed is additive and idempotent: it doesn't overwrite shared files or create a
-// user/session. Approved users get the shared-page grant now; others get it on admission.
+// user/session. A newly seeded admin email gets the shared-page grant now if
+// approved, otherwise on admission; a later step-down sticks.
 func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		email := normalizeEmail(adminEmail)
@@ -88,6 +89,9 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 		ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`, slug, title, about).Scan(&pageID, &liveID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = $1 AND kind = 'shared'`, slug).Scan(&pageID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // Members deleted this community; don't revive it.
+		}
 	} else if err == nil {
 		err = seedRevision(ctx, tx, pageID, liveID, files)
 	}
@@ -97,7 +101,12 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 	if err := lockEmail(ctx, tx, email); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO seed_admins (page_id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`, pageID, email); err != nil {
+	result, err := tx.ExecContext(ctx, `INSERT INTO seed_admins (page_id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING`, pageID, email)
+	if err != nil {
+		return err
+	}
+	// Grant once: a seeded admin who later steps down stays stepped down.
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `

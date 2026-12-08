@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -303,4 +303,47 @@ var schemaV12 = []string{
 var schemaV13 = []string{
 	`ALTER TABLE shared_ai_members RENAME COLUMN monthly_cap TO weekly_cap`,
 	`UPDATE site_settings SET key = 'shared_ai_weekly_cap' WHERE key = 'shared_ai_monthly_cap'`,
+}
+
+// Community deletion. All admins agree, then every member has a week to step
+// up as an admin; if no one does, the page becomes kind 'deleted', which every
+// shared-page check already refuses. Notifications with no user_id reach every
+// approved member; users.notifications_seen is each member's read watermark.
+var schemaV14 = []string{
+	`ALTER TABLE pages DROP CONSTRAINT pages_kind_check`,
+	`ALTER TABLE pages ADD CONSTRAINT pages_kind_check CHECK (kind IN ('personal', 'shared', 'deleted'))`,
+	`ALTER TABLE pages ADD COLUMN deleted_at timestamptz`,
+	`CREATE TABLE page_deletions (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		page_id uuid NOT NULL REFERENCES pages(id),
+		proposed_by uuid NOT NULL REFERENCES users(id),
+		status text NOT NULL DEFAULT 'voting' CHECK (status IN ('voting', 'open', 'rejected', 'rescued', 'deleted')),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		closes_at timestamptz,
+		settled_at timestamptz,
+		CHECK ((status IN ('voting', 'rejected')) = (closes_at IS NULL))
+	)`,
+	`CREATE UNIQUE INDEX page_deletions_active ON page_deletions (page_id) WHERE status IN ('voting', 'open')`,
+	`CREATE INDEX page_deletions_due ON page_deletions (closes_at) WHERE status = 'open'`,
+	`CREATE TABLE deletion_agreements (
+		deletion_id uuid NOT NULL REFERENCES page_deletions(id),
+		user_id uuid NOT NULL REFERENCES users(id),
+		PRIMARY KEY (deletion_id, user_id)
+	)`,
+	`CREATE TABLE deletion_volunteers (
+		deletion_id uuid NOT NULL REFERENCES page_deletions(id),
+		user_id uuid NOT NULL REFERENCES users(id),
+		PRIMARY KEY (deletion_id, user_id)
+	)`,
+	`CREATE TABLE notifications (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		user_id uuid REFERENCES users(id),
+		kind text NOT NULL CHECK (kind <> ''),
+		actor_id uuid REFERENCES users(id),
+		deletion_id uuid REFERENCES page_deletions(id),
+		response text,
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
+	`CREATE INDEX notifications_by_user ON notifications (user_id, id)`,
+	`ALTER TABLE users ADD COLUMN notifications_seen bigint NOT NULL DEFAULT 0`,
 }

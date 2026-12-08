@@ -42,7 +42,8 @@ func (s *Store) SetRootAdmins(ctx context.Context, emails []string) error {
 }
 
 func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias, aboutMe string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET approved = true, alias = $2, about_me = $3 WHERE id = $1`, userID, alias, aboutMe); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET approved = true, alias = $2, about_me = $3,
+		notifications_seen = (SELECT coalesce(max(id), 0) FROM notifications) WHERE id = $1`, userID, alias, aboutMe); err != nil {
 		return err
 	}
 	if err := ensurePersonalPage(ctx, tx, userID); err != nil {
