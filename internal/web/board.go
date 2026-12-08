@@ -95,28 +95,16 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 	http.Redirect(w, r, sharedPath(p.Slug), http.StatusSeeOther)
 }
 
-// communityFiles is the blank starting page for a new community.
+// communityFiles is a new community's blank page: its name and About, nothing else.
 func communityFiles(f communityForm, lang language) map[string]string {
-	name, about := html.EscapeString(f.Name), html.EscapeString(f.About)
-	return map[string]string{
-		"index.html": `<!doctype html>
+	name := html.EscapeString(f.Name)
+	about := strings.ReplaceAll(html.EscapeString(strings.ReplaceAll(f.About, "\r\n", "\n")), "\n", "<br>\n")
+	return map[string]string{"index.html": `<!doctype html>
 <html lang="` + lang.T("en", "zh-CN") + `"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + name + `</title>
-<link rel="stylesheet" href="style.css"><main><h1>` + name + `</h1><p>` + about + `</p></main>
-<script src="script.js" defer></script></html>
-`,
-		"style.css": `body {
-  margin: 0;
-  color: #e5e4db;
-  background: #101010;
-  font: 1rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-main { max-width: 42rem; margin: auto; padding: clamp(1.5rem, 6vw, 3rem); }
-h1 { margin: 0 0 .75rem; font-size: 1.6rem; border-bottom: 1px solid #3b3e36; padding-bottom: .5rem; }
-p { margin: 0; color: #a9aaa0; white-space: pre-line; }
-a { color: #a4d879; }
-`,
-		"script.js": "// Add browser interactions here.\n",
-	}
+<h1>` + name + `</h1>
+<p>` + about + `</p>
+</html>
+`}
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {

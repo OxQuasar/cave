@@ -301,8 +301,15 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 	r.Host = "preview.example"
 	w := httptest.NewRecorder()
 	pv.ServeHTTP(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "<h1>Rust Club</h1><p>Systems &lt;b&gt;hacking&lt;/b&gt;.</p>") {
-		t.Fatalf("live starter page: HTTP %d %q", w.Code, w.Body.String())
+	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, "<h1>Rust Club</h1>\n<p>Systems &lt;b&gt;hacking&lt;/b&gt;.</p>") ||
+		strings.Contains(body, "stylesheet") || strings.Contains(body, "<script") {
+		t.Fatalf("live starter page should be blank but for name and About: HTTP %d %q", w.Code, body)
+	}
+	r = httptest.NewRequest("GET", "/live/rust-club/style.css", nil)
+	r.Host = "preview.example"
+	w = httptest.NewRecorder()
+	if pv.ServeHTTP(w, r); w.Code != http.StatusNotFound {
+		t.Fatalf("starter page should have no stylesheet: HTTP %d", w.Code)
 	}
 
 	if body := create(founder, "rust club", "Again.", 400).Body.String(); !strings.Contains(body, "already exists") {
