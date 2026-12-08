@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"mime"
 	"net/http"
@@ -45,14 +46,26 @@ const (
 
 type pageLink struct{ Title, Path string }
 
-type aiStatus struct{ AIKind, AIProfile, SharedName string }
+type aiStatus struct {
+	AIKind, AIProfile, SharedName string
+	Model                         string     // The model chat uses with this credential.
+	ModelOptions                  []ai.Model // Models the member may switch between; none for the shared account.
+}
 
-func (a *app) aiStatus(c aiCredential) aiStatus {
+func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiStatus, error) {
 	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile}
 	if a.config.Shared != nil {
 		s.SharedName = a.config.Shared.Name
 	}
-	return s
+	if c.kind == "" || s.CodexExpired() {
+		return s, nil
+	}
+	m, err := a.modelFor(ctx, u.ID, c.kind)
+	s.Model = m.ID
+	if c.kind != sharedAccount {
+		s.ModelOptions = a.modelsFor(c.kind)
+	}
+	return s, err
 }
 
 type editorView struct {
@@ -165,12 +178,16 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	credential, _, err := a.chatSelection(r.Context(), requestSession(r), u)
+	var status aiStatus
+	if err == nil {
+		status, err = a.aiStatus(r.Context(), u, credential)
+	}
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
 	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: settingsView{aiStatus: a.aiStatus(credential), Origin: a.origin, Agent: agent}})
+		Data: settingsView{aiStatus: status, Origin: a.origin, Agent: agent}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -280,11 +297,15 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
+	status, err := a.aiStatus(ctx, u, credential)
+	if err != nil {
+		return editorView{}, err
+	}
 	return editorView{
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p), OwnOnly: ownOnly,
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
-		AISelection: selection, aiStatus: a.aiStatus(credential),
+		AISelection: selection, aiStatus: status,
 	}, nil
 }
 
@@ -461,16 +482,22 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		}
 	}
 	var provider ai.Provider
-	switch {
-	case credential.kind == sharedAccount:
-		provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider}
-	case selection != defaultChatProvider:
-		if credential.value == "" {
-			http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
+	if credential.kind == codexToken && credential.value == "" {
+		http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
+		return
+	}
+	if credential.kind != "" {
+		model, err := a.modelFor(r.Context(), u.ID, credential.kind)
+		if err != nil {
+			a.fail(w, r, u, err, personalPath)
 			return
 		}
-		provider = credentialRun{keys: &a.credentials, session: session, selection: selection,
-			newProvider: a.config.providerFor}
+		if credential.kind == sharedAccount {
+			provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider(model)}
+		} else {
+			provider = credentialRun{keys: &a.credentials, session: session, selection: selection, model: model,
+				newProvider: a.config.providerFor}
+		}
 	}
 	a.config.Chat(w, r, u, t, provider, string(credential.kind))
 }

@@ -49,11 +49,14 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharedCalls := 0
-	shared := &SharedAI{Name: "DeepSeek", Model: "fixture-model", Provider: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
-		sharedCalls++
-		return ai.Fake{}.Turn(ctx, req)
-	})}
+	sharedCalls, sharedModel := 0, ""
+	shared := &SharedAI{Name: "DeepSeek", Models: []ai.Model{{ID: "fixture-pro"}, {ID: "fixture-flash"}}, Provider: func(m ai.Model) ai.Provider {
+		return turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
+			sharedCalls++
+			sharedModel = m.ID
+			return ai.Fake{}.Turn(ctx, req)
+		})
+	}}
 	svc := chatrun.Service{Store: st}
 	const origin = "https://cave.example"
 	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, DefaultAIProfile: "off", Shared: shared})
@@ -93,8 +96,23 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 	if !strings.Contains(home, `data-ai-selection="shared"`) || !strings.Contains(home, "Cave shared account (DeepSeek)") {
 		t.Fatal("a granted member's chat does not select the shared account")
 	}
-	if body := run("shared", 200); !strings.Contains(body, "event: usage") || !strings.Contains(body, "event: done") || sharedCalls == 0 {
-		t.Fatalf("shared run did not finish with usage (calls %d): %s", sharedCalls, body)
+	if body := run("shared", 200); !strings.Contains(body, "event: usage") || !strings.Contains(body, "event: done") || sharedCalls == 0 || sharedModel != "fixture-pro" {
+		t.Fatalf("shared run did not finish with usage on the default model (calls %d, model %q): %s", sharedCalls, sharedModel, body)
+	}
+	// Only root admins switch the shared model; members see it but can't change it.
+	request(member, "POST", adminPath+"/shared-model", "application/x-www-form-urlencoded", "model=fixture-flash", "", 403)
+	request(root, "POST", adminPath+"/shared-model", "application/x-www-form-urlencoded", "model=not-listed", "", 400)
+	request(root, "POST", adminPath+"/shared-model", "application/x-www-form-urlencoded", "model=fixture-flash", "", 303)
+	if body := get(root, adminPath, 200); !strings.Contains(body, `<option value="fixture-flash" selected>`) {
+		t.Fatal("root admin page does not show the chosen shared model")
+	}
+	if settings := get(member, aiSettings, 200); !strings.Contains(settings, "<code>fixture-flash</code> · chosen by a root admin") || strings.Contains(settings, `name="model"`) {
+		t.Fatal("a member should see the shared model without a switch")
+	}
+	request(member, "POST", personalPath+"/ai-model", "application/x-www-form-urlencoded", "model=fixture-pro", "", 400)
+	run("shared", 200)
+	if sharedModel != "fixture-flash" {
+		t.Fatalf("shared run used %q after the root admin switched models", sharedModel)
 	}
 	admin := get(root, adminPath, 200)
 	members, err := st.MemberUsage(ctx)

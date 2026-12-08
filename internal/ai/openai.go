@@ -22,7 +22,8 @@ const (
 type OpenAIProvider struct {
 	Client          *http.Client
 	URL, Key, Model string
-	MaxTokens       int // Not sent for Codex.
+	MaxTokens       int    // Not sent for Codex.
+	Effort          string // reasoning.effort; empty leaves the model default.
 	codex           bool
 	codexAccount    string
 }
@@ -31,12 +32,12 @@ var _ Provider = OpenAIProvider{}
 
 // OpenAI uses an API key from the OpenAI API dashboard.
 func OpenAI(key string) OpenAIProvider {
-	return OpenAIProvider{URL: openAIResponsesURL, Key: key, Model: "gpt-5.4-mini", MaxTokens: 8192}
+	return OpenAIProvider{URL: openAIResponsesURL, Key: key, MaxTokens: 8192}.With(OpenAIModels[0])
 }
 
 // OpenAICodex sends a Codex bearer only to the Codex Responses endpoint.
 func OpenAICodex(token, account string) OpenAIProvider {
-	return OpenAIProvider{URL: codexResponsesURL, Key: token, Model: "gpt-6.2-sol", codex: true, codexAccount: account}
+	return OpenAIProvider{URL: codexResponsesURL, Key: token, codex: true, codexAccount: account}.With(CodexModels[0])
 }
 
 func (p OpenAIProvider) Turn(ctx context.Context, req Request) (Turn, error) {
@@ -92,10 +93,11 @@ func (p OpenAIProvider) params(req Request) map[string]any {
 	if p.codex {
 		params["instructions"] = codexInstructions
 		params["include"] = []string{"reasoning.encrypted_content"}
-		params["reasoning"] = map[string]string{"effort": "low"}
 	} else {
 		params["max_output_tokens"] = p.MaxTokens
-		params["reasoning"] = map[string]string{"effort": "none"}
+	}
+	if p.Effort != "" {
+		params["reasoning"] = map[string]string{"effort": p.Effort}
 	}
 	return params
 }

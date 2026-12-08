@@ -2,15 +2,22 @@
   <h1>{{.Lang.T "Root admin" "站点管理"}}</h1>
   <p><a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a> · <a href="/personal">{{.Lang.T "My Home" "我的主页"}}</a></p>
   {{with .Data.Notice}}
-    <p role="status" class="notice">{{if eq . "granted"}}{{$.Lang.T "Shared account access granted." "已授权使用共享账户。"}}{{else if eq . "revoked"}}{{$.Lang.T "Shared account access revoked." "已撤销共享账户权限。"}}{{end}}</p>
+    <p role="status" class="notice">{{if eq . "model"}}{{$.Lang.T "Shared account model saved." "已保存共享账户模型。"}}{{else if eq . "granted"}}{{$.Lang.T "Shared account access granted." "已授权使用共享账户。"}}{{else if eq . "revoked"}}{{$.Lang.T "Shared account access revoked." "已撤销共享账户权限。"}}{{end}}</p>
   {{end}}
   <section class="admin-section" aria-labelledby="shared-ai-heading">
     <h2 id="shared-ai-heading">{{.Lang.T "Shared AI account" "共享 AI 账户"}}</h2>
     {{with .Data.Shared}}
-      <p>{{.Name}} · <code>{{.Model}}</code></p>
+      <form class="stack narrow" method="post" action="/admin/shared-model">
+        <label>{{.Name}} {{$.Lang.T "model" "模型"}}
+          <select name="model">
+            {{range $i, $m := .Models}}<option value="{{$m.ID}}"{{if eq $m.ID $.Data.SharedModel}} selected{{end}}>{{$m.ID}}{{if eq $i 0}} ({{$.Lang.T "default" "默认"}}){{end}}</option>{{end}}
+          </select>
+        </label>
+        <div><button type="submit" class="secondary">{{$.Lang.T "Use this model" "使用此模型"}}</button></div>
+      </form>
       <p>{{$.Lang.T "Members you allow below chat on this account when they have no credential of their own. Cave pays for their usage." "下方获得授权的成员在没有自己的凭据时，会使用此账户对话，费用由 Cave 承担。"}}</p>
     {{else}}
-      <p>{{$.Lang.T "Not configured. Set CAVE_SHARED_AI_KEY (and optionally CAVE_SHARED_AI_BASE_URL and CAVE_SHARED_AI_MODEL) on the server to enable it. Access granted now takes effect once it is configured." "尚未配置。请在服务器上设置 CAVE_SHARED_AI_KEY（可选 CAVE_SHARED_AI_BASE_URL 和 CAVE_SHARED_AI_MODEL）以启用。现在授予的权限会在配置后生效。"}}</p>
+      <p>{{$.Lang.T "Not configured. Set CAVE_SHARED_AI_KEY (and optionally CAVE_SHARED_AI_BASE_URL and CAVE_SHARED_AI_MODELS) on the server to enable it. Access granted now takes effect once it is configured." "尚未配置。请在服务器上设置 CAVE_SHARED_AI_KEY（可选 CAVE_SHARED_AI_BASE_URL 和 CAVE_SHARED_AI_MODELS）以启用。现在授予的权限会在配置后生效。"}}</p>
     {{end}}
   </section>
   <section class="admin-section" aria-labelledby="members-heading">

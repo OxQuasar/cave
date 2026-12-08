@@ -55,6 +55,7 @@ type aiCredential struct {
 	value   string    // Emptied when a Codex token expires.
 	account string    // Optional account header for a Codex token.
 	expires time.Time // Nonzero only for a Codex token.
+	model   ai.Model  // The member's model, set for each run; never stored here.
 }
 
 type credentialEntry struct {
@@ -75,12 +76,43 @@ func (c aiCredential) status() string {
 func providerFor(c aiCredential) ai.Provider {
 	switch c.kind {
 	case codexToken:
-		return ai.OpenAICodex(c.value, c.account)
+		return ai.OpenAICodex(c.value, c.account).With(c.model)
 	case anthropicKey:
-		return ai.Anthropic(c.value)
+		return ai.Anthropic(c.value).With(c.model)
 	default:
-		return ai.OpenAI(c.value)
+		return ai.OpenAI(c.value).With(c.model)
 	}
+}
+
+// modelsFor lists the models a credential kind can switch between.
+func (a *app) modelsFor(kind credentialKind) []ai.Model {
+	switch kind {
+	case openAIKey:
+		return ai.OpenAIModels
+	case anthropicKey:
+		return ai.AnthropicModels
+	case codexToken:
+		return ai.CodexModels
+	case sharedAccount:
+		if a.config.Shared != nil {
+			return a.config.Shared.Models
+		}
+	}
+	return nil
+}
+
+// modelFor returns the model chosen for a kind: the root admin's for the
+// shared account, the member's own otherwise, or the list default.
+func (a *app) modelFor(ctx context.Context, userID string, kind credentialKind) (ai.Model, error) {
+	var id string
+	var err error
+	if kind == sharedAccount {
+		id, err = a.store.SharedModel(ctx)
+	} else {
+		id, err = a.store.ModelChoice(ctx, userID, string(kind))
+	}
+	m, _ := ai.FindModel(a.modelsFor(kind), id)
+	return m, err
 }
 
 // credentialRun resolves the same credential before every model turn.
@@ -90,6 +122,7 @@ type credentialRun struct {
 	keys        *aiCredentials
 	session     sessionInfo
 	selection   string
+	model       ai.Model
 	newProvider func(aiCredential) ai.Provider
 }
 
@@ -98,6 +131,7 @@ func (p credentialRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error
 	if c.value == "" || selection != p.selection {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
+	c.model = p.model
 	return p.newProvider(c).Turn(ctx, req)
 }
 
@@ -246,6 +280,34 @@ func (a *app) setCredential(ctx context.Context, s sessionInfo, credential aiCre
 		return false, err
 	}
 	return a.credentials.save(s, credential), nil
+}
+
+// saveModel switches the model of the member's own active credential.
+func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
+	back := credentialReturn(r)
+	if !readForm(w, r) {
+		a.problem(w, r, http.StatusBadRequest, u, "Choose one of the listed models.", back)
+		return
+	}
+	credential, _, err := a.chatSelection(r.Context(), requestSession(r), u)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	if credential.value == "" {
+		a.problem(w, r, http.StatusBadRequest, u, "Connect your own API key or token before choosing a model.", back)
+		return
+	}
+	m, ok := ai.FindModel(a.modelsFor(credential.kind), r.PostForm.Get("model"))
+	if !ok {
+		a.problem(w, r, http.StatusBadRequest, u, "Choose one of the listed models.", back)
+		return
+	}
+	if err := a.store.SetModelChoice(r.Context(), u.ID, string(credential.kind), m.ID); err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (a *app) removeCredential(kind credentialKind) userHandler {

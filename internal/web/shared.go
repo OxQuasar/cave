@@ -17,10 +17,12 @@ const (
 )
 
 // SharedAI is Cave's own AI account, paid by the operator. Root admins choose
-// which members may chat with it when they have no credential of their own.
+// which members may chat with it when they have no credential of their own,
+// and which of its models it uses.
 type SharedAI struct {
-	Name, Model string
-	Provider    ai.Provider
+	Name     string
+	Models   []ai.Model // The first is the default.
+	Provider func(ai.Model) ai.Provider
 }
 
 // chatSelection resolves the provider a member's chat would use now: their own
@@ -59,24 +61,48 @@ func (p sharedRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
 }
 
 type adminView struct {
-	Shared  *SharedAI
-	Members []store.MemberUsage
-	Notice  string
+	Shared      *SharedAI
+	SharedModel string
+	Members     []store.MemberUsage
+	Notice      string
 }
 
 func (a *app) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminPath, a.rootRoute(a.admin))
 	mux.HandleFunc("POST "+adminPath+"/shared/{userID}", a.rootRoute(a.setSharedAI))
+	mux.HandleFunc("POST "+adminPath+"/shared-model", a.rootRoute(a.setSharedModel))
 }
 
 func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
 	members, err := a.store.MemberUsage(r.Context())
+	v := adminView{Shared: a.config.Shared, Members: members, Notice: r.URL.Query().Get("result")}
+	if err == nil && v.Shared != nil {
+		var m ai.Model
+		m, err = a.modelFor(r.Context(), u.ID, sharedAccount)
+		v.SharedModel = m.ID
+	}
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	a.render(w, r, http.StatusOK, "admin", view{Title: "Root admin", User: u,
-		Data: adminView{Shared: a.config.Shared, Members: members, Notice: r.URL.Query().Get("result")}})
+	a.render(w, r, http.StatusOK, "admin", view{Title: "Root admin", User: u, Data: v})
+}
+
+func (a *app) setSharedModel(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !readForm(w, r) || a.config.Shared == nil {
+		a.problem(w, r, http.StatusBadRequest, u, "Choose one of the listed models.", adminPath)
+		return
+	}
+	m, ok := ai.FindModel(a.config.Shared.Models, r.PostForm.Get("model"))
+	if !ok {
+		a.problem(w, r, http.StatusBadRequest, u, "Choose one of the listed models.", adminPath)
+		return
+	}
+	if err := a.store.SetSharedModel(r.Context(), u.ID, m.ID); err != nil {
+		a.fail(w, r, u, err, adminPath)
+		return
+	}
+	http.Redirect(w, r, adminPath+"?result=model", http.StatusSeeOther)
 }
 
 func (a *app) setSharedAI(w http.ResponseWriter, r *http.Request, u store.User) {

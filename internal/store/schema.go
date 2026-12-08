@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -275,5 +275,20 @@ var schemaV10 = []string{
 		user_id uuid PRIMARY KEY REFERENCES users(id),
 		granted_by uuid NOT NULL REFERENCES users(id),
 		granted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
+}
+
+// Each member's model per credential kind, and site settings such as the
+// shared account's model.
+var schemaV11 = []string{
+	`CREATE TABLE ai_model_choices (
+		user_id uuid NOT NULL REFERENCES users(id),
+		source text NOT NULL CHECK (source <> ''),
+		model text NOT NULL CHECK (model <> ''),
+		PRIMARY KEY (user_id, source)
+	)`,
+	`CREATE TABLE site_settings (
+		key text PRIMARY KEY,
+		value text NOT NULL
 	)`,
 }

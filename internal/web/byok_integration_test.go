@@ -95,6 +95,9 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		if bytes.Contains(body, []byte(key)) {
 			t.Error("key sent in model context")
 		}
+		if !bytes.Contains(body, []byte(`"model":"gpt-6.2-sol"`)) || !bytes.Contains(body, []byte(`"reasoning":{"effort":"low"}`)) {
+			t.Errorf("run did not use the member's model choice: %.200s", body)
+		}
 		if calls.Add(1) == 1 {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Fixture reply"}]}],"usage":{"input_tokens":1200,"input_tokens_details":{"cached_tokens":800},"output_tokens":7}}}`)
@@ -112,7 +115,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	})}
 	const origin = "https://cave.example"
 	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, Log: log, providerFor: func(c aiCredential) ai.Provider {
-		p := ai.OpenAI(c.value)
+		p := providerFor(c).(ai.OpenAIProvider)
 		p.URL = upstream.URL + "/v1/responses"
 		return p
 	}})
@@ -136,6 +139,11 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	set := request("POST", openAIKeyPath, "application/x-www-form-urlencoded", "api_key="+key, "", 303)
 	if set.Header().Get("Set-Cookie") != "" || calls.Load() != 0 {
 		t.Fatal("saving a key called OpenAI or wrote a cookie")
+	}
+	request("POST", personalPath+"/ai-model", "application/x-www-form-urlencoded", "model=claude-opus-5-5", "", 400) // Not an OpenAI model.
+	request("POST", personalPath+"/ai-model", "application/x-www-form-urlencoded", "model=gpt-6.2-sol", "", 303)
+	if settings := request("GET", aiSettings, "", "", "", 200).Body.String(); !strings.Contains(settings, `<option value="gpt-6.2-sol" selected>`) {
+		t.Fatal("AI settings do not show the chosen model")
 	}
 	home := request("GET", personalPath, "", "", "", 200).Body.String()
 	_, rest, found := strings.Cut(home, `data-ai-selection="`)

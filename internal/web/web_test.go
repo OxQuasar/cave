@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -155,7 +156,8 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"personal", view{User: user, PersonalTab: "page", Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Surface: homeEditor, Active: store.Thread{ID: "thread"}, PreviewSite: "https://preview.example", PreviewURL: "https://preview.example/grant"}}, []string{`CAVE(1)`, `class="personal-main"`, `<details class="chat-dock" open>`, `action="/threads/thread/run"`, `action="/pages/mine/draft/apply?from=home"`, `href="/personal/links"`, `href="/personal/ai-settings"`, `sandbox="allow-scripts"`}},
 		{"personalLinks", view{User: user, PersonalTab: "links", Data: []pageLink{{"Hacker House", "/shared/hacker-house"}, {"Other group", "/shared/other"}}}, []string{`href="/personal/links" aria-current="page"`, `href="/shared/hacker-house"`, `href="/shared/other"`}},
 		{"personalSettings", view{User: user, PersonalTab: "settings", Data: settingsView{aiStatus: aiStatus{AIProfile: "off"}}}, []string{`href="/personal/ai-settings" aria-current="page"`, `name="codex_token"`, `name="api_key"`, `Authorize and copy`, `href="/help/agent">Agent API guide</a>`}},
-		{"personalSettings", view{User: user, PersonalTab: "settings", Data: settingsView{aiStatus: aiStatus{AIKind: string(anthropicKey), AIProfile: "off"}}}, []string{`Your Anthropic API key is set`, `name="anthropic_key"`, `action="/personal/anthropic-key/remove"`}},
+		{"personalSettings", view{User: user, PersonalTab: "settings", Data: settingsView{aiStatus: aiStatus{AIKind: string(anthropicKey), AIProfile: "off", Model: "claude-opus-5-5", ModelOptions: ai.AnthropicModels}}},
+			[]string{`Your Anthropic API key is set`, `name="anthropic_key"`, `action="/personal/anthropic-key/remove"`, `action="/personal/ai-model"`, `<option value="claude-opus-5-5" selected>`, `claude-sonnet-5-5 (default)`}},
 		{"personal", view{User: user, PersonalTab: "page", Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Surface: homeEditor, Active: store.Thread{ID: "thread"}, aiStatus: aiStatus{AIKind: string(anthropicKey)},
 			Usage: store.ThreadUsage{Calls: 2, LastInput: 3020, LastCached: 3000, LastOutput: 2, Input: 6032, Output: 20}}}, []string{`CAVE(1)`, `data-usage="2 3020 3000 2 6032 20"`, `Your Anthropic API key`, `x-text="usageLine"`}},
 		{"editor", view{User: user, Data: editorView{Page: page, Active: store.Thread{ID: "thread"}, Draft: store.Draft{BaseID: "base-id", HeadID: "head-id"}, PreviewSite: "https://preview.example", Messages: []store.Message{{Role: "user", Content: "<script>alert(1)</script>"}}}}, []string{`CAVE(1)`, `class="editor-main"`, `src="/static/editor.js"`, `x-data="caveEditor"`, `action="/threads/thread/run"`, `action="/pages/page/draft/submit"`, `name="base_id" value="base-id"`, `name="head_id" value="head-id" :value="head"`, `&lt;script&gt;`}},
@@ -163,9 +165,9 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"editor", view{User: user, Data: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Draft: store.Draft{HeadID: "head-id"}}}, []string{`CAVE(1)`, `action="/pages/mine/draft/apply"`, `name="head_id" value="head-id" :value="head"`}},
 		{"proposals", view{User: user, Data: proposalsView{Page: page, Proposals: []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{`/pages/page/proposals/pinned`, `candidate`, `pending`}},
 		{"review", view{User: user, Data: reviewView{Page: page, Proposal: store.Proposal{PageID: "page", ID: "pinned", CandidateID: "candidate", Status: "pending"}, Diff: `+ <script>alert(1)</script>`, Stale: true, PreviewURL: "https://preview.example/candidate", ReviewURL: "/pages/page/proposals/pinned", BackURL: "/pages/page/proposals"}}, []string{`&lt;script&gt;`, `src="https://preview.example/candidate"`, `value="approve" disabled`, `value="reject"`}},
-		{"admin", view{User: store.User{ID: "root", Approved: true, RootAdmin: true}, Data: adminView{Shared: &SharedAI{Name: "DeepSeek", Model: "deepseek-v4-pro"},
+		{"admin", view{User: store.User{ID: "root", Approved: true, RootAdmin: true}, Data: adminView{Shared: &SharedAI{Name: "DeepSeek", Models: []ai.Model{{ID: "deepseek-v4-pro"}, {ID: "deepseek-flash"}}}, SharedModel: "deepseek-flash",
 			Members: []store.MemberUsage{{Profile: store.Profile{ID: "m1", Alias: "<b>Ana</b>"}, Email: "ana@example.test", SharedAI: true, SharedInput: 12345, SharedOutput: 678, Input: 2_500_000, Output: 900}}}},
-			[]string{`CAVE(1)`, `DeepSeek`, `<code>deepseek-v4-pro</code>`, `&lt;b&gt;Ana&lt;/b&gt;`, `12.3K / 0.7K`, `2.5M / 0.9K`, `action="/admin/shared/m1"`, `value="revoke"`, `href="/admin/entry"`}},
+			[]string{`CAVE(1)`, `DeepSeek`, `<option value="deepseek-v4-pro">deepseek-v4-pro (default)</option>`, `<option value="deepseek-flash" selected>`, `action="/admin/shared-model"`, `&lt;b&gt;Ana&lt;/b&gt;`, `12.3K / 0.7K`, `2.5M / 0.9K`, `action="/admin/shared/m1"`, `value="revoke"`, `href="/admin/entry"`}},
 		{"accountSettings", view{User: user, PersonalTab: "account"}, []string{`class="brand-mark"`, `href="/personal/settings" aria-current="page"`, `name="alias"`}},
 		{"editor", view{User: user, Data: editorView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
 		{"proposals", view{User: user, Data: proposalsView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},

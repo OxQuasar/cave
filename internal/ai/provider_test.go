@@ -348,3 +348,22 @@ func TestAnthropicCompatibleDeepSeek(t *testing.T) {
 		t.Fatal("an unnamed error frame was not treated as a failed turn")
 	}
 }
+
+func TestModelSelectionSetsModelAndEffort(t *testing.T) {
+	if p := OpenAI("k"); p.Model != "gpt-5.4-mini" || p.params(Request{})["reasoning"].(map[string]string)["effort"] != "none" {
+		t.Fatalf("OpenAI default changed: %s", p.Model)
+	}
+	sol, ok := FindModel(OpenAIModels, "gpt-6.2-sol")
+	if p := OpenAI("k").With(sol); !ok || p.Model != "gpt-6.2-sol" || p.params(Request{})["reasoning"].(map[string]string)["effort"] != "low" {
+		t.Fatal("Sol must not be sent effort none")
+	}
+	if p := OpenAICodex("t", "").With(CodexModels[1]); p.Model != "gpt-6-luna" || p.URL != codexResponsesURL {
+		t.Fatal("Codex model switch lost the Codex endpoint")
+	}
+	if m, ok := FindModel(AnthropicModels, "unknown"); ok || m != AnthropicModels[0] {
+		t.Fatal("an unknown model must fall back to the default")
+	}
+	if p := Anthropic("k").With(AnthropicModels[2]); p.Model != "claude-opus-5-5" || p.params(Request{Messages: userHistory("x")})["output_config"].(map[string]string)["effort"] != "medium" {
+		t.Fatal("Anthropic model switch")
+	}
+}

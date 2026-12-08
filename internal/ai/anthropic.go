@@ -30,7 +30,7 @@ var _ Provider = AnthropicProvider{}
 
 // Anthropic uses an API key from the Claude Console.
 func Anthropic(key string) AnthropicProvider {
-	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, Model: "claude-sonnet-5-5", MaxTokens: 32000, Effort: "medium"}
+	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, MaxTokens: 32000}.With(AnthropicModels[0])
 }
 
 // AnthropicCompatible targets another vendor's Messages endpoint by base URL,

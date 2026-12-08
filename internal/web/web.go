@@ -131,6 +131,8 @@ func New(s *store.Store, c Config) http.Handler {
 		mux.HandleFunc("POST "+personalPath+c.path, a.route(true, c.save))
 		mux.HandleFunc("POST "+personalPath+c.path+"/remove", a.route(true, a.removeCredential(c.kind)))
 	}
+	mux.HandleFunc("POST /shared/{slug}/ai-model", a.route(true, a.boardCredential(a.saveModel)))
+	mux.HandleFunc("POST "+personalPath+"/ai-model", a.route(true, a.saveModel))
 	mux.HandleFunc("POST /shared/{slug}/threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
 	mux.HandleFunc("GET "+personalLinksPath, a.route(true, a.personalLinks))

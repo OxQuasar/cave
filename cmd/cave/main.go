@@ -125,11 +125,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	goErrors := make(chan error, 2)
 	go func() { goErrors <- s1.Serve(l1) }()
 	go func() { goErrors <- s2.Serve(l2) }()
-	sharedModel := "off"
+	sharedName := "off"
 	if shared != nil {
-		sharedModel = shared.Model
+		sharedName = shared.Name
 	}
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedModel, "require_approval", approvalMode)
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedName, "require_approval", approvalMode)
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -147,7 +147,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 // sharedAI configures Cave's shared account from the environment. It speaks
 // the Anthropic Messages format by base URL, like a nous provider; the
-// default is DeepSeek. Thinking is off unless set, to keep runs short.
+// default is DeepSeek. Thinking is off unless set, to keep runs short. Root
+// admins pick among CAVE_SHARED_AI_MODELS; the first is the default.
 func sharedAI() (*web.SharedAI, error) {
 	key := os.Getenv("CAVE_SHARED_AI_KEY")
 	if key == "" {
@@ -161,9 +162,18 @@ func sharedAI() (*web.SharedAI, error) {
 	if thinking != "enabled" && thinking != "disabled" {
 		return nil, errors.New("CAVE_SHARED_AI_THINKING must be enabled or disabled")
 	}
-	model := env("CAVE_SHARED_AI_MODEL", "deepseek-v4-pro")
-	return &web.SharedAI{Name: env("CAVE_SHARED_AI_NAME", "DeepSeek"), Model: model,
-		Provider: ai.AnthropicCompatible(base, key, model, thinking)}, nil
+	var models []ai.Model
+	for _, id := range strings.Split(env("CAVE_SHARED_AI_MODELS", "deepseek-v4-pro,deepseek-flash"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			models = append(models, ai.Model{ID: id})
+		}
+	}
+	if len(models) == 0 {
+		return nil, errors.New("CAVE_SHARED_AI_MODELS must list at least one model")
+	}
+	provider := ai.AnthropicCompatible(base, key, "", thinking)
+	return &web.SharedAI{Name: env("CAVE_SHARED_AI_NAME", "DeepSeek"), Models: models,
+		Provider: func(m ai.Model) ai.Provider { return provider.With(m) }}, nil
 }
 
 func server(h http.Handler, maxWrite time.Duration) *http.Server {
