@@ -41,6 +41,25 @@ func (s *Store) SetRootAdmins(ctx context.Context, emails []string) error {
 	})
 }
 
+type RootAdmin struct {
+	Profile
+	Email string
+}
+
+// RootAdmins lists configured root grants, including those without an active
+// member account. The caller must authorize this read because it includes emails.
+func (s *Store) RootAdmins(ctx context.Context) ([]RootAdmin, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.email, coalesce(u.id::text, ''), coalesce(u.alias, '')
+		FROM root_admin_emails r LEFT JOIN users u ON u.email = r.email AND u.approved ORDER BY r.email`)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row scanner) (RootAdmin, error) {
+		var admin RootAdmin
+		return admin, row.Scan(&admin.Email, &admin.ID, &admin.Alias)
+	})
+}
+
 func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias, aboutMe string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET approved = true, alias = $2, about_me = $3,
 		notifications_seen = (SELECT coalesce(max(id), 0) FROM notifications) WHERE id = $1`, userID, alias, aboutMe); err != nil {

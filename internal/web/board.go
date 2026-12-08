@@ -27,6 +27,7 @@ type boardView struct {
 	Projects   []store.Project
 	Blank      store.Project
 	Admin      bool // Can approve proposals, edit About, propose deletion.
+	Admins     []store.Profile
 	Editing    bool // Every approved member edits a private draft here.
 	LiveURL    string
 	Path       string
@@ -181,7 +182,11 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	v.Editor.AgentEventsPath = v.Settings.AgentPath() + "/events"
 	v.OpenPanel = r.URL.Query().Get("panel")
 	if v.Admin {
-		v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID)
+		v.Admins, err = a.store.CommunityAdmins(ctx, v.Page.ID)
+		if err != nil {
+			return err
+		}
+		v.Proposals, err = a.store.Proposals(ctx, v.Page.ID)
 		v.AboutSaved = r.URL.Query().Get("about") == "saved"
 	}
 	return err

@@ -101,6 +101,10 @@
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
+        <h3 id="community-admins-heading">{{.Lang.T "Community admins" "社区管理员"}}</h3>
+        <ul aria-labelledby="community-admins-heading">
+          {{range .Data.Admins}}<li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a></li>{{end}}
+        </ul>
         {{if .Data.AboutSaved}}<p role="status" class="notice">{{.Lang.T "Description saved." "简介已保存。"}}</p>{{end}}
         <form class="board-form" method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}">
           <label>{{.Lang.T "About" "简介"}}

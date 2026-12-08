@@ -22,7 +22,8 @@ import (
 func TestBoardAdminPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const adminEmail, peerEmail = "board-admin@example.test", "peer-admin@example.test"
-	if err := st.SetRootAdmins(ctx, []string{adminEmail}); err != nil {
+	const rootOnlyEmail, invitedRootEmail = "root-only@example.test", "invited-root@example.test"
+	if err := st.SetRootAdmins(ctx, []string{adminEmail, rootOnlyEmail, invitedRootEmail}); err != nil {
 		t.Fatal(err)
 	}
 	for _, email := range []string{adminEmail, peerEmail} {
@@ -48,6 +49,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return cookie, u
 	}
 	admin, adminUser := login(adminEmail)
+	rootOnly, rootOnlyUser := login(rootOnlyEmail)
 	admit := func(user store.User) {
 		t.Helper()
 		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en", true); err != nil {
@@ -130,6 +132,22 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	get(peer, rootPath, 403) // A community admin is not a root admin.
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
+	if body := get(peer, adminPath, 403); strings.Contains(body, invitedRootEmail) {
+		t.Fatal("a community admin could see private root admin emails")
+	}
+	_, rootRoster, _ := strings.Cut(get(admin, adminPath, 200), `id="root-admins-heading"`)
+	rootRoster, _, _ = strings.Cut(rootRoster, `</section>`)
+	for _, want := range []string{adminEmail, rootOnlyEmail, invitedRootEmail + " · Not yet a member", `href="/members/` + rootOnlyUser.ID + `"`} {
+		if !strings.Contains(rootRoster, want) {
+			t.Fatalf("root roster missing %q", want)
+		}
+	}
+	if strings.Contains(rootRoster, peerEmail) {
+		t.Fatal("a community-only admin appeared in the root roster")
+	}
+	if strings.Contains(get(rootOnly, board+"?panel=admin", 200), `id="community-admins-heading"`) {
+		t.Fatal("root status alone granted access to the community admin roster")
+	}
 	// Every approved member edits from the community page the same way; only
 	// admins get the Admin panel.
 	guest := request("", "GET", board+"?panel=settings", "", "", "", 200)
@@ -138,13 +156,13 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		!strings.Contains(guestBoard, `id="cave-external-app"`) || !strings.Contains(guestBoard, `data-cave-preview`) {
 		t.Fatal("public board should support guided HTTPS app embeds")
 	}
-	for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
+	for _, private := range []string{`id="board-admin"`, `id="community-admins-heading"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
 		if strings.Contains(guestBoard, private) {
 			t.Fatalf("signed-out board exposed %s", private)
 		}
 	}
 	memberBoard := get(member, board+"?panel=settings", 200)
-	if strings.Contains(memberBoard, `id="board-admin"`) || !strings.Contains(memberBoard, `id="board-ai-settings"`) ||
+	if strings.Contains(memberBoard, `id="board-admin"`) || strings.Contains(memberBoard, `id="community-admins-heading"`) || !strings.Contains(memberBoard, `id="board-ai-settings"`) ||
 		!strings.Contains(memberBoard, `<details class="chat-dock" open>`) || !strings.Contains(memberBoard, "data-draft-frame") ||
 		!strings.Contains(memberBoard, "Cave demo") {
 		t.Fatal("a member's board should have chat, draft preview and AI settings, but no Admin panel")
@@ -160,6 +178,18 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	run(member, "/shared/wrong"+threadPath(memberThread.ID)+"/run", "", 404)
 
 	body := get(admin, board, 200)
+	_, roster, _ := strings.Cut(body, `id="community-admins-heading"`)
+	roster, _, _ = strings.Cut(roster, `</ul>`)
+	for _, want := range []string{`href="/members/` + adminUser.ID + `"`, `href="/members/` + peerUser.ID + `">Board member</a>`} {
+		if !strings.Contains(roster, want) {
+			t.Fatalf("community roster missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{memberUser.ID, rootOnlyUser.ID, adminEmail, peerEmail, invitedRootEmail} {
+		if strings.Contains(roster, unwanted) {
+			t.Fatal("community roster exposed an unrelated account or private email")
+		}
+	}
 	thread, err := st.DefaultThread(ctx, p.ID, adminUser.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -151,6 +151,22 @@ func (s *Store) IsAdmin(ctx context.Context, pageID, userID string) (bool, error
 	return admin, lookupError(err)
 }
 
+// CommunityAdmins lists the public profiles of a shared page's current admins.
+// The caller must authorize access to the admin panel.
+func (s *Store) CommunityAdmins(ctx context.Context, pageID string) ([]Profile, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, u.alias
+		FROM page_admins a JOIN users u ON u.id = a.user_id JOIN pages p ON p.id = a.page_id
+		WHERE p.id = $1 AND p.kind = 'shared' AND u.approved
+		ORDER BY lower(coalesce(nullif(u.alias, ''), 'member-' || left(u.id::text, 12))), u.id`, pageID)
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	return collect(rows, func(row scanner) (Profile, error) {
+		var p Profile
+		return p, row.Scan(&p.ID, &p.Alias)
+	})
+}
+
 // Page locks always precede draft or proposal locks. A shared lock pins live
 // while reading/creating a draft; publication uses FOR NO KEY UPDATE.
 const (

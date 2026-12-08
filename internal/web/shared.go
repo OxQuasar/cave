@@ -95,6 +95,7 @@ type adminView struct {
 	SharedModel string
 	DefaultCap  int64
 	Members     []store.MemberUsage
+	RootAdmins  []store.RootAdmin
 	Notice      string
 }
 
@@ -108,6 +109,9 @@ func (a *app) registerAdmin(mux *http.ServeMux) {
 func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
 	members, err := a.store.MemberUsage(r.Context())
 	v := adminView{Shared: a.config.Shared, Members: members, Notice: r.URL.Query().Get("result")}
+	if err == nil {
+		v.RootAdmins, err = a.store.RootAdmins(r.Context())
+	}
 	if err == nil {
 		v.DefaultCap, err = a.store.SharedDefaultCap(r.Context())
 	}

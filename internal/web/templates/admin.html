@@ -4,6 +4,14 @@
   {{with .Data.Notice}}
     <p role="status" class="notice">{{if eq . "model"}}{{$.Lang.T "Shared account model saved." "已保存共享账户模型。"}}{{else if eq . "grant"}}{{$.Lang.T "Shared account access granted." "已授权使用共享账户。"}}{{else if eq . "revoke"}}{{$.Lang.T "Shared account access revoked." "已撤销共享账户权限。"}}{{else if eq . "cap"}}{{$.Lang.T "Member cap saved." "已保存成员上限。"}}{{else if eq . "default-cap"}}{{$.Lang.T "Default cap saved." "已保存默认上限。"}}{{end}}</p>
   {{end}}
+  <section class="admin-section" aria-labelledby="root-admins-heading">
+    <h2 id="root-admins-heading">{{.Lang.T "Root admins" "站点管理员"}}</h2>
+    <ul>
+      {{range .Data.RootAdmins}}
+        <li>{{if .ID}}<a href="/members/{{.ID}}">{{.DisplayAlias}}</a> · {{.Email}}{{else}}{{.Email}} · {{$.Lang.T "Not yet a member" "尚未成为成员"}}{{end}}</li>
+      {{end}}
+    </ul>
+  </section>
   <section class="admin-section" aria-labelledby="shared-ai-heading">
     <h2 id="shared-ai-heading">{{.Lang.T "Shared AI account" "共享 AI 账户"}}</h2>
     {{with .Data.Shared}}
