@@ -37,6 +37,7 @@
     {{end}}
     <div class="header-tools">
       <a class="nav-section" href="/directory"{{if eq .Screen "directory"}} aria-current="page"{{end}}>{{.Lang.T "Communities" "社区"}}</a>
+      {{if .PersonalTab}}<a class="nav-section" href="/directory/new">{{.Lang.T "Create community" "创建社区"}}</a>{{end}}
       <a class="nav-section" href="/about"{{if eq .Screen "about"}} aria-current="page"{{end}}>{{.Lang.T "About Cave" "关于 Cave"}}</a>
       <div class="language-switch" role="group" aria-label="{{.Lang.T "Language" "界面语言"}}">
         <a href="{{.LangENURL}}" lang="en" hreflang="en"{{if ne .Lang "zh-CN"}} aria-current="true"{{end}}>English</a>

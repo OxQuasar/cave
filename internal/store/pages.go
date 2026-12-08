@@ -2,8 +2,14 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about`
@@ -34,6 +40,89 @@ func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about strin
 	result, err := s.db.ExecContext(ctx, `UPDATE pages p SET about = $3 WHERE p.id = $1 AND p.kind = 'shared'
 		AND EXISTS (SELECT 1 FROM page_admins a WHERE a.page_id = p.id AND a.user_id = $2)`, pageID, adminID, about)
 	return changed(result, err, ErrForbidden)
+}
+
+// CreateCommunity adds a shared page seeded with files and makes its creator
+// the first page admin. Community names are unique, ignoring case.
+func (s *Store) CreateCommunity(ctx context.Context, userID, name, about string, files map[string]string) (Page, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Page, error) {
+		// Serialize creation so the name and slug checks hold until commit.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902104, 0)`); err != nil {
+			return Page{}, err
+		}
+		var member, taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND approved),
+			EXISTS(SELECT 1 FROM pages WHERE kind = 'shared' AND lower(title) = lower($2))`, userID, name).Scan(&member, &taken); err != nil {
+			return Page{}, lookupError(err)
+		}
+		if !member {
+			return Page{}, ErrForbidden
+		}
+		if taken {
+			return Page{}, ErrConflict
+		}
+		slug, err := freeSlug(ctx, tx, name)
+		if err != nil {
+			return Page{}, err
+		}
+		p, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, about, kind, live_id)
+			VALUES ($1, $2, $3, 'shared', gen_random_uuid()) RETURNING `+pageColumns, slug, name, about))
+		if err != nil {
+			return Page{}, err
+		}
+		if err := seedRevision(ctx, tx, p.ID, p.LiveID, files); err != nil {
+			return Page{}, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO page_admins (page_id, user_id) VALUES ($1, $2)`, p.ID, userID)
+		return p, err
+	})
+}
+
+var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
+
+// communitySlug keeps the ASCII letters and digits of a name, the only
+// characters the preview origin accepts in /live/{slug}/.
+func communitySlug(name string) string {
+	folded := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, norm.NFKD.String(strings.ToLower(name)))
+	slug := strings.Trim(slugSeparators.ReplaceAllString(folded, "-"), "-")
+	if len(slug) > 48 {
+		slug = strings.TrimRight(slug[:48], "-")
+	}
+	return slug
+}
+
+// Matches ensurePersonalPage, including members who haven't joined yet.
+var personalSlug = regexp.MustCompile(`^personal-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// freeSlug adds a random suffix when the name has no usable slug or the slug
+// is taken or reserved.
+func freeSlug(ctx context.Context, tx *sql.Tx, name string) (string, error) {
+	base := communitySlug(name)
+	slug := base
+	if personalSlug.MatchString(base) {
+		slug = ""
+	}
+	if base == "" {
+		base = "community"
+	}
+	for range 5 {
+		if slug != "" {
+			var used bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages WHERE slug = $1)`, slug).Scan(&used); err != nil {
+				return "", err
+			}
+			if !used {
+				return slug, nil
+			}
+		}
+		slug = base + "-" + strings.ToLower(rand.Text()[:6]) // base32: a-z, 2-7
+	}
+	return "", errors.New("no free community slug")
 }
 
 func (s *Store) PersonalPage(ctx context.Context, userID string) (Page, error) {

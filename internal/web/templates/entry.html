@@ -26,6 +26,22 @@
   </ul>
 {{template "foot" .}}{{end}}
 
+{{define "newCommunity"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <a class="auth-back" href="/personal"><span aria-hidden="true">← </span>{{.Lang.T "My Home" "我的主页"}}</a>
+    <h1 id="entry-title">{{.Lang.T "Create community" "创建社区"}}</h1>
+    <p>{{.Lang.T "Start a blank community page. You become its admin: you edit the page and review changes other members propose. The name and About appear in Communities." "新建一个空白社区页面，你将成为管理员，负责编辑页面并审核其他成员提出的修改。名称和简介会显示在社区列表中。"}}</p>
+    {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
+    <form class="entry-form" method="post" action="/directory/new">
+      <label for="community-name">{{.Lang.T "Name" "名称"}}</label>
+      <input id="community-name" name="name" value="{{with .Data}}{{.Name}}{{end}}" maxlength="60" required autocomplete="off">
+      <label for="community-about">{{.Lang.T "About" "简介"}}</label>
+      <textarea id="community-about" name="about" rows="3" maxlength="280" required>{{with .Data}}{{.About}}{{end}}</textarea>
+      <button type="submit">{{.Lang.T "Create community" "创建社区"}}</button>
+    </form>
+  </section>
+{{template "foot" .}}{{end}}
+
 {{define "about"}}{{template "head" .}}
   <article class="entry-guide">
     <h1 class="bilingual-title"><span lang="zh-CN">关于 Cave</span><span lang="en">About Cave</span></h1>

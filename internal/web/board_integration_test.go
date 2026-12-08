@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +216,101 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	post(admin, board+"/openai-key/remove"+query, nil, 303)
 	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "No AI credential is connected") {
 		t.Fatal("removing the credential did not block further runs")
+	}
+}
+
+func TestCreateCommunityPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	if err := st.Seed(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	login := func(email string, join bool) (string, store.User) {
+		t.Helper()
+		cookie, hash, err := newToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		if err == nil && join {
+			err = st.SubmitEntry(ctx, u.ID, "Founder", "Starts things", "en", false)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cookie, u
+	}
+	founder, founderUser := login("founder@example.test", true)
+	applicant, _ := login("applicant@example.test", false)
+	const origin, previewOrigin = "https://cave.example", "https://preview.example"
+	pv, err := preview.New(st, origin, previewOrigin, bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, Config{AppURL: origin, PreviewURL: previewOrigin, PreviewLink: pv.Link})
+	request := func(cookie, method, path string, form url.Values, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, origin+path, strings.NewReader(form.Encode()))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: status %d, want %d", method, path, w.Code, status)
+		}
+		return w
+	}
+	create := func(cookie, name, about string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return request(cookie, "POST", newCommunityPath, url.Values{"name": {name}, "about": {about}}, status)
+	}
+	const link = `href="/directory/new"`
+	if !strings.Contains(request(founder, "GET", personalPath, nil, 200).Body.String(), link) ||
+		strings.Contains(request(founder, "GET", "/directory", nil, 200).Body.String(), link) {
+		t.Fatal("Create community should be linked from My Home only")
+	}
+	request(founder, "GET", newCommunityPath, nil, 200)
+	create("", "Rust Club", "Systems hacking.", 401)
+	create(applicant, "Rust Club", "Systems hacking.", 403)
+	create(founder, "", "Systems hacking.", 400)
+
+	if got := create(founder, "  Rust   Club ", "Systems <b>hacking</b>.", 303).Header().Get("Location"); got != "/shared/rust-club" {
+		t.Fatalf("create redirect = %q", got)
+	}
+	p, err := st.GetPageBySlug(ctx, "rust-club")
+	if err != nil || p.Kind != "shared" || p.Title != "Rust Club" || p.About != "Systems <b>hacking</b>." {
+		t.Fatalf("created page = %+v, %v", p, err)
+	}
+	if admin, err := st.IsAdmin(ctx, p.ID, founderUser.ID); err != nil || !admin {
+		t.Fatalf("creator is not the page admin: %v", err)
+	}
+	if !strings.Contains(request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(), `id="board-admin"`) {
+		t.Fatal("creator should see the Admin panel")
+	}
+	if !strings.Contains(request("", "GET", "/directory", nil, 200).Body.String(), `href="/shared/rust-club">Rust Club</a>`) {
+		t.Fatal("Communities should list the new community")
+	}
+	r := httptest.NewRequest("GET", "/live/rust-club/", nil)
+	r.Host = "preview.example"
+	w := httptest.NewRecorder()
+	pv.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "<h1>Rust Club</h1><p>Systems &lt;b&gt;hacking&lt;/b&gt;.</p>") {
+		t.Fatalf("live starter page: HTTP %d %q", w.Code, w.Body.String())
+	}
+
+	if body := create(founder, "rust club", "Again.", 400).Body.String(); !strings.Contains(body, "already exists") {
+		t.Fatal("duplicate names should be rejected, ignoring case")
+	}
+	for name, pattern := range map[string]string{"Rust-Club!": `^/shared/rust-club-[a-z2-7]{6}$`, "北京黑客": `^/shared/community-[a-z2-7]{6}$`} {
+		got := create(founder, name, "Another group.", 303).Header().Get("Location")
+		if !regexp.MustCompile(pattern).MatchString(got) {
+			t.Errorf("%s: redirect %q does not match %s", name, got, pattern)
+		}
 	}
 }

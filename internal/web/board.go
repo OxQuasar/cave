@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"errors"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/OxQuasar/cave/internal/store"
@@ -56,6 +59,64 @@ func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
 		}
 	}
 	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: links})
+}
+
+const newCommunityPath = "/directory/new"
+
+type communityForm struct{ Name, About string }
+
+func (a *app) newCommunity(w http.ResponseWriter, r *http.Request, u store.User) {
+	a.render(w, r, http.StatusOK, "newCommunity", view{Title: "Create community", User: u})
+}
+
+func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.User) {
+	lang := requestLanguage(r)
+	if !readForm(w, r) || len(r.PostForm["name"]) != 1 || len(r.PostForm["about"]) != 1 {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid community form.", "社区表单无效。"), newCommunityPath)
+		return
+	}
+	form := communityForm{Name: strings.Join(strings.Fields(r.PostForm.Get("name")), " "), About: strings.TrimSpace(r.PostForm.Get("about"))}
+	retry := func(message string) {
+		a.render(w, r, http.StatusBadRequest, "newCommunity", view{Title: "Create community", User: u, Back: newCommunityPath, Message: message, Data: form})
+	}
+	if !validText(form.Name, 60) || strings.ContainsFunc(form.Name, unicode.IsControl) || !validText(form.About, 280) {
+		retry(lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
+		return
+	}
+	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, communityFiles(form, lang))
+	if errors.Is(err, store.ErrConflict) {
+		retry(lang.T("A community with this name already exists.", "已有同名社区。"))
+		return
+	}
+	if err != nil {
+		a.fail(w, r, u, err, newCommunityPath)
+		return
+	}
+	http.Redirect(w, r, sharedPath(p.Slug), http.StatusSeeOther)
+}
+
+// communityFiles is the blank starting page for a new community.
+func communityFiles(f communityForm, lang language) map[string]string {
+	name, about := html.EscapeString(f.Name), html.EscapeString(f.About)
+	return map[string]string{
+		"index.html": `<!doctype html>
+<html lang="` + lang.T("en", "zh-CN") + `"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + name + `</title>
+<link rel="stylesheet" href="style.css"><main><h1>` + name + `</h1><p>` + about + `</p></main>
+<script src="script.js" defer></script></html>
+`,
+		"style.css": `body {
+  margin: 0;
+  color: #e5e4db;
+  background: #101010;
+  font: 1rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+main { max-width: 42rem; margin: auto; padding: clamp(1.5rem, 6vw, 3rem); }
+h1 { margin: 0 0 .75rem; font-size: 1.6rem; border-bottom: 1px solid #3b3e36; padding-bottom: .5rem; }
+p { margin: 0; color: #a9aaa0; white-space: pre-line; }
+a { color: #a4d879; }
+`,
+		"script.js": "// Add browser interactions here.\n",
+	}
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {

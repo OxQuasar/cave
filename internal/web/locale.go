@@ -106,6 +106,7 @@ var chineseMessages = map[string]string{
 	"My Home":               "我的主页",
 	"Links":                 "链接",
 	"AI settings":           "AI 设置",
+	"Create community":      "创建社区",
 	"Review proposal":       "审核提案",
 	"Confirm sign-in":       "确认登录",
 	"Check your inbox":      "请查收邮件",
