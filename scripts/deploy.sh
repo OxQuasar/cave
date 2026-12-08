@@ -2,8 +2,23 @@
 # Push master, redeploy the Cave app on the VPS, and verify the live site.
 #   scripts/deploy.sh            vet + unit tests, then push/redeploy/verify
 #   scripts/deploy.sh --no-test  skip the local checks
-# Rebuilds only the app container; the database is never touched.
+#   scripts/deploy.sh --rebuild  rebuild even if no app inputs changed
+# Rebuilds only the app container; the database is never touched. A rebuild
+# restarts the app, which clears users' in-memory AI credentials, so pushes
+# that don't touch the image inputs leave the container running.
 set -euo pipefail
+
+test=1 rebuild=0
+for arg in "$@"; do
+	case $arg in
+	--no-test) test=0 ;;
+	--rebuild) rebuild=1 ;;
+	*)
+		echo "usage: $0 [--no-test] [--rebuild]" >&2
+		exit 2
+		;;
+	esac
+done
 
 host=${CAVE_DEPLOY_HOST:-cave@cave}
 dir=${CAVE_DEPLOY_DIR:-cave} # relative to the remote home
@@ -25,7 +40,7 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
 	git status --short --untracked-files=no
 fi
 
-if [[ ${1:-} != --no-test ]]; then
+if ((test)); then
 	step "go vet + go test"
 	go vet ./...
 	go test ./...
@@ -37,8 +52,12 @@ head=$(git rev-parse HEAD)
 
 step "redeploy $host:~/$dir"
 since=$(remote "date -u +%Y-%m-%dT%H:%M:%SZ")
-remote "git pull --ff-only -q && test \"\$(git rev-parse HEAD)\" = $head && $compose up -d --build --no-deps --wait app" ||
-	fail "redeploy (is the remote checkout at $head?)"
+remote "old=\$(git rev-parse HEAD) && git pull --ff-only -q && test \"\$(git rev-parse HEAD)\" = $head &&
+	if [ $rebuild = 0 ] && git diff --quiet \$old HEAD -- cmd internal go.mod go.sum Containerfile compose.prod.yaml; then
+		echo 'no app changes since '\$old'; container left running'
+	else
+		$compose up -d --build --no-deps --wait app
+	fi" || fail "redeploy (is the remote checkout at $head?)"
 
 step "verify"
 for _ in {1..20}; do
