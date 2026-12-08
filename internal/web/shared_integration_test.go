@@ -132,7 +132,7 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		t.Fatalf("root admin page does not show the member's shared usage: %+v", row)
 	}
 
-	// Monthly caps: a member's own cap overrides the default; both block before a call.
+	// Weekly caps: a member's own cap overrides the default; both block before a call.
 	setCap := func(path, cap string, status int) {
 		t.Helper()
 		form := url.Values{"cap": {cap}}
@@ -142,7 +142,7 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		request(root, "POST", path, "application/x-www-form-urlencoded", form.Encode(), "", status)
 	}
 	memberCap := adminPath + "/shared/" + memberUser.ID
-	const capMessage = "You’ve used this month’s shared account tokens"
+	const capMessage = "You’ve used this week’s shared account tokens"
 	setCap(memberCap, "lots", 400)
 	setCap(memberCap, "1", 303)
 	calls = sharedCalls

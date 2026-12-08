@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -297,4 +297,10 @@ var schemaV11 = []string{
 // default in site_settings.
 var schemaV12 = []string{
 	`ALTER TABLE shared_ai_members ADD COLUMN monthly_cap bigint CHECK (monthly_cap > 0)`,
+}
+
+// Shared-account caps count per UTC week (from Monday) instead of per month.
+var schemaV13 = []string{
+	`ALTER TABLE shared_ai_members RENAME COLUMN monthly_cap TO weekly_cap`,
+	`UPDATE site_settings SET key = 'shared_ai_weekly_cap' WHERE key = 'shared_ai_monthly_cap'`,
 }

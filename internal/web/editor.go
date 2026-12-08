@@ -50,10 +50,10 @@ type aiStatus struct {
 	AIKind, AIProfile, SharedName string
 	Model                         string     // The model chat uses with this credential.
 	ModelOptions                  []ai.Model // Models the member may switch between; none for the shared account.
-	SharedUsed, SharedCap         int64      // Shared tokens this month and the cap (0 = none).
+	SharedUsed, SharedCap         int64      // Shared tokens this week and the cap (0 = none).
 }
 
-// SharedCapReached reports a used-up monthly shared-account cap.
+// SharedCapReached reports a used-up weekly shared-account cap.
 func (v aiStatus) SharedCapReached() bool { return v.SharedCap > 0 && v.SharedUsed >= v.SharedCap }
 
 func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiStatus, error) {
@@ -505,7 +505,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 				if err != nil {
 					a.fail(w, r, u, err, personalPath)
 				} else {
-					http.Error(w, requestLanguage(r).T("You’ve used this month’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings.", "你本月的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"), http.StatusPreconditionFailed)
+					http.Error(w, requestLanguage(r).T("You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings.", "你本周的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"), http.StatusPreconditionFailed)
 				}
 				return
 			}

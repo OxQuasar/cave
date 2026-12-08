@@ -44,7 +44,7 @@ func (a *app) chatSelection(ctx context.Context, s sessionInfo, u store.User) (a
 	return aiCredential{kind: sharedAccount}, string(sharedAccount), nil
 }
 
-// sharedRun rechecks access and the monthly cap before every model turn, so
+// sharedRun rechecks access and the weekly cap before every model turn, so
 // revoking a member or reaching the cap stops later turns of a run already in
 // progress. A single call can still take a member past the cap.
 type sharedRun struct {

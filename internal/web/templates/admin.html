@@ -17,10 +17,10 @@
       </form>
       <p>{{$.Lang.T "Members you allow below chat on this account when they have no credential of their own. Cave pays for their usage." "下方获得授权的成员在没有自己的凭据时，会使用此账户对话，费用由 Cave 承担。"}}</p>
       <form class="stack narrow" method="post" action="/admin/shared-cap">
-        <label>{{$.Lang.T "Default monthly cap per member (tokens)" "每位成员的默认月度上限（token）"}}
+        <label>{{$.Lang.T "Default weekly cap per member (tokens)" "每位成员的默认每周上限（token）"}}
           <input name="cap" value="{{if $.Data.DefaultCap}}{{$.Data.DefaultCap}}{{end}}" placeholder="{{$.Lang.T "No cap, e.g. 2M" "无上限，例如 2M"}}" maxlength="20" autocomplete="off" aria-describedby="cap-help">
         </label>
-        <p id="cap-help">{{$.Lang.T "Input plus output tokens on this account, counted from the 1st of each month (UTC). Leave empty for no cap. A member’s own cap below overrides it. Cave checks the cap before each model call, so a run can finish one call past it." "按此账户的输入加输出 token 计算，每月 1 日（UTC）重置。留空表示不设上限。下方为成员单独设置的上限优先。Cave 在每次模型调用前检查上限，因此一次对话可能超出一个调用的用量。"}}</p>
+        <p id="cap-help">{{$.Lang.T "Input plus output tokens on this account, counted from Monday 00:00 UTC each week. Leave empty for no cap. A member’s own cap below overrides it. Cave checks the cap before each model call, so a run can finish one call past it." "按此账户的输入加输出 token 计算，每周一 00:00（UTC）重置。留空表示不设上限。下方为成员单独设置的上限优先。Cave 在每次模型调用前检查上限，因此一次对话可能超出一个调用的用量。"}}</p>
         <div><button type="submit" class="secondary">{{$.Lang.T "Save default cap" "保存默认上限"}}</button></div>
       </form>
     {{else}}
@@ -29,18 +29,18 @@
   </section>
   <section class="admin-section" aria-labelledby="members-heading">
     <h2 id="members-heading">{{.Lang.T "Members and token use" "成员与 token 用量"}}</h2>
-    <p>{{.Lang.T "Totals cover every chat model call since tracking began, as input / output. This month counts shared input plus output against the cap." "累计数据涵盖开始记录以来的全部对话模型调用（输入 / 输出）。本月用量按共享账户的输入加输出计算，并与上限比较。"}}</p>
+    <p>{{.Lang.T "Totals cover every chat model call since tracking began, as input / output. This week counts shared input plus output against the cap." "累计数据涵盖开始记录以来的全部对话模型调用（输入 / 输出）。本周用量按共享账户的输入加输出计算，并与上限比较。"}}</p>
     <div class="table-scroll">
       <table class="admin-table">
         <thead>
           <tr>
             <th scope="col">{{.Lang.T "Member" "成员"}}</th>
             <th scope="col">{{.Lang.T "Email" "邮箱"}}</th>
-            <th scope="col">{{.Lang.T "Shared this month" "本月共享用量"}}</th>
+            <th scope="col">{{.Lang.T "Shared this week" "本周共享用量"}}</th>
             <th scope="col">{{.Lang.T "Shared, all time" "共享累计"}}</th>
             <th scope="col">{{.Lang.T "All tokens" "全部 token"}}</th>
             <th scope="col">{{.Lang.T "Access" "权限"}}</th>
-            <th scope="col">{{.Lang.T "Monthly cap" "月度上限"}}</th>
+            <th scope="col">{{.Lang.T "Weekly cap" "每周上限"}}</th>
           </tr>
         </thead>
         <tbody>
@@ -48,7 +48,7 @@
             <tr id="member-{{.ID}}">
               <td><a href="/members/{{.ID}}">{{.DisplayAlias}}</a></td>
               <td>{{.Email}}</td>
-              <td{{if and .Cap (ge .Month .Cap)}} class="warning"{{end}}>{{tokens .Month}}{{if .Cap}} / {{tokens .Cap}}{{end}}</td>
+              <td{{if and .Cap (ge .Week .Cap)}} class="warning"{{end}}>{{tokens .Week}}{{if .Cap}} / {{tokens .Cap}}{{end}}</td>
               <td>{{tokens .SharedInput}} / {{tokens .SharedOutput}}</td>
               <td>{{tokens .Input}} / {{tokens .Output}}</td>
               <td>
@@ -63,7 +63,7 @@
               <td>
                 {{if .SharedAI}}
                   <form class="cap-form" method="post" action="/admin/shared/{{.ID}}">
-                    <input name="cap" value="{{if .OwnCap}}{{.OwnCap}}{{end}}" placeholder="{{$.Lang.T "default" "默认"}}" maxlength="20" size="9" autocomplete="off" aria-label="{{$.Lang.T "Monthly cap for" "月度上限："}} {{.DisplayAlias}}">
+                    <input name="cap" value="{{if .OwnCap}}{{.OwnCap}}{{end}}" placeholder="{{$.Lang.T "default" "默认"}}" maxlength="20" size="9" autocomplete="off" aria-label="{{$.Lang.T "Weekly cap for" "每周上限："}} {{.DisplayAlias}}">
                     <button type="submit" class="secondary" name="action" value="cap">{{$.Lang.T "Save" "保存"}}</button>
                   </form>
                 {{else}}—{{end}}

@@ -261,7 +261,7 @@ func (s Service) preflightError(w http.ResponseWriter, step string, err error) {
 func runError(err error) string {
 	switch {
 	case errors.Is(err, store.ErrCapReached):
-		return "You’ve used this month’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings."
+		return "You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings."
 	case errors.Is(err, store.ErrConflict):
 		return "A run is active or the draft changed. Reload the editor and try again."
 	case errors.Is(err, context.DeadlineExceeded):
