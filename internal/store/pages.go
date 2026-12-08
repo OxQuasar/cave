@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -42,6 +43,10 @@ func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about strin
 	return changed(result, err, ErrForbidden)
 }
 
+const WeeklyCommunityLimit = 5
+
+var ErrCommunityLimit = errors.New("weekly community creation limit reached")
+
 // CreateCommunity adds a shared page seeded with files and makes its creator
 // the first page admin. Community names are unique, ignoring case.
 func (s *Store) CreateCommunity(ctx context.Context, userID, name, about string, files map[string]string) (Page, error) {
@@ -60,6 +65,17 @@ func (s *Store) CreateCommunity(ctx context.Context, userID, name, about string,
 		}
 		if taken {
 			return Page{}, ErrConflict
+		}
+		// Charge the creator, not the current page admins. This rolls back with
+		// an unsuccessful creation and is unaffected by later page deletion.
+		result, err := tx.ExecContext(ctx, `INSERT INTO community_creation_quota AS q (user_id, week_start, used)
+			VALUES ($1, $2, 1)
+			ON CONFLICT (user_id) DO UPDATE SET week_start = EXCLUDED.week_start,
+				used = CASE WHEN q.week_start = EXCLUDED.week_start THEN q.used + 1 ELSE 1 END
+			WHERE q.week_start < EXCLUDED.week_start OR (q.week_start = EXCLUDED.week_start AND q.used < $3)`,
+			userID, weekStart(time.Now()), WeeklyCommunityLimit)
+		if err := changed(result, err, ErrCommunityLimit); err != nil {
+			return Page{}, err
 		}
 		slug, err := freeSlug(ctx, tx, name)
 		if err != nil {

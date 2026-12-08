@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -346,4 +346,12 @@ var schemaV14 = []string{
 	)`,
 	`CREATE INDEX notifications_by_user ON notifications (user_id, id)`,
 	`ALTER TABLE users ADD COLUMN notifications_seen bigint NOT NULL DEFAULT 0`,
+}
+
+var schemaV15 = []string{
+	`CREATE TABLE community_creation_quota (
+		user_id uuid PRIMARY KEY REFERENCES users(id),
+		week_start timestamptz NOT NULL,
+		used integer NOT NULL CHECK (used > 0)
+	)`,
 }

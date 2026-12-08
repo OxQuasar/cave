@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -344,4 +346,49 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 			t.Errorf("%s: redirect %q does not match %s", name, got, pattern)
 		}
 	}
+
+	// A failure after charging quota must roll back the charge and the page.
+	if _, err := st.CreateCommunity(ctx, founderUser.ID, "Broken starter", "No index.", nil); err == nil {
+		t.Fatal("creation with invalid starter files succeeded")
+	}
+	if _, err := st.GetPageBySlug(ctx, "broken-starter"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("failed creation left a page: %v", err)
+	}
+
+	// The founder already has three creations. Race four distinct requests
+	// against the two remaining slots without assuming which ones win.
+	results := make(chan int, 4)
+	ready := make(chan struct{})
+	for i := range cap(results) {
+		go func() {
+			<-ready
+			form := url.Values{"name": {fmt.Sprintf("Parallel group %d", i)}, "about": {"Another group."}}
+			r := httptest.NewRequest(http.MethodPost, origin+newCommunityPath, strings.NewReader(form.Encode()))
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: founder})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			results <- w.Code
+		}()
+	}
+	close(ready)
+	counts := map[int]int{}
+	for range cap(results) {
+		counts[<-results]++
+	}
+	if counts[303] != 2 || counts[429] != 2 {
+		t.Fatalf("concurrent community creation status counts = %v, want two 303s and two 429s", counts)
+	}
+	if err := st.ProposeDeletion(ctx, p.ID, founderUser.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.SettleDeletions(ctx, time.Now().UTC().Add(store.DeletionWeek+time.Minute)); n != 1 || err != nil {
+		t.Fatalf("settle deletion = %d, %v", n, err)
+	}
+	if body := create(founder, "Rust Club", "Try again.", 429).Body.String(); !strings.Contains(body, "Monday at 00:00 UTC") {
+		t.Fatal("the quota response should explain the reset")
+	}
+	other, _ := login("other-founder@example.test", true)
+	create(other, "Rust Club", "Another member has their own quota.", 303)
 }

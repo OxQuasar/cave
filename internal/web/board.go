@@ -67,8 +67,10 @@ const newCommunityPath = "/directory/new"
 
 type communityForm struct{ Name, About string }
 
+func (communityForm) WeeklyLimit() int { return store.WeeklyCommunityLimit }
+
 func (a *app) newCommunity(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, r, http.StatusOK, "newCommunity", view{Title: "Create community", User: u})
+	a.render(w, r, http.StatusOK, "newCommunity", view{Title: "Create community", User: u, Data: communityForm{}})
 }
 
 func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -78,23 +80,24 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 		return
 	}
 	form := communityForm{Name: strings.Join(strings.Fields(r.PostForm.Get("name")), " "), About: strings.TrimSpace(r.PostForm.Get("about"))}
-	retry := func(message string) {
-		a.render(w, r, http.StatusBadRequest, "newCommunity", view{Title: "Create community", User: u, Back: newCommunityPath, Message: message, Data: form})
+	retry := func(status int, message string) {
+		a.render(w, r, status, "newCommunity", view{Title: "Create community", User: u, Back: newCommunityPath, Message: message, Data: form})
 	}
 	if !validText(form.Name, 60) || strings.ContainsFunc(form.Name, unicode.IsControl) || !validText(form.About, 280) {
-		retry(lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
+		retry(http.StatusBadRequest, lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
 		return
 	}
 	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, communityFiles(form, lang))
-	if errors.Is(err, store.ErrConflict) {
-		retry(lang.T("A community with this name already exists.", "已有同名社区。"))
-		return
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		retry(http.StatusBadRequest, lang.T("A community with this name already exists.", "已有同名社区。"))
+	case errors.Is(err, store.ErrCommunityLimit):
+		retry(http.StatusTooManyRequests, lang.T("You’ve reached this week’s community creation limit. Try again after Monday at 00:00 UTC.", "你已达到本周的社区创建上限。请在 UTC 时间周一 00:00 后重试。"))
+	case err != nil:
 		a.fail(w, r, u, err, newCommunityPath)
-		return
+	default:
+		http.Redirect(w, r, sharedPath(p.Slug), http.StatusSeeOther)
 	}
-	http.Redirect(w, r, sharedPath(p.Slug), http.StatusSeeOther)
 }
 
 // communityFiles is a new community's blank page: its name and About, nothing else.

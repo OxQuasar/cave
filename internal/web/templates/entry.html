@@ -31,6 +31,7 @@
     <a class="auth-back" href="/personal"><span aria-hidden="true">← </span>{{.Lang.T "My Home" "我的主页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Create community" "创建社区"}}</h1>
     <p>{{.Lang.T "Start a blank community page. You become its admin: you edit the page and review changes other members propose. The name and About appear in Communities." "新建一个空白社区页面，你将成为管理员，负责编辑页面并审核其他成员提出的修改。名称和简介会显示在社区列表中。"}}</p>
+    <p>{{printf (.Lang.T "Up to %d new communities per week. The limit resets Monday at 00:00 UTC." "每周最多创建 %d 个社区，额度在 UTC 时间周一 00:00 重置。") .Data.WeeklyLimit}}</p>
     {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
     <form class="entry-form" method="post" action="/directory/new">
       <label for="community-name">{{.Lang.T "Name" "名称"}}</label>
