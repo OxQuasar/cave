@@ -80,7 +80,7 @@
       {{else}}
         {{template "imageUpload" .}}
         {{if eq $page.Kind "shared"}}
-          <p>{{$.Lang.T "Submit this exact revision for admin review. It won’t change the public page now." "提交此版本供管理员审核。通过后，修改将发布到共享页面。"}}</p>
+          <p>{{$.Lang.T "Submit this exact revision as a public proposal. Anyone can view it; an admin decides whether to publish it. It won’t change the live page now." "将此版本提交为公开提案。所有人都可以查看，由管理员决定是否发布。提交不会立即改变线上页面。"}}</p>
           <form method="post" action="/pages/{{$page.ID}}/draft/submit{{.SurfaceQuery}}">
             {{template "editorRevision" .}}
             <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Submit for review" "提交审核"}}</button>
@@ -146,9 +146,9 @@
 {{end}}
 
 {{define "proposals"}}{{template "head" .}}
-  <p class="kicker">{{$.Lang.T "Admin review" "管理员审核"}} · {{.Data.Page.Title}}</p>
+  <p class="kicker">{{$.Lang.T "Proposals" "提案"}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
   <h1>{{$.Lang.T "Page proposals" "页面修改提案"}}</h1>
-  <p>{{$.Lang.T "Review the exact revision each participant submitted. Approval changes the live page only if that proposal is still based on the current live version." "在此审核参与者提交的版本。提案基于当前线上版本时，批准即可发布。"}}</p>
+  <p>{{$.Lang.T "Members propose changes to this community’s page. Anyone can view the exact revision each member submitted. Only the community’s admins can approve one, and only while it is still based on the current live version." "成员可以提议修改此社区的页面。所有人都可以查看每份提交的版本。只有社区管理员可以批准，且仅限提案仍基于当前线上版本时。"}}</p>
   {{template "proposalList" .}}
   <p><a href="{{.Data.PagePath}}">{{printf ($.Lang.T "Back to %s" "返回%s") .Data.Page.Title}}</a></p>
 {{template "foot" .}}{{end}}
@@ -158,16 +158,17 @@
   {{$query := .Data.ReviewQuery}}
   <ul class="plain-list proposal-list">
     {{range .Data.Proposals}}
-      <li class="panel"><a href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span></li>
+      <li class="panel"><a href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
+        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}</span></li>
     {{else}}<li>{{$.Lang.T "No proposals yet." "暂无提案。"}}</li>{{end}}
   </ul>
 {{end}}
 
 {{define "review"}}{{template "head" .}}
   {{$p := .Data.Proposal}}
-  <p class="kicker">{{$.Lang.T "Admin review" "管理员审核"}} · {{.Data.Page.Title}}</p>
+  <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
-  <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span></p>
+  <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}</p>
   <dl class="revisions"><dt>{{$.Lang.T "Base" "基础版本"}}</dt><dd><code>{{$p.BaseID}}</code></dd><dt>{{$.Lang.T "Candidate" "提案版本"}}</dt><dd><code>{{$p.CandidateID}}</code></dd></dl>
   <div class="editor-grid">
     <section>
@@ -190,7 +191,9 @@
       {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
     </section>
   </div>
-  {{if eq $p.Status "pending"}}
+  {{if and (eq $p.Status "pending") (not .Data.Admin)}}
+    <p>{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
+  {{else if eq $p.Status "pending"}}
     {{if .Data.Stale}}
       <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to restart from the latest live revision and resubmit." "线上页面已有更新。请作者基于最新线上版本重新提交。当前提案可以驳回。"}}</p>
     {{else}}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"time"
 )
 
 var (
@@ -42,7 +43,11 @@ type Revision struct {
 	ID, PageID string
 	Files      map[string]string
 }
-type Proposal struct{ ID, PageID, AuthorID, BaseID, CandidateID, Status string }
+type Proposal struct {
+	ID, PageID, AuthorID, BaseID, CandidateID, Status string
+	Author                                            Profile   // Set by public reads.
+	CreatedAt                                         time.Time // Set by public reads.
+}
 type Thread struct{ ID, UserID, PageID string }
 type Message struct{ Role, Content string }
 

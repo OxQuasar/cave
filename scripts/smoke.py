@@ -619,7 +619,7 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     page = editor.removesuffix("/editor")
     page_id = page.split("/")[2]
     proposals = page + "/proposals"
-    author.get(proposals, 403)
+    check(guest.page(proposals).attrs("h1"), "proposals should be public")
     live = preview.local_path(live_url)
     before = preview.get(live)
     restart_draft(author, editor, page)
@@ -644,7 +644,7 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
               and parse_qs(urlsplit(path).query).get("from") == ["board"] for path in (review1, review2))
           and review1 != review2, "invalid proposal review links")
     approve = {"decision": "approve"}
-    author.get(review1, 403)
+    check(not author.page(review1).attrs("button", value="approve"), "only admins should see the proposal decision")
     author.post(review1, approve, 403)
     review = admin.page(review1)
     queue_return = review.link("Back to proposals")
@@ -698,9 +698,8 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
           "forum must use a generated alias and show post bodies as text")
     my_home = author.page("/personal")
     check(my_home.link("Settings") == settings, "My Home is missing the alias settings tab")
-    for markup in (author.page(settings), admin.page(BOARD)):
-        check(not markup.attrs("html", **{"class": "manual-page"}),
-              "Hacker House board and personal settings should keep their existing theme")
+    check(author.page(settings).attrs("html", **{"class": "manual-page"}), "personal settings should use the manual theme")
+    check(not admin.page(BOARD).attrs("html", **{"class": "manual-page"}), "Hacker House board should keep its existing theme")
     for markup in (my_home, author.page(my_home.link("Open private editor")),
                    author.page(author.page(BOARD).link("Open shared-page editor"))):
         check(markup.attrs("html", **{"class": "manual-page"}) and markup.attrs("iframe", **{"data-draft-frame": None}),

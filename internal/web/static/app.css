@@ -197,3 +197,4 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .notification > * + *, .deletion-banner > * + * { margin-top: .5rem; }
 .deletion-banner { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--caution); }
 .deletion-banner h2 { margin: 0; font-size: 1.1rem; color: var(--caution); }
+.proposal-meta { color: var(--muted); font-size: .875rem; }

@@ -29,12 +29,10 @@
           <p class="plain">{{if .Data.Page.About}}{{.Data.Page.About}}{{else}}{{.Lang.T "No description yet." "暂无简介。"}}{{end}}</p>
         </section>
       </div>
-      {{if .User.Approved}}
-        <div class="community-tools">
-          <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>
-
-        </div>
-      {{end}}
+      <div class="community-tools">
+        {{if .User.Approved}}<a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>{{end}}
+        <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
+      </div>
     </header>
 
     <div class="community-layout">

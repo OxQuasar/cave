@@ -164,22 +164,28 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 	})
 }
 
-func (s *Store) Proposals(ctx context.Context, pageID, reviewerID string) ([]Proposal, error) {
-	if _, err := reviewerPage(ctx, s.db, pageID, reviewerID, pageRead); err != nil {
-		return nil, err
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 ORDER BY created_at DESC, id`, pageID)
+// Proposals on community pages are public; only admins decide them.
+const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
+	u.alias, pr.created_at FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id`
+
+func scanPublicProposal(row scanner) (Proposal, error) {
+	var p Proposal
+	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status, &p.Author.Alias, &p.CreatedAt)
+	p.Author.ID, p.CreatedAt = p.AuthorID, p.CreatedAt.UTC()
+	return p, lookupError(err)
+}
+
+// Proposals lists a community page's proposals, newest first, for anyone.
+func (s *Store) Proposals(ctx context.Context, pageID string) ([]Proposal, error) {
+	rows, err := s.db.QueryContext(ctx, publicProposals+` WHERE pr.page_id = $1 ORDER BY pr.created_at DESC, pr.id`, pageID)
 	if err != nil {
 		return nil, lookupError(err)
 	}
-	return collect(rows, scanProposal)
+	return collect(rows, scanPublicProposal)
 }
 
-func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID, reviewerID string) (Proposal, error) {
-	if _, err := reviewerPage(ctx, s.db, pageID, reviewerID, pageRead); err != nil {
-		return Proposal{}, err
-	}
-	return scanProposal(s.db.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2`, pageID, proposalID))
+func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID string) (Proposal, error) {
+	return scanPublicProposal(s.db.QueryRowContext(ctx, publicProposals+` WHERE pr.page_id = $1 AND pr.id = $2`, pageID, proposalID))
 }
 
 func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID string, approve bool) error {

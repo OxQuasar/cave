@@ -160,7 +160,7 @@ func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error 
 	if err != nil {
 		return err
 	}
-	v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID, u.ID)
+	v.Proposals, err = a.store.Proposals(r.Context(), v.Page.ID)
 	if err != nil {
 		return err
 	}

@@ -203,10 +203,26 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if !strings.Contains(get(peer, board, 200), d.HeadID) {
 		t.Fatal("submitted revision did not reach the other admin's proposal queue")
 	}
-	queue, err := st.Proposals(ctx, p.ID, adminUser.ID)
+	queue, err := st.Proposals(ctx, p.ID)
 	if err != nil || len(queue) != 1 {
 		t.Fatalf("expected one pinned proposal: %v", err)
 	}
+	// Proposals are public; only admins see or use the decision.
+	proposals := reviewPath(p.ID)
+	if body := get("", board, 200); !strings.Contains(body, `href="`+proposals+`"`) {
+		t.Fatal("the community page should link its public proposals")
+	}
+	if body := get("", proposals, 200); !strings.Contains(body, d.HeadID) || !strings.Contains(body, adminUser.DisplayAlias()) {
+		t.Fatal("signed-out visitors should see each proposal and its author")
+	}
+	review := proposals + "/" + queue[0].ID
+	if body := get("", review, 200); strings.Contains(body, `value="approve"`) || !strings.Contains(body, "Waiting for an admin") {
+		t.Fatal("a public proposal should show no decision to non-admins")
+	}
+	if body := get(admin, review, 200); !strings.Contains(body, `value="approve"`) {
+		t.Fatal("admins should see the decision")
+	}
+	post("", review, url.Values{"decision": {"approve"}}, 401)
 	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
 		t.Fatal(err)
 	}

@@ -152,8 +152,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
 	mux.HandleFunc("POST /threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("POST /pages/{pageID}/draft/{action}", a.route(true, a.draftAction))
-	mux.HandleFunc("GET /pages/{pageID}/proposals", a.route(true, a.proposals))
-	mux.HandleFunc("GET /pages/{pageID}/proposals/{proposalID}", a.route(true, a.review))
+	mux.HandleFunc("GET /pages/{pageID}/proposals", a.route(false, a.proposals))
+	mux.HandleFunc("GET /pages/{pageID}/proposals/{proposalID}", a.route(false, a.review))
 	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}", a.route(true, a.decide))
 	return a.protect(mux)
 }

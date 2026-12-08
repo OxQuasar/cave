@@ -186,6 +186,7 @@ func TestCommunityDeletionPostgreSQL(t *testing.T) {
 		t.Fatalf("settle = %d, %v", n, err)
 	}
 	request(alice, "GET", "/shared/rust-club", nil, 404)
+	request("", "GET", reviewPath(p.ID), nil, 404)
 	request(bob, "GET", "/pages/"+p.ID+"/editor", nil, 404)
 	if strings.Contains(request("", "GET", "/directory", nil, 200), "Rust Club") {
 		t.Fatal("a deleted community should leave Communities")

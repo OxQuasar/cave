@@ -102,6 +102,7 @@ type proposalsView struct {
 	Proposals   []store.Proposal
 	PagePath    string
 	ReviewQuery string
+	Admin       bool // The viewer can approve or reject.
 }
 
 type reviewView struct {
@@ -110,8 +111,9 @@ type reviewView struct {
 	Diff, BaseFiles, NewFiles string
 	PreviewURL, ImagePrefix   string
 	ReviewURL, BackURL        string
+	PagePath                  string
 	AddedImages               []string
-	Stale                     bool
+	Stale, Admin              bool
 }
 
 func editorPath(pageID string) string   { return "/pages/" + pageID + "/editor" }
@@ -593,30 +595,46 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	http.Redirect(w, r, back+sep+"notice="+notice, http.StatusSeeOther)
 }
 
+// communityPage reads a page whose proposals are public: an active shared page.
+func (a *app) communityPage(r *http.Request, pageID string) (store.Page, error) {
+	p, err := a.store.GetPage(r.Context(), pageID)
+	if err == nil && p.Kind != "shared" {
+		err = store.ErrNotFound
+	}
+	return p, err
+}
+
+// proposals lists a community page's proposals for anyone; admins decide them.
 func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
-	ctx, pageID := r.Context(), r.PathValue("pageID")
-	ps, err := a.store.Proposals(ctx, pageID, u.ID)
+	p, err := a.communityPage(r, r.PathValue("pageID"))
+	v := proposalsView{Page: p, PagePath: pagePath(p)}
+	if err == nil {
+		v.Proposals, err = a.store.Proposals(r.Context(), p.ID)
+	}
+	if err == nil {
+		v.Admin, err = a.pageAdmin(r, p, u)
+	}
 	if err != nil {
-		a.fail(w, r, u, err, personalPath)
+		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	p, err := a.store.GetPage(ctx, pageID)
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
-	}
-	a.render(w, r, http.StatusOK, "proposals", view{Title: requestLanguage(r).T("Proposals · ", "提案 · ") + p.Title, User: u, Data: proposalsView{Page: p, Proposals: ps, PagePath: pagePath(p)}})
+	a.render(w, r, http.StatusOK, "proposals", view{Title: requestLanguage(r).T("Proposals · ", "提案 · ") + p.Title, User: u, Data: v})
 }
 
 func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 	ctx, pageID := r.Context(), r.PathValue("pageID")
-	proposal, err := a.store.ReviewProposal(ctx, pageID, r.PathValue("proposalID"), u.ID)
+	proposal, err := a.store.ReviewProposal(ctx, pageID, r.PathValue("proposalID"))
 	if err != nil {
-		a.fail(w, r, u, err, personalPath)
+		a.fail(w, r, u, err, "/directory")
 		return
 	}
 	back := reviewPath(proposal.PageID)
-	p, err := a.store.GetPage(ctx, proposal.PageID)
+	p, err := a.communityPage(r, proposal.PageID)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	admin, err := a.pageAdmin(r, p, u)
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
@@ -649,7 +667,7 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		Page: p, Proposal: proposal, Diff: draft.Diff(base.Files, candidate.Files),
 		BaseFiles: before, NewFiles: after, AddedImages: added,
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
-		ReviewURL: reviewURL, BackURL: backURL,
+		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,
 	}
 	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
 }
@@ -712,7 +730,7 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	// Use the canonical IDs from the authorized proposal for the redirect, not
 	// untrusted path segments that could contain URL delimiters.
 	ctx := r.Context()
-	p, err := a.store.ReviewProposal(ctx, r.PathValue("pageID"), r.PathValue("proposalID"), u.ID)
+	p, err := a.store.ReviewProposal(ctx, r.PathValue("pageID"), r.PathValue("proposalID"))
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
