@@ -152,7 +152,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v})
+	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != ""})
 }
 
 // loadBoardEditor gives an approved member the page's chat and draft preview,

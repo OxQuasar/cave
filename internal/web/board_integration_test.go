@@ -132,7 +132,12 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
 	// Every approved member edits from the community page the same way; only
 	// admins get the Admin panel.
-	guestBoard := get("", board+"?panel=settings", 200)
+	guest := request("", "GET", board+"?panel=settings", "", "", "", 200)
+	guestBoard := guest.Body.String()
+	if csp := guest.Header().Get("Content-Security-Policy"); !strings.HasSuffix(csp, "frame-src "+previewOrigin+" https:") ||
+		!strings.Contains(guestBoard, `id="cave-external-app"`) || !strings.Contains(guestBoard, `data-cave-preview`) {
+		t.Fatal("public board should support guided HTTPS app embeds")
+	}
 	for _, private := range []string{`id="board-admin"`, `id="board-ai-settings"`, "data-draft-frame", "chat-dock"} {
 		if strings.Contains(guestBoard, private) {
 			t.Fatalf("signed-out board exposed %s", private)

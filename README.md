@@ -38,6 +38,8 @@ Only paste a token into a Cave instance you trust. Cave keeps credentials in ser
 
 The chat activity line shows tools as they run. Chat can search the draft and statically check links and assets without executing page code. **Undo last AI edit** restores the draft from before the last editing run, including multi-step edits. It does not unpublish or withdraw submitted proposals. Uploads and paired-agent edits clear the undo point.
 
+Ask chat to add a button for any public HTTPS app URL; there’s no per-page app count or domain allowlist. Cave shows the external host and asks before loading it. The panel allows scripts, forms, sandboxed popups, and fullscreen, but not top-level navigation, same-origin privileges, or device access. Apps that refuse framing or require a full login can be opened in a new tab. Links are part of the draft: Undo works, and shared pages still require proposal approval.
+
 Optionally set `CAVE_BRAVE_SEARCH_KEY` in the Compose environment (or the server’s `/etc/cave/app.env`) to enable **Search the web**. Only the separate public keyword field is sent to Brave, not the rest of the message or draft. Cave limits this to one search per message, 10 per member and 100 site-wide per UTC day. Leave the key unset to disable the tool.
 
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:

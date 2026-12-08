@@ -98,7 +98,7 @@ func (a *app) forum(w http.ResponseWriter, r *http.Request, u store.User) {
 		v.LiveURL = a.preview + "/live/" + store.ForumSlug + "/"
 	}
 	v.Posts = forumWindow(posts, forumPath, offset, &v)
-	a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v})
+	a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != ""})
 }
 
 func (a *app) forumThread(w http.ResponseWriter, r *http.Request, u store.User) {

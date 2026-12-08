@@ -120,7 +120,7 @@
 
 {{define "draftFrame"}}
   {{if .PreviewSite}}
-    <iframe class="preview" data-draft-frame title="{{if .Home}}{{$.Lang.T "Your private page preview" "你的私人主页预览"}}{{else}}{{$.Lang.T "Current draft preview" "当前草稿预览"}}{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+    <iframe class="preview" data-cave-preview data-draft-frame title="{{if .Home}}{{$.Lang.T "Your private page preview" "你的私人主页预览"}}{{else}}{{$.Lang.T "Current draft preview" "当前草稿预览"}}{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
             {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
     <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>
   {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
@@ -211,7 +211,7 @@
     </section>
     <section>
       <h2>{{$.Lang.T "Pinned candidate preview" "提案版本预览"}}</h2>
-      {{with .Data.PreviewURL}}<iframe class="preview" title="{{$.Lang.T "Pinned proposal preview" "已提交的提案预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+      {{with .Data.PreviewURL}}<iframe class="preview" data-cave-preview title="{{$.Lang.T "Pinned proposal preview" "已提交的提案预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
       {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
     </section>
   </div>

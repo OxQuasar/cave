@@ -80,7 +80,7 @@
       <section class="community-live" aria-labelledby="shared-live">
         <header class="board-section-heading"><h2 id="shared-live">{{.Lang.T "Live community page" "社区主页"}}</h2></header>
         {{with .Data.LiveURL}}
-          <iframe class="preview" title="{{$.Lang.T "Live" "已发布的"}} {{$.Data.Page.Title}} {{$.Lang.T "page" "页面"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+          <iframe class="preview" data-cave-preview title="{{$.Lang.T "Live" "已发布的"}} {{$.Data.Page.Title}} {{$.Lang.T "page" "页面"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
         {{else}}
           <p class="board-empty">{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
         {{end}}

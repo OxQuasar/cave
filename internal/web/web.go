@@ -71,7 +71,8 @@ type view struct {
 	Message              string
 	Back                 string
 	PersonalTab          string
-	Unread               int // The member's unread notifications, for the header.
+	Unread               int  // The member's unread notifications, for the header.
+	ExternalApps         bool // The page hosts a Cave preview with app launchers.
 	Data                 any
 }
 
@@ -335,6 +336,11 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		a.config.Log.Error("render Cave template", "template", name, "error", err)
 		http.Error(w, requestLanguage(r).T("Cave could not render this page", "Cave 未能显示此页面"), http.StatusInternalServerError)
 		return
+	}
+	if v.ExternalApps && a.preview != "" {
+		// Only views with a Cave preview can open the external-app panel.
+		// HTTPS is added to the final, frame-src directive, not to script-src or connect-src.
+		w.Header().Set("Content-Security-Policy", a.csp+" https:")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

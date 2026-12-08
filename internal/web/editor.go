@@ -165,7 +165,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	data.AgentCursor = cursor
-	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data})
+	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data, ExternalApps: data.PreviewSite != ""})
 }
 
 func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -219,7 +219,7 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	a.render(w, r, http.StatusOK, "editor", view{Title: requestLanguage(r).T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data})
+	a.render(w, r, http.StatusOK, "editor", view{Title: requestLanguage(r).T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != ""})
 }
 
 func (a *app) selectedThread(r *http.Request, pageID string, u store.User) (store.Thread, error) {
@@ -661,7 +661,7 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,
 	}
-	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v})
+	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != ""})
 }
 
 // The compact diff can truncate long lines. Provide complete, escaped source
