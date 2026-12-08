@@ -161,7 +161,7 @@ func sharedAI() (*web.SharedAI, error) {
 	if key == "" {
 		return nil, nil
 	}
-	base := env("CAVE_SHARED_AI_BASE_URL", "https://api.deepseek.com/anthropic")
+	base := env("CAVE_SHARED_AI_BASE_URL", ai.DeepSeekBaseURL)
 	if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("CAVE_SHARED_AI_BASE_URL must be an HTTPS URL")
 	}

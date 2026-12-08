@@ -19,6 +19,7 @@ var (
 	AnthropicModels = []Model{
 		{"claude-sonnet-5-5", "medium"}, {"claude-haiku-5-5", "medium"}, {"claude-opus-5-5", "medium"}, {"claude-fable-5-2", "medium"},
 	}
+	DeepSeekModels = []Model{{ID: "deepseek-flash"}, {ID: "deepseek-v4-pro"}}
 )
 
 // FindModel returns the listed model with id, or the list's default.

@@ -398,6 +398,7 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 
 func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == string(openAIKey) }
 func (v aiStatus) OwnAnthropic() bool { return v.AIKind == string(anthropicKey) }
+func (v aiStatus) OwnDeepSeek() bool  { return v.AIKind == string(deepSeekKey) }
 func (v aiStatus) CodexActive() bool  { return v.AIKind == string(codexToken) }
 func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
 func (v aiStatus) SharedActive() bool { return v.AIKind == string(sharedAccount) }
@@ -405,7 +406,7 @@ func (v aiStatus) SharedActive() bool { return v.AIKind == string(sharedAccount)
 // HasCredential reports a usable credential of the member's own or a grant
 // to the shared account.
 func (v aiStatus) HasCredential() bool {
-	return v.OwnOpenAI() || v.OwnAnthropic() || v.CodexActive() || v.SharedActive()
+	return v.OwnOpenAI() || v.OwnAnthropic() || v.OwnDeepSeek() || v.CodexActive() || v.SharedActive()
 }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {

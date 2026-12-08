@@ -130,7 +130,12 @@ func New(s *store.Store, c Config) http.Handler {
 		path string
 		save userHandler
 		kind credentialKind
-	}{{"/openai-key", a.saveOpenAIKey, openAIKey}, {"/anthropic-key", a.saveAnthropicKey, anthropicKey}, {"/codex-token", a.saveCodexToken, codexToken}} {
+	}{
+		{"/openai-key", a.saveOpenAIKey, openAIKey},
+		{"/anthropic-key", a.saveAnthropicKey, anthropicKey},
+		{"/deepseek-key", a.saveDeepSeekKey, deepSeekKey},
+		{"/codex-token", a.saveCodexToken, codexToken},
+	} {
 		mux.HandleFunc("POST /shared/{slug}"+c.path, a.route(true, a.boardCredential(c.save)))
 		mux.HandleFunc("POST /shared/{slug}"+c.path+"/remove", a.route(true, a.boardCredential(a.removeCredential(c.kind))))
 		mux.HandleFunc("POST "+personalPath+c.path, a.route(true, c.save))

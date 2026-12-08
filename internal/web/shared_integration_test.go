@@ -2,11 +2,13 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,9 @@ import (
 func TestSharedAIPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const rootEmail = "root@example.test"
+	if err := st.Seed(ctx, rootEmail); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetRootAdmins(ctx, []string{rootEmail}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +65,39 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 	}}
 	svc := chatrun.Service{Store: st}
 	const origin = "https://cave.example"
-	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, DefaultAIProfile: "off", Shared: shared})
+	const ownKey = "sk-deepseek-do-not-echo"
+	var ownCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := ownCalls.Add(1)
+		var in struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || r.URL.Path != "/anthropic/v1/messages" ||
+			r.Header.Get("X-Api-Key") != ownKey || in.Model != "deepseek-v4-pro" {
+			t.Error("chat did not send the chosen model with the personal DeepSeek credential")
+		}
+		if call > 1 {
+			http.Error(w, "Upstream error "+ownKey, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, frame := range []string{
+			`{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Private DeepSeek fixture"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`,
+			`{"type":"message_stop"}`,
+		} {
+			_, _ = w.Write([]byte("data: " + frame + "\n\n"))
+		}
+	}))
+	defer upstream.Close()
+	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, DefaultAIProfile: "off", Shared: shared,
+		providerFor: func(c aiCredential) ai.Provider {
+			p := providerFor(c).(ai.AnthropicProvider)
+			p.Client = upstream.Client()
+			p.URL = upstream.URL + "/anthropic/v1/messages"
+			return p
+		},
+	})
 	request := func(cookie, method, path, contentType, body, selection string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
@@ -72,6 +109,9 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != status {
 			t.Fatalf("%s %s: HTTP %d, want %d", method, path, w.Code, status)
+		}
+		if strings.Contains(w.Body.String(), ownKey) || strings.Contains(w.Header().Get("Set-Cookie"), ownKey) || strings.Contains(w.Header().Get("Location"), ownKey) {
+			t.Fatal("personal DeepSeek credential leaked into the response")
 		}
 		return w
 	}
@@ -170,6 +210,52 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 	calls = sharedCalls
 	if body := run("shared", 200); !strings.Contains(body, capMessage) || !strings.Contains(body, "event: error") || sharedCalls != calls+1 {
 		t.Fatalf("a cap reached mid-run did not stop the next call (calls %d): %s", sharedCalls-calls, body)
+	}
+
+	// A personal DeepSeek credential works even when the shared cap is exhausted.
+	before, err := st.SharedAllowance(ctx, memberUser.ID)
+	if err != nil || !before.Exhausted() {
+		t.Fatalf("expected exhausted shared allowance: %+v, %v", before, err)
+	}
+	const keyPath = personalPath + "/deepseek-key"
+	const boardKeyPath = "/shared/hacker-house/deepseek-key"
+	form := url.Values{"deepseek_key": {ownKey}}.Encode()
+	request("", "POST", keyPath, "application/x-www-form-urlencoded", form, "", 401)
+	if settings := get(member, aiSettings, 200); !strings.Contains(settings, `type="password" name="deepseek_key"`) || !strings.Contains(settings, `action="`+keyPath+`"`) {
+		t.Fatal("DeepSeek key form is missing from My Home AI settings")
+	}
+	set := request(member, "POST", boardKeyPath, "application/x-www-form-urlencoded", form, "", 303)
+	if ownCalls.Load() != 0 || !strings.HasPrefix(set.Header().Get("Location"), "/shared/hacker-house?panel=settings") {
+		t.Fatal("save called DeepSeek or did not return to community settings")
+	}
+	settings := get(member, aiSettings, 200)
+	for _, want := range []string{"Your DeepSeek API key is set", `<option value="deepseek-flash" selected>`, `action="` + keyPath + `/remove"`} {
+		if !strings.Contains(settings, want) {
+			t.Fatalf("DeepSeek settings missing %q", want)
+		}
+	}
+	if strings.Contains(get(root, aiSettings, 200), "Your DeepSeek API key is set") {
+		t.Fatal("the personal credential crossed sign-ins")
+	}
+	request(member, "POST", personalPath+"/ai-model", "application/x-www-form-urlencoded", "model=deepseek-v4-pro", "", 303)
+	_, rest, _ := strings.Cut(get(member, personalPath, 200), `data-ai-selection="`)
+	selection, _, _ := strings.Cut(rest, `"`)
+	if selection == "" || selection == "shared" || selection == defaultChatProvider {
+		t.Fatal("chat did not select the personal DeepSeek credential")
+	}
+	calls = sharedCalls
+	if body := run(selection, 200); !strings.Contains(body, "Private DeepSeek fixture") || !strings.Contains(body, "event: usage") || !strings.Contains(body, "event: done") {
+		t.Fatal("personal DeepSeek response or usage did not stream")
+	}
+	if body := run(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || ownCalls.Load() != 2 || sharedCalls != calls {
+		t.Fatal("DeepSeek rejection was not sanitized or attempted to use the shared account")
+	}
+	if after, err := st.SharedAllowance(ctx, memberUser.ID); err != nil || before != after {
+		t.Fatalf("personal DeepSeek changed the shared allowance: %+v, %v", after, err)
+	}
+	request(member, "POST", keyPath+"/remove", "application/x-www-form-urlencoded", "", "", 303)
+	if settings := get(member, aiSettings, 200); !strings.Contains(settings, "You’re using Cave’s shared account") {
+		t.Fatal("removal did not restore the shared selection")
 	}
 
 	setAccess(root, "revoke", 303)

@@ -121,15 +121,22 @@ func TestKeyFormsDoNotEchoOrAcceptUnexpectedCredentials(t *testing.T) {
 		{"anthropic oauth", anthropicKeyPath, url.Values{"anthropic_key": {"sk-ant-oat01-subscription"}}},
 		{"anthropic admin", anthropicKeyPath, url.Values{"anthropic_key": {"sk-ant-admin01-test"}}},
 		{"anthropic duplicate", anthropicKeyPath, url.Values{"anthropic_key": {antKey, antKey}}},
+		{"DeepSeek query only", personalPath + "/deepseek-key?deepseek_key=sk-do-not-echo", url.Values{}},
+		{"DeepSeek OAuth", personalPath + "/deepseek-key", url.Values{"deepseek_key": {"eyJ-example.token"}}},
+		{"DeepSeek mistaken OpenAI project key", personalPath + "/deepseek-key", url.Values{"deepseek_key": {key}}},
+		{"DeepSeek malformed", personalPath + "/deepseek-key", url.Values{"deepseek_key": {"sk-do-not-echo\nother"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.form.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, s))
 			w := httptest.NewRecorder()
-			if strings.HasPrefix(tc.path, anthropicKeyPath) {
+			switch r.URL.Path {
+			case anthropicKeyPath:
 				a.saveAnthropicKey(w, r, user)
-			} else {
+			case personalPath + "/deepseek-key":
+				a.saveDeepSeekKey(w, r, user)
+			default:
 				a.saveOpenAIKey(w, r, user)
 			}
 			if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "do-not-echo") || strings.Contains(w.Header().Get("Location"), "do-not-echo") || w.Header().Get("Set-Cookie") != "" {
@@ -150,6 +157,7 @@ func TestProviderForEachCredentialKind(t *testing.T) {
 		{aiCredential{kind: openAIKey, value: "sk-proj-x"}, ai.OpenAIProvider{}},
 		{aiCredential{kind: codexToken, value: "a.b.c"}, ai.OpenAIProvider{}},
 		{aiCredential{kind: anthropicKey, value: "sk-ant-api03-x"}, ai.AnthropicProvider{}},
+		{aiCredential{kind: deepSeekKey, value: "sk-fixture", model: ai.DeepSeekModels[0]}, ai.AnthropicProvider{}},
 	} {
 		got := providerFor(tc.c)
 		switch p := got.(type) {
@@ -160,6 +168,9 @@ func TestProviderForEachCredentialKind(t *testing.T) {
 		case ai.AnthropicProvider:
 			if _, ok := tc.want.(ai.AnthropicProvider); !ok || p.Key != tc.c.value {
 				t.Fatalf("%s: wrong Anthropic provider", tc.c.kind)
+			}
+			if tc.c.kind == deepSeekKey && (p.URL != ai.DeepSeekBaseURL+"/v1/messages" || p.Model != "deepseek-flash" || p.Thinking != "disabled") {
+				t.Fatal("wrong DeepSeek endpoint, model, or thinking mode")
 			}
 		default:
 			t.Fatalf("%s: unexpected provider %T", tc.c.kind, got)

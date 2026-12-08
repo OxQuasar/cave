@@ -32,13 +32,14 @@ type credentialKind string
 const (
 	openAIKey    credentialKind = "openai-key"
 	anthropicKey credentialKind = "anthropic-key"
+	deepSeekKey  credentialKind = "deepseek-key"
 	codexToken   credentialKind = "codex"
 )
 
 // Accept project and legacy API keys, not OAuth tokens or arbitrary headers.
 // Saving checks syntax only; the provider authenticates the first chat request.
 var (
-	openAIKeyPattern    = regexp.MustCompile(`^sk-[A-Za-z0-9_-]+$`)
+	skKeyPattern        = regexp.MustCompile(`^sk-[A-Za-z0-9_-]+$`)
 	anthropicKeyPattern = regexp.MustCompile(`^sk-ant-api[0-9]{2}-[A-Za-z0-9_-]+$`)
 )
 
@@ -79,6 +80,8 @@ func providerFor(c aiCredential) ai.Provider {
 		return ai.OpenAICodex(c.value, c.account).With(c.model)
 	case anthropicKey:
 		return ai.Anthropic(c.value).With(c.model)
+	case deepSeekKey:
+		return ai.AnthropicCompatible(ai.DeepSeekBaseURL, c.value, "", "disabled").With(c.model)
 	default:
 		return ai.OpenAI(c.value).With(c.model)
 	}
@@ -91,6 +94,8 @@ func (a *app) modelsFor(kind credentialKind) []ai.Model {
 		return ai.OpenAIModels
 	case anthropicKey:
 		return ai.AnthropicModels
+	case deepSeekKey:
+		return ai.DeepSeekModels
 	case codexToken:
 		return ai.CodexModels
 	case sharedAccount:
@@ -237,7 +242,7 @@ func readAPIKey(w http.ResponseWriter, r *http.Request, field string, pattern *r
 }
 
 func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
-	key, ok := readAPIKey(w, r, "api_key", openAIKeyPattern)
+	key, ok := readAPIKey(w, r, "api_key", skKeyPattern)
 	if !ok || strings.HasPrefix(key, "sk-admin-") || strings.HasPrefix(key, "sk-ant-") {
 		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", credentialReturn(r))
 		return
@@ -252,6 +257,15 @@ func (a *app) saveAnthropicKey(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	a.saveCredential(w, r, u, aiCredential{kind: anthropicKey, value: key})
+}
+
+func (a *app) saveDeepSeekKey(w http.ResponseWriter, r *http.Request, u store.User) {
+	key, ok := readAPIKey(w, r, "deepseek_key", skKeyPattern)
+	if !ok || strings.HasPrefix(key, "sk-ant-") || strings.HasPrefix(key, "sk-proj-") || strings.HasPrefix(key, "sk-svcacct-") || strings.HasPrefix(key, "sk-admin-") {
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an API key from the DeepSeek Platform.", credentialReturn(r))
+		return
+	}
+	a.saveCredential(w, r, u, aiCredential{kind: deepSeekKey, value: key})
 }
 
 func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential aiCredential) {

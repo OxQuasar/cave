@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	DeepSeekBaseURL      = "https://api.deepseek.com/anthropic"
 	anthropicMessagesURL = "https://api.anthropic.com/v1/messages"
 	anthropicVersion     = "2023-06-01"
 )
