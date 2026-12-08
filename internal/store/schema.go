@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -376,4 +376,19 @@ var schemaV17 = []string{
 		public boolean NOT NULL DEFAULT false
 	)`,
 	`CREATE INDEX bookmarks_by_user ON bookmarks (user_id, id DESC)`,
+}
+
+var schemaV18 = []string{
+	`CREATE TABLE direct_messages (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		sender_id uuid NOT NULL REFERENCES users(id),
+		recipient_id uuid NOT NULL REFERENCES users(id),
+		body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+		read_at timestamptz,
+		CHECK (sender_id <> recipient_id)
+	)`,
+	`CREATE INDEX direct_messages_sent ON direct_messages (sender_id, recipient_id, id DESC)`,
+	`CREATE INDEX direct_messages_received ON direct_messages (recipient_id, sender_id, id DESC)`,
+	`CREATE INDEX direct_messages_rate ON direct_messages (sender_id, created_at)`,
 }

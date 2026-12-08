@@ -101,6 +101,7 @@ func New(s *store.Store, c Config) http.Handler {
 		a.render(w, r, http.StatusOK, "about", view{Title: requestLanguage(r).T("About Cave", "关于 Cave"), User: u})
 	}))
 	a.registerForum(mux)
+	a.registerDirectMessages(mux)
 	mux.HandleFunc("GET "+accountPath, a.route(true, a.accountSettings))
 	mux.HandleFunc("POST "+accountPath, a.route(true, a.saveProfile))
 	mux.HandleFunc("GET "+usersPath, a.route(false, a.users))

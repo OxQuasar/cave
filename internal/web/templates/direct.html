@@ -1,0 +1,23 @@
+{{define "directMessages"}}
+<section class="chat-pane dm-pane" data-dm-pane aria-labelledby="dm-heading" hidden>
+  <div class="chat-header dm-heading">
+    <h2 id="dm-heading">{{.T "Member messages" "成员私信"}}</h2>
+    <button class="link-button" type="button" data-dm-back hidden>{{.T "Back to inbox" "返回收件箱"}}</button>
+  </div>
+  <p role="alert" class="warning" data-dm-error hidden></p>
+  <div data-dm-inbox>
+    <form class="stack" data-dm-search>
+      <label>{{.T "Find a member by alias" "按昵称查找成员"}} <input type="search" name="q" maxlength="64" autocomplete="off" required></label>
+      <div class="actions"><button type="submit" class="secondary">{{.T "Search" "搜索"}}</button><button type="reset" class="link-button" data-dm-clear hidden>{{.T "Clear search" "清除搜索"}}</button></div>
+    </form>
+    <ul class="thread-list dm-list" data-dm-peers></ul>
+    <p data-dm-empty hidden></p>
+  </div>
+  <button type="button" class="link-button dm-older" data-dm-older hidden>{{.T "Load older messages" "加载更早的消息"}}</button>
+  <div class="transcript" data-dm-transcript aria-live="polite" hidden></div>
+  <form class="stack chat-compose" data-dm-compose hidden>
+    <label>{{.T "Message" "消息"}} <textarea name="body" rows="2" maxlength="2000" required></textarea></label>
+    <div class="actions"><button type="submit">{{.T "Send" "发送"}}</button><small>{{.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small></div>
+  </form>
+</section>
+{{end}}

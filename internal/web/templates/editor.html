@@ -12,9 +12,17 @@
 
 {{define "editorDock"}}
   <details class="chat-dock" open>
-    <summary>{{$.Lang.T "AI chat" "AI 对话"}}</summary>
-    <section class="chat-dock-content" aria-labelledby="chat-heading">{{template "editorChat" .}}</section>
+    <summary>{{$.Lang.T "Chat" "对话"}} <span data-dm-badge class="badge" hidden></span></summary>
+    <div class="chat-dock-content" data-message-user="{{.UserID}}">
+      <div class="chat-switch" role="group" aria-label="{{$.Lang.T "Chat views" "对话视图"}}" hidden>
+        <button type="button" data-dock-ai aria-pressed="true">{{$.Lang.T "AI Chat" "AI 对话"}}</button>
+        <button type="button" data-dock-dm aria-pressed="false">{{$.Lang.T "Messages" "私信"}} <span data-dm-badge class="badge" hidden></span></button>
+      </div>
+      <section class="chat-pane" data-ai-pane aria-labelledby="chat-heading">{{template "editorChat" .}}</section>
+      {{template "directMessages" .Lang}}
+    </div>
   </details>
+  <script type="module" src="/static/direct.js"></script>
 {{end}}
 
 {{define "editorState"}}x-data="caveEditor"

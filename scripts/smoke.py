@@ -311,8 +311,10 @@ def private_flow(guest, admin, author, other, preview, label):
     assert_login_redirect(guest, links)
     check('class="personal-main"' in personal.text and 'id="homepage-links"' not in personal.text,
           "my page should show the full-page canvas, not the links list")
-    check(author.page(links).link("Hacker House") == BOARD,
-          "the Links tab is missing the shared-page link")
+    check(author.page(links).link("Browse Communities") == "/directory",
+          "the Links tab is missing the Communities shortcut")
+    check(author.page("/directory").link("Hacker House") == BOARD,
+          "Communities is missing the shared-page link")
     dock = one(personal.attrs("details", **{"class": "chat-dock"}), "floating chat panel")
     check("open" in dock, "chat panel did not open automatically")
     run = one([attrs["action"] for attrs in personal.attrs("form", method="post")

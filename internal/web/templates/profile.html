@@ -16,6 +16,7 @@
 {{define "memberProfile"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="profile-name">
     <h1 id="profile-name">{{.Data.DisplayAlias}}</h1>
+    {{if and .User.Approved (ne .User.ID .Data.ID)}}<p><a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a></p>{{end}}
     <h2>{{.Lang.T "About me" "关于我"}}</h2>
     {{template "aboutText" (pair .Lang .Data.AboutMe)}}
   </section>

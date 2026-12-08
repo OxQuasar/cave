@@ -85,6 +85,7 @@ type editorView struct {
 	Notice           string
 	Surface          editorSurface
 	PagePath         string
+	UserID           string
 	AISelection      string
 	AgentCursor      int64
 	ImagePaths       []string
@@ -296,7 +297,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
-		AISelection: selection, WebSearchEnabled: a.config.WebSearchEnabled, aiStatus: status,
+		UserID: u.ID, AISelection: selection, WebSearchEnabled: a.config.WebSearchEnabled, aiStatus: status,
 	}, nil
 }
 
