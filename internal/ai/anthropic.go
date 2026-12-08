@@ -23,6 +23,7 @@ type AnthropicProvider struct {
 	URL, Key, Model string
 	MaxTokens       int
 	Effort          string // output_config.effort; empty uses the model default.
+	Thinking        string // "enabled" or "disabled"; empty uses the model default.
 }
 
 var _ Provider = AnthropicProvider{}
@@ -30,6 +31,12 @@ var _ Provider = AnthropicProvider{}
 // Anthropic uses an API key from the Claude Console.
 func Anthropic(key string) AnthropicProvider {
 	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, Model: "claude-sonnet-5-5", MaxTokens: 32000, Effort: "medium"}
+}
+
+// AnthropicCompatible targets another vendor's Messages endpoint by base URL,
+// as nous does, e.g. DeepSeek at https://api.deepseek.com/anthropic.
+func AnthropicCompatible(baseURL, key, model, thinking string) AnthropicProvider {
+	return AnthropicProvider{URL: strings.TrimSuffix(baseURL, "/") + "/v1/messages", Key: key, Model: model, MaxTokens: 32000, Thinking: thinking}
 }
 
 func (p AnthropicProvider) Turn(ctx context.Context, req Request) (Turn, error) {
@@ -104,6 +111,9 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 	}
 	if p.Effort != "" {
 		params["output_config"] = map[string]string{"effort": p.Effort}
+	}
+	if p.Thinking != "" {
+		params["thinking"] = map[string]string{"type": p.Thinking}
 	}
 	return params
 }

@@ -102,8 +102,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 	default:
 		return errors.New("CAVE_AI_PROVIDER must be off or fake")
 	}
+	shared, err := sharedAI()
+	if err != nil {
+		return err
+	}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
-		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, RequireApproval: approvalMode == "yes"})
+		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes"})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
@@ -121,7 +125,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	goErrors := make(chan error, 2)
 	go func() { goErrors <- s1.Serve(l1) }()
 	go func() { goErrors <- s2.Serve(l2) }()
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "require_approval", approvalMode)
+	sharedModel := "off"
+	if shared != nil {
+		sharedModel = shared.Model
+	}
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedModel, "require_approval", approvalMode)
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -135,6 +143,27 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer s1.Close()
 	defer s2.Close()
 	return errors.Join(serveErr, s1.Shutdown(shutdown), s2.Shutdown(shutdown))
+}
+
+// sharedAI configures Cave's shared account from the environment. It speaks
+// the Anthropic Messages format by base URL, like a nous provider; the
+// default is DeepSeek. Thinking is off unless set, to keep runs short.
+func sharedAI() (*web.SharedAI, error) {
+	key := os.Getenv("CAVE_SHARED_AI_KEY")
+	if key == "" {
+		return nil, nil
+	}
+	base := env("CAVE_SHARED_AI_BASE_URL", "https://api.deepseek.com/anthropic")
+	if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("CAVE_SHARED_AI_BASE_URL must be an HTTPS URL")
+	}
+	thinking := env("CAVE_SHARED_AI_THINKING", "disabled")
+	if thinking != "enabled" && thinking != "disabled" {
+		return nil, errors.New("CAVE_SHARED_AI_THINKING must be enabled or disabled")
+	}
+	model := env("CAVE_SHARED_AI_MODEL", "deepseek-v4-pro")
+	return &web.SharedAI{Name: env("CAVE_SHARED_AI_NAME", "DeepSeek"), Model: model,
+		Provider: ai.AnthropicCompatible(base, key, model, thinking)}, nil
 }
 
 func server(h http.Handler, maxWrite time.Duration) *http.Server {

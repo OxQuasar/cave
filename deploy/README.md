@@ -6,7 +6,7 @@ With Docker Compose and Caddy installed, create a root-only `/etc/cave` director
 
 | File | Settings |
 | --- | --- |
-| `app.env` | `CAVE_APP_URL=https://sudocave.com`, `CAVE_PREVIEW_URL=https://preview.sudocave.com`, `CAVE_PREVIEW_KEY` (32 random bytes in hex), `CAVE_DATABASE_URL=postgres://cave:PASSWORD@db:5432/cave?sslmode=disable` |
+| `app.env` | `CAVE_APP_URL=https://sudocave.com`, `CAVE_PREVIEW_URL=https://preview.sudocave.com`, `CAVE_PREVIEW_KEY` (32 random bytes in hex), `CAVE_DATABASE_URL=postgres://cave:PASSWORD@db:5432/cave?sslmode=disable`; optional shared AI account: `CAVE_SHARED_AI_KEY` (e.g. a DeepSeek API key), with `CAVE_SHARED_AI_BASE_URL`, `CAVE_SHARED_AI_MODEL`, `CAVE_SHARED_AI_THINKING` defaulting to DeepSeek's Anthropic endpoint, `deepseek-v4-pro`, `disabled` |
 | `db.env` | `POSTGRES_PASSWORD` (same password; use random hex so no URL escaping is needed) |
 | `admin.env` | `CAVE_ADMIN_EMAIL` (the Hacker House reviewer and Forum admin); `CAVE_ROOT_ADMIN_EMAILS` (comma-separated verified sign-in addresses for the site-wide Entry queue) |
 | `smtp.env` | `CAVE_SMTP_ADDR=smtp.resend.com:587`, `CAVE_SMTP_STARTTLS=true`, `CAVE_SMTP_USER=resend`, `CAVE_SMTP_PASSWORD` (Resend sending key), `CAVE_MAIL_FROM` (verified sender) |

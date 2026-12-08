@@ -169,7 +169,7 @@ func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error 
 	if err != nil {
 		return err
 	}
-	v.Settings = settingsView{aiStatus: aiStatus{AIKind: v.Editor.AIKind, AIProfile: "off"}, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
+	v.Settings = settingsView{aiStatus: aiStatus{AIKind: v.Editor.AIKind, AIProfile: "off", SharedName: v.Editor.SharedName}, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
 	v.OpenPanel = r.URL.Query().Get("panel")
 	v.AboutSaved = r.URL.Query().Get("about") == "saved"
 	return nil

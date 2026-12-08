@@ -318,3 +318,33 @@ func TestResponsesIncompleteDoesNotExecuteTool(t *testing.T) {
 		}
 	}
 }
+
+// DeepSeek's Anthropic-format endpoint, as nous configures it by base URL.
+func TestAnthropicCompatibleDeepSeek(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := decodeRequest(t, r)
+		if r.URL.Path != "/anthropic/v1/messages" || r.Header.Get("X-Api-Key") != "ds-key" || data["model"] != "deepseek-v4-pro" ||
+			data["thinking"].(map[string]any)["type"] != "disabled" || data["output_config"] != nil {
+			t.Errorf("unexpected DeepSeek request: %s %v", r.URL.Path, data)
+		}
+		if requests.Add(1) == 2 {
+			// DeepSeek's start timeout: an unnamed frame with only an error.
+			sendFrames(w, `{"error":{"message":"timed out waiting for generation"}}`)
+			return
+		}
+		sendFrames(w, `{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hi"}}`, antStop0,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"output_tokens":3}}`, antMessageStop)
+	}))
+	defer srv.Close()
+	p := AnthropicCompatible(srv.URL+"/anthropic/", "ds-key", "deepseek-v4-pro", "disabled")
+	p.Client = srv.Client()
+	turn, err := p.Turn(context.Background(), Request{System: "s", Messages: userHistory("hello"), Tools: draftTools})
+	if err != nil || turn.Text != "Hi" || turn.Usage == nil || *turn.Usage != (Usage{Model: "deepseek-v4-pro", Input: 2040, CacheRead: 2000, Output: 3}) {
+		t.Fatalf("turn = %+v, %v", turn, err)
+	}
+	if _, err := p.Turn(context.Background(), Request{Messages: userHistory("again")}); err == nil {
+		t.Fatal("an unnamed error frame was not treated as a failed turn")
+	}
+}

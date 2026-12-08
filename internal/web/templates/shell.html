@@ -71,7 +71,7 @@
           {{template "imageUpload" .Data}}
         {{end}}
         <a href="/pages/{{.Data.Page.ID}}/editor">{{$.Lang.T "Open private editor" "打开私有编辑器"}}</a>
-        {{if .User.RootAdmin}}<a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a>{{end}}
+        {{if .User.RootAdmin}}<a href="/admin">{{.Lang.T "Root admin" "站点管理"}}</a> <a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a>{{end}}
         <span x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></span>
         {{with .Data.Notice}}<span role="status" class="notice">{{$.Lang.Message .}}</span>{{end}}
       </div>
@@ -109,6 +109,8 @@
       <p role="status">{{$.Lang.T "Your Anthropic API key is set for this session." "本次登录已配置 Anthropic API 密钥。"}}</p>
     {{else if .Data.CodexActive}}
       <p role="status">{{$.Lang.T "Using your Codex access token for this session." "本次登录正在使用你的 Codex 访问令牌。"}}</p>
+    {{else if .Data.SharedActive}}
+      <p role="status">{{printf ($.Lang.T "You’re using Cave’s shared account (%s). Adding your own credential below replaces it for this session." "你正在使用 Cave 的共享账户（%s）。在下方添加自己的凭据后，本次登录将改用你的凭据。") .Data.SharedName}}</p>
     {{else if .Data.CodexExpired}}
       <p role="status">{{$.Lang.T "Your Codex access token expired. Replace or remove it to resume chat." "Codex 访问令牌已过期。请更换或移除令牌，以恢复聊天。"}}</p>
     {{else if eq .Data.AIProfile "off"}}

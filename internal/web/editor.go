@@ -45,7 +45,15 @@ const (
 
 type pageLink struct{ Title, Path string }
 
-type aiStatus struct{ AIKind, AIProfile string }
+type aiStatus struct{ AIKind, AIProfile, SharedName string }
+
+func (a *app) aiStatus(c aiCredential) aiStatus {
+	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile}
+	if a.config.Shared != nil {
+		s.SharedName = a.config.Shared.Name
+	}
+	return s
+}
 
 type editorView struct {
 	Lang        language
@@ -156,9 +164,13 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	credential, _ := a.credentials.get(requestSession(r))
+	credential, _, err := a.chatSelection(r.Context(), requestSession(r), u)
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return
+	}
 	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: settingsView{aiStatus: aiStatus{AIKind: credential.status(), AIProfile: a.config.DefaultAIProfile}, Origin: a.origin, Agent: agent}})
+		Data: settingsView{aiStatus: a.aiStatus(credential), Origin: a.origin, Agent: agent}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -264,12 +276,15 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
-	credential, selection := a.credentials.get(requestSession(r))
+	credential, selection, err := a.chatSelection(ctx, requestSession(r), u)
+	if err != nil {
+		return editorView{}, err
+	}
 	return editorView{
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p), OwnOnly: ownOnly,
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
-		AISelection: selection, aiStatus: aiStatus{AIKind: credential.status(), AIProfile: a.config.DefaultAIProfile},
+		AISelection: selection, aiStatus: a.aiStatus(credential),
 	}, nil
 }
 
@@ -357,9 +372,13 @@ func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == string(openAIKey) }
 func (v aiStatus) OwnAnthropic() bool { return v.AIKind == string(anthropicKey) }
 func (v aiStatus) CodexActive() bool  { return v.AIKind == string(codexToken) }
 func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
+func (v aiStatus) SharedActive() bool { return v.AIKind == string(sharedAccount) }
 
-// HasCredential reports a usable credential of the member's own.
-func (v aiStatus) HasCredential() bool { return v.OwnOpenAI() || v.OwnAnthropic() || v.CodexActive() }
+// HasCredential reports a usable credential of the member's own or a grant
+// to the shared account.
+func (v aiStatus) HasCredential() bool {
+	return v.OwnOpenAI() || v.OwnAnthropic() || v.CodexActive() || v.SharedActive()
+}
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
@@ -405,6 +424,9 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
 		return
 	}
+	if err == nil && selection == defaultChatProvider {
+		credential, selection, err = a.chatSelection(r.Context(), session, u)
+	}
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -439,7 +461,10 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		}
 	}
 	var provider ai.Provider
-	if selection != defaultChatProvider {
+	switch {
+	case credential.kind == sharedAccount:
+		provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider}
+	case selection != defaultChatProvider:
 		if credential.value == "" {
 			http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
 			return

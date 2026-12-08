@@ -182,3 +182,9 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
   }
   :focus-visible { outline-color: #ffa454; }
 }
+.admin-section { margin-top: 1.6rem; padding-top: .8rem; border-top: 1px solid var(--border); }
+.table-scroll { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.admin-table :is(th, td) { padding: .45rem .6rem .45rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; white-space: nowrap; }
+.admin-table th { color: var(--muted); font-weight: 600; }
+.admin-table form { margin: 0; }

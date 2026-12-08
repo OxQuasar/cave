@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -267,4 +267,13 @@ var schemaV9 = []string{
 	)`,
 	`CREATE INDEX ai_usage_by_thread ON ai_usage (thread_id, id)`,
 	`CREATE INDEX ai_usage_by_user ON ai_usage (user_id, created_at)`,
+}
+
+// Members a root admin allows to chat on Cave's shared AI account.
+var schemaV10 = []string{
+	`CREATE TABLE shared_ai_members (
+		user_id uuid PRIMARY KEY REFERENCES users(id),
+		granted_by uuid NOT NULL REFERENCES users(id),
+		granted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
 }
