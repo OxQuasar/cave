@@ -29,7 +29,7 @@
 .manual-page .editor-main .page-workspace > section > p { overflow-wrap: anywhere; }
 .manual-page main h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }
 .manual-page main :where(h2, h3) { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
-.manual-page main :is(input, textarea, button) { border-radius: 0; }
+.manual-page main :is(input, textarea, select, button) { border-radius: 0; }
 .manual-page main button {
   border-color: var(--border);
   background: transparent;
@@ -45,6 +45,11 @@
 .manual-page .chat-dock-content a { color: var(--signal); }
 .manual-page .proposal-list > .panel { padding: .65rem 0; border: 0; border-bottom: 1px solid var(--border); background: transparent; }
 .manual-page .proposal-list a { overflow-wrap: anywhere; }
+.manual-page .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.manual-page .settings-layout > .panel { padding: 1rem 0 1.4rem; border: 0; border-top: 1px solid var(--border); background: transparent; }
+.manual-page .settings-layout h2 { margin: 0 0 .7rem; padding: 0; border: 0; background: transparent; }
+.manual-page :is(.settings-layout, .narrow) label { font-weight: 400; color: var(--muted); }
+.manual-page main select { padding: .45rem .55rem; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
 
 .landing-intro p { max-width: 57ch; margin-top: 1rem; color: var(--muted); line-height: 1.6; }
 .landing-action {
