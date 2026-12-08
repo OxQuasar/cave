@@ -10,25 +10,20 @@
       <li><a href="/forum">{{.Lang.T "Forum" "论坛"}}</a></li>
       <li><a href="/users">{{.Lang.T "Users" "用户"}}</a></li>
       <li><a href="/directory">{{.Lang.T "Communities" "社区"}}</a></li>
-      <li>
-        <a href="/shared/hacker-house">Hacker House</a>
-        <p>{{.Lang.T "Explore projects and meet people building together." "浏览项目，认识一起做项目的人。"}}</p>
-      </li>
     </ul>
   </nav>
 {{template "foot" .}}{{end}}
 
 {{define "directory"}}{{template "head" .}}
-  <div class="directory">
-    <h1 class="bilingual-title">
-      <span lang="zh-CN">社区</span>
-      <span lang="en">Communities</span>
-    </h1>
-
-    <ul class="directory-index">
-      <li><a href="/shared/hacker-house">Hacker House</a></li>
-    </ul>
-  </div>
+  <h1 class="bilingual-title">
+    <span lang="zh-CN">社区</span>
+    <span lang="en">Communities</span>
+  </h1>
+  <ul class="plain-list index-list" role="list">
+    {{range .Data}}
+      <li><a href="{{.Path}}">{{.Title}}</a><span aria-hidden="true">|</span><span class="index-about">{{if .About}}{{.About}}{{else}}—{{end}}</span></li>
+    {{else}}<li>{{.Lang.T "No communities yet." "暂无社区。"}}</li>{{end}}
+  </ul>
 {{template "foot" .}}{{end}}
 
 {{define "about"}}{{template "head" .}}

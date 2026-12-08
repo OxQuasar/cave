@@ -62,24 +62,15 @@
 .landing-links h2 { font: 700 .89rem/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .landing-links ul { display: grid; gap: .75rem; margin-top: .65rem; padding: 0; list-style: none; }
 .landing-links a { font-size: .95rem; }
-.landing-links p { margin-top: .2rem; color: var(--muted); font-size: .89rem; }
 
 .bilingual-title > span { display: block; }
 .bilingual-title > [lang="en"] { margin-top: .25em; color: var(--muted); font-size: .8em; }
 
-.directory-index {
-  list-style: none;
-  margin-top: 2rem;
-  border-top: 1px solid var(--border);
-  padding: .6rem 0 0;
-}
-.directory-index a { display: inline-block; padding-block: .65rem; color: var(--signal); font-size: .95rem; }
-
-.users-list { border-top: 1px solid var(--border); }
-.users-list li { display: flex; align-items: baseline; gap: .55rem; padding-block: .5rem; font-size: .9rem; }
-.users-list a { flex: none; max-width: 55%; color: var(--signal); }
-.users-list a, .user-intro { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user-intro { min-width: 0; color: var(--muted); }
+.index-list { border-top: 1px solid var(--border); }
+.index-list li { display: flex; align-items: baseline; gap: .55rem; padding-block: .5rem; font-size: .9rem; }
+.index-list a { flex: none; max-width: 55%; color: var(--signal); }
+.index-list a, .index-about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index-about { min-width: 0; color: var(--muted); }
 .users-nav { margin-top: 1rem; }
 
 .entry-auth { max-width: 33rem; }

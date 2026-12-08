@@ -6,11 +6,11 @@ import (
 	"errors"
 )
 
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text`
+const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
-	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID)
+	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About)
 	return p, lookupError(err)
 }
 
@@ -28,6 +28,12 @@ func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
 		return nil, err
 	}
 	return collect(rows, scanPage)
+}
+
+func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE pages p SET about = $3 WHERE p.id = $1 AND p.kind = 'shared'
+		AND EXISTS (SELECT 1 FROM page_admins a WHERE a.page_id = p.id AND a.user_id = $2)`, pageID, adminID, about)
+	return changed(result, err, ErrForbidden)
 }
 
 func (s *Store) PersonalPage(ctx context.Context, userID string) (Page, error) {
@@ -62,7 +68,7 @@ func permittedPage(ctx context.Context, q queryer, pageID, userID, lock, permiss
 	var p Page
 	var allowed bool
 	err := q.QueryRowContext(ctx, `SELECT `+pageColumns+`, `+permission+` FROM pages p WHERE p.id = $1`+lock, pageID, userID).
-		Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &allowed)
+		Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &allowed)
 	if err != nil {
 		return Page{}, lookupError(err)
 	}

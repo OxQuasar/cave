@@ -778,7 +778,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     landing = guest.page("/")
     check(any(text == "Sign in" and href == "/login" for text, href in landing.links)
           and not landing.attrs("details", **{"class": "chat-dock"}), "public landing is missing the sign-in flow")
-    check(("Communities", "/directory") in landing.links and landing.link("Hacker House") == BOARD
+    check(("Communities", "/directory") in landing.links and not landing.attrs("a", href=BOARD)
           and landing.link("Forum") == "/forum" and landing.link("Users") == "/users"
           and not landing.attrs("h2", id="recent-projects"),
           "landing should link directly to Forum, Users and Communities")

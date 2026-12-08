@@ -14,7 +14,7 @@ On systems using Podman, use `podman compose` with its Compose provider and a ru
 - Mailpit (test inbox): `http://localhost:8025`
 - Generated pages: `http://127.0.0.1:8081` — keep the distinct hostname so it cannot receive Cave’s login cookie.
 
-The landing page links to **Forum** (`/forum`), Hacker House, and **Communities** (`/directory`). Projects are on the Hacker House board; local-agent tools are in **My Home → AI settings**. **Communities** and **About Cave** (`/about`) sit together in the header. Both pages show Chinese above English in their titles in either language setting.
+The landing page links to **Forum** (`/forum`), **Users** (`/users`), and **Communities** (`/directory`). Communities lists each community as `name | About`; the full description appears on its page and page admins can edit it from **Admin**. Find Hacker House and its project board through Communities. Local-agent tools are in **My Home → AI settings**. **Communities** and **About Cave** (`/about`) sit together in the header, with Chinese above English in their page titles.
 
 Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to **My Home → Entry queue** for root admins, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.
 

@@ -33,7 +33,7 @@ func (p Profile) DisplayAlias() string {
 	return "member-" + p.ID[:min(len(p.ID), 12)]
 }
 
-type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID string }
+type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID, About string }
 type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string
 	Hidden                                                   bool

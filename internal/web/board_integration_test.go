@@ -107,6 +107,23 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return request(cookie, "POST", path, "application/json", `{"prompt":"`+prompt+`"}`, selection, status).Body.String()
 	}
 	board := sharedPath(p.Slug)
+	const about = "Build together <b>offline</b>."
+	fields := url.Values{"about": {about}}
+	post("", board+"/about", fields, 401)
+	post(member, board+"/about", fields, 403)
+	post(peer, board+"/about", url.Values{"about": {strings.Repeat("中", 281)}}, 400)
+	if got := post(peer, board+"/about", fields, 303); got != board+"?about=saved&panel=admin" {
+		t.Fatalf("save About redirect = %q", got)
+	}
+	// Seeding must not reset descriptions edited by a community admin.
+	if err := st.Seed(ctx, adminEmail); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{board, "/directory"} {
+		if body := get("", path, 200); !strings.Contains(body, "Build together &lt;b&gt;offline&lt;/b&gt;.") || strings.Contains(body, about) {
+			t.Fatalf("%s should show the same escaped community description", path)
+		}
+	}
 	get(peer, rootPath, 403) // A community admin is not a root admin.
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
 	for _, cookie := range []string{"", member} {

@@ -20,17 +20,20 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page      store.Page
-	Projects  []store.Project
-	Blank     store.Project
-	Admin     bool
-	LiveURL   string
-	Path      string
-	Editor    editorView
-	Settings  settingsView
-	Proposals []store.Proposal
-	OpenPanel string
+	Page       store.Page
+	Projects   []store.Project
+	Blank      store.Project
+	Admin      bool
+	LiveURL    string
+	Path       string
+	Editor     editorView
+	Settings   settingsView
+	Proposals  []store.Proposal
+	OpenPanel  string
+	AboutSaved bool
 }
+
+type communityLink struct{ Title, Path, About string }
 
 func (v boardView) ReviewQuery() string {
 	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
@@ -41,7 +44,18 @@ func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u})
+	pages, err := a.store.SharedPages(r.Context())
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	links := make([]communityLink, 0, len(pages))
+	for _, p := range pages {
+		if p.Slug != store.ForumSlug {
+			links = append(links, communityLink{Title: p.Title, Path: sharedPath(p.Slug), About: p.About})
+		}
+	}
+	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: links})
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
@@ -96,7 +110,37 @@ func (a *app) loadBoardAdmin(r *http.Request, u store.User, v *boardView) error 
 	}
 	v.Settings = settingsView{aiStatus: aiStatus{AIKind: v.Editor.AIKind, AIProfile: "off"}, BoardPath: v.Path, ThreadID: v.Editor.Active.ID}
 	v.OpenPanel = r.URL.Query().Get("panel")
+	v.AboutSaved = r.URL.Query().Get("about") == "saved"
 	return nil
+}
+
+func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
+	path := sharedPath(p.Slug)
+	back := path + "?panel=admin"
+	lang := requestLanguage(r)
+	if !readForm(w, r) || len(r.PostForm["about"]) != 1 {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid About form.", "简介表单无效。"), back)
+		return
+	}
+	about := strings.TrimSpace(r.PostForm.Get("about"))
+	if !validText(about, 280) {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Enter a description of 1–280 characters.", "请输入 1 至 280 个字符的简介。"), back)
+		return
+	}
+	if err := a.store.SetSharedAbout(r.Context(), p.ID, u.ID, about); err != nil {
+		a.fail(w, r, u, err, path)
+		return
+	}
+	query := url.Values{"panel": {"admin"}, "about": {"saved"}}
+	if thread := r.URL.Query().Get("thread"); revisionID(thread) {
+		query.Set("thread", thread)
+	}
+	http.Redirect(w, r, path+"?"+query.Encode(), http.StatusSeeOther)
 }
 
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {

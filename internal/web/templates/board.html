@@ -16,7 +16,10 @@
     <header class="community-mast">
       <div>
         <h1>{{.Data.Page.Title}}</h1>
-        <p>{{.Lang.T "Share a project, ask for help, or get in touch with a collaborator." "发布项目、寻找帮助，或联系合作者。"}}</p>
+        <section class="community-about" aria-labelledby="community-about-title">
+          <h2 id="community-about-title">{{.Lang.T "About" "简介"}}</h2>
+          <p class="plain">{{if .Data.Page.About}}{{.Data.Page.About}}{{else}}{{.Lang.T "No description yet." "暂无简介。"}}{{end}}</p>
+        </section>
       </div>
       {{if .User.Approved}}
         <div class="community-tools">
@@ -90,6 +93,14 @@
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
+        {{if .Data.AboutSaved}}<p role="status" class="notice">{{.Lang.T "Description saved." "简介已保存。"}}</p>{{end}}
+        <form class="board-form" method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}">
+          <label>{{.Lang.T "About" "简介"}}
+            <textarea name="about" maxlength="280" rows="3" required>{{.Data.Page.About}}</textarea>
+          </label>
+          <p>{{.Lang.T "This public description also appears in Communities." "这段公开简介也会显示在社区列表中。"}}</p>
+          <div><button type="submit">{{.Lang.T "Save description" "保存简介"}}</button></div>
+        </form>
         <h3>{{.Lang.T "Page proposals" "页面修改提案"}}</h3>
         {{template "proposalList" (pair .Lang .Data)}}
       </dialog>

@@ -81,7 +81,7 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	}
 	post("approve", rootPath+"?result=mail-failed")
 	post("retry", rootPath+"?result=mail-unavailable")
-	if body := usersPage(); !strings.Contains(body, link+`>新成员</a><span aria-hidden="true">|</span><span class="user-intro">Hello Cave</span>`) || strings.Contains(body, applicantEmail) {
+	if body := usersPage(); !strings.Contains(body, link+`>新成员</a><span aria-hidden="true">|</span><span class="index-about">Hello Cave</span>`) || strings.Contains(body, applicantEmail) {
 		t.Fatal("Users page should show the approved profile without the sign-in email")
 	}
 	q, err := st.Entries(ctx)

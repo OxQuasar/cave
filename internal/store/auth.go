@@ -69,10 +69,10 @@ func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		email := normalizeEmail(adminEmail)
 		for _, page := range []struct {
-			slug, title string
-			files       map[string]string
-		}{{"hacker-house", "Hacker House", eventFiles}, {ForumSlug, "Forum", forumFiles}} {
-			if err := seedSharedPage(ctx, tx, page.slug, page.title, email, page.files); err != nil {
+			slug, title, about string
+			files              map[string]string
+		}{{"hacker-house", "Hacker House", hackerHouseAbout, eventFiles}, {ForumSlug, "Forum", "", forumFiles}} {
+			if err := seedSharedPage(ctx, tx, page.slug, page.title, page.about, email, page.files); err != nil {
 				return err
 			}
 		}
@@ -80,12 +80,12 @@ func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	})
 }
 
-func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, email string, files map[string]string) error {
+func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email string, files map[string]string) error {
 	var pageID, liveID string
 	err := tx.QueryRowContext(ctx, `
-		INSERT INTO pages (slug, title, kind, live_id)
-		VALUES ($1, $2, 'shared', gen_random_uuid())
-		ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`, slug, title).Scan(&pageID, &liveID)
+		INSERT INTO pages (slug, title, about, kind, live_id)
+		VALUES ($1, $2, $3, 'shared', gen_random_uuid())
+		ON CONFLICT (slug) DO NOTHING RETURNING id::text, live_id::text`, slug, title, about).Scan(&pageID, &liveID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = $1 AND kind = 'shared'`, slug).Scan(&pageID)
 	} else if err == nil {

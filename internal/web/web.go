@@ -103,6 +103,7 @@ func New(s *store.Store, c Config) http.Handler {
 		http.Redirect(w, r, sharedPath("hacker-house"), http.StatusPermanentRedirect)
 	})
 	mux.HandleFunc("GET /shared/{slug}", a.route(false, a.board))
+	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
 	mux.HandleFunc("POST /shared/{slug}/projects", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))

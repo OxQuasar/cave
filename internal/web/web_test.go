@@ -137,10 +137,10 @@ func TestTrustedShellTemplates(t *testing.T) {
 		v    view
 		want []string
 	}{
-		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">Let&#39;s Build.</h1>`, `Build your home page on Cave.`, `Whatever we want. Let&#39;s go.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/shared/hacker-house"`}},
+		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">Let&#39;s Build.</h1>`, `Build your home page on Cave.`, `Whatever we want. Let&#39;s go.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/users"`}},
 		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">一起开工。</h1>`, `在 Cave 搭建你的主页。`, `class="landing-action" href="/login">登录</a>`}},
 		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`CAVE(1)`, `class="landing-action" href="/personal">Open my homepage</a>`}},
-		{"directory", view{Title: "Communities", Screen: "directory"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-section" href="/directory" aria-current="page">Communities</a>`, `class="nav-section" href="/about">About Cave</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
+		{"directory", view{Title: "Communities", Screen: "directory", Data: []communityLink{{Title: "Hacker House", Path: "/shared/hacker-house", About: "Build together."}}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-section" href="/directory" aria-current="page">Communities</a>`, `class="nav-section" href="/about">About Cave</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"login", view{Screen: "login", Next: "agent"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `method="post" action="/login"`, `name="next" value="agent"`, `type="email" name="email"`}},
 		{"loginSent", view{Screen: "loginSent", Lang: chinese}, []string{`CAVE(1)`, `查看收件箱`, `class="entry-followup" href="/login"`}},
 		{"confirmLogin", view{Screen: "confirmLogin", Data: loginConfirmation{}}, []string{`CAVE(1)`, `method="post" action="/login/confirm"`, `type="hidden" name="token"`}},
