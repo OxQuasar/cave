@@ -97,7 +97,10 @@ hr { margin: 1.3rem 0; border: 0; border-top: 1px solid var(--border); }
 .plain-list > li + li, .thread-list > li + li { border-top: 1px dotted var(--border); }
 .link-index { margin-top: 1rem; max-width: 42rem; border-block: 1px solid var(--border); }
 .link-index li { padding: .6rem .3rem; }
-.link-index a { font: 600 1.05rem/1.4 var(--serif); }
+.link-index a { font: inherit; overflow-wrap: anywhere; }
+.bookmark-composer, .profile-bookmarks { margin-top: 1rem; }
+.link-index details { margin-top: .2rem; font-size: .9rem; }
+.link-index details form + form { margin-top: .45rem; }
 .settings-layout { margin-top: 1rem; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .settings-layout h2 { border-block: 1px solid var(--border); background: var(--surface); margin: -1px 0 .9rem; padding: .4rem .55rem; font-size: 1.25rem; }
 .settings-layout h3 { margin: 1rem 0 .4rem; }

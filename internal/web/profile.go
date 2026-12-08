@@ -20,6 +20,11 @@ type usersView struct {
 	Prev, Next string
 }
 
+type memberProfileView struct {
+	store.Profile
+	Bookmarks []store.Bookmark
+}
+
 func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
 	n, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 31)
 	if err != nil || n < 0 || n%usersPerPage != 0 {
@@ -52,7 +57,13 @@ func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u, Data: p})
+	links, err := a.store.PublicBookmarks(r.Context(), p.ID)
+	if err != nil {
+		a.fail(w, r, u, err, "/users")
+		return
+	}
+	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u,
+		Data: memberProfileView{Profile: p, Bookmarks: links}})
 }
 
 func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {

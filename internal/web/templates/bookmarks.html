@@ -1,0 +1,40 @@
+{{define "personalLinks"}}{{template "head" .}}
+  <h1 id="homepage-links">{{.Lang.T "Links" "链接"}}</h1>
+  <p>{{.Lang.T "Your bookmarks are private unless you choose to show them on your public profile." "收藏默认私有。你可以选择在公开资料上展示链接。"}}</p>
+  <p><a href="/directory">{{.Lang.T "Browse Communities" "浏览社区"}}</a> · <a href="/members/{{.User.ID}}">{{.Lang.T "View public profile" "查看公开资料"}}</a></p>
+  {{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
+  {{$pending := .Data.Pending}}
+  <details class="bookmark-composer narrow" {{if and .Message (not $pending.ID)}}open{{end}}>
+    <summary>{{.Lang.T "Add a link" "添加链接"}}</summary>
+    <form method="post" action="/personal/links" class="stack">
+      {{if $pending.ID}}{{template "bookmarkFields" (pair .Lang nil)}}{{else}}{{template "bookmarkFields" (pair .Lang $pending)}}{{end}}
+      <div><button type="submit">{{.Lang.T "Save link" "保存链接"}}</button></div>
+    </form>
+  </details>
+  <ul class="plain-list link-index" role="list">
+    {{range .Data.Bookmarks}}
+      <li>
+        {{template "bookmarkLink" .}}
+        <span class="badge">{{if .Public}}{{$.Lang.T "Public" "公开"}}{{else}}{{$.Lang.T "Private" "私有"}}{{end}}</span>
+        <details {{if eq .ID $pending.ID}}open{{end}}>
+          <summary>{{$.Lang.T "Edit link" "编辑链接"}}</summary>
+          <form class="stack" method="post" action="/personal/links/{{.ID}}">
+            {{template "bookmarkFields" (pair $.Lang ($.Data.BookmarkForm .))}}
+            <div><button class="secondary" type="submit">{{$.Lang.T "Save changes" "保存修改"}}</button></div>
+          </form>
+          <form method="post" action="/personal/links/{{.ID}}">
+            <button class="danger" type="submit" name="action" value="remove">{{$.Lang.T "Remove link" "移除链接"}}</button>
+          </form>
+        </details>
+      </li>
+    {{else}}<li>{{$.Lang.T "No bookmarks yet." "还没有收藏。"}}</li>{{end}}
+  </ul>
+{{template "foot" .}}{{end}}
+
+{{define "bookmarkFields"}}
+  <label>{{.Lang.T "URL" "网址"}} <input type="url" name="url" placeholder="https://…" maxlength="2048" value="{{with .Data}}{{.URL}}{{end}}" required></label>
+  <label>{{.Lang.T "Title (optional)" "标题（可选）"}} <input name="title" maxlength="120" value="{{with .Data}}{{.Title}}{{end}}"></label>
+  <label class="checkbox"><input type="checkbox" name="public" value="yes" {{if and .Data .Data.Public}}checked{{end}}> {{.Lang.T "Show on my public profile" "在我的公开资料上显示"}}</label>
+{{end}}
+
+{{define "bookmarkLink"}}<a href="{{.URL}}" rel="noreferrer ugc nofollow">{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</a>{{end}}

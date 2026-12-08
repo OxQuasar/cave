@@ -15,8 +15,6 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-const personalLinksPath = personalPath + "/links"
-
 type settingsView struct {
 	aiStatus
 	Origin    string
@@ -43,8 +41,6 @@ const (
 	homeEditor  editorSurface = "home"
 	boardEditor editorSurface = "board"
 )
-
-type pageLink struct{ Title, Path string }
 
 type aiStatus struct {
 	AIKind, AIProfile, SharedName string
@@ -166,19 +162,6 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	data.AgentCursor = cursor
 	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data, ExternalApps: data.PreviewSite != ""})
-}
-
-func (a *app) personalLinks(w http.ResponseWriter, r *http.Request, u store.User) {
-	pages, err := a.store.SharedPages(r.Context())
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	links := make([]pageLink, 0, len(pages))
-	for _, page := range pages {
-		links = append(links, pageLink{page.Title, sharedPath(page.Slug)})
-	}
-	a.render(w, r, http.StatusOK, "personalLinks", view{Title: "Links", User: u, PersonalTab: "links", Data: links})
 }
 
 func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {

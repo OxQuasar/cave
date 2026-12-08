@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -365,4 +365,15 @@ var schemaV16 = []string{
 		utc_day date NOT NULL,
 		used integer NOT NULL CHECK (used > 0)
 	)`,
+}
+
+var schemaV17 = []string{
+	`CREATE TABLE bookmarks (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		url text NOT NULL CHECK (length(url) BETWEEN 1 AND 2048),
+		title text NOT NULL DEFAULT '' CHECK (length(title) <= 120),
+		public boolean NOT NULL DEFAULT false
+	)`,
+	`CREATE INDEX bookmarks_by_user ON bookmarks (user_id, id DESC)`,
 }

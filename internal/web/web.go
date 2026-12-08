@@ -140,6 +140,8 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
 	mux.HandleFunc("GET "+personalLinksPath, a.route(true, a.personalLinks))
+	mux.HandleFunc("POST "+personalLinksPath, a.route(true, a.saveBookmark))
+	mux.HandleFunc("POST "+personalLinksPath+"/{bookmarkID}", a.route(true, a.saveBookmark))
 	mux.HandleFunc("GET "+aiSettings, a.route(true, a.personalSettings))
 	mux.HandleFunc("POST /personal/agent/pair", a.route(true, a.pairAgent))
 	mux.HandleFunc("POST /personal/agent/disconnect", a.route(true, a.disconnectAgent))
