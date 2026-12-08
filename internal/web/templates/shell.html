@@ -20,22 +20,24 @@
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
 <header class="site-header">
   <nav aria-label="{{.Lang.T "Main" "主导航"}}">
-    <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}"><span class="brand-mark" aria-hidden="true"></span>{{if $manual}}CAVE(1){{else}}Cave{{end}}</a>
-    {{if or (ne .Screen "home") .User.ID}}
-    <div class="nav-links">
-      {{if and .User.ID (not .User.Approved)}}
-        <a href="/enter"{{if eq .Screen "enter"}} aria-current="page"{{end}}>{{.Lang.T "Enter" "加入"}}</a>
-      {{else}}
-        <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My Home" "我的主页"}}</a>
+    <div class="nav-primary">
+      <a class="brand" href="/" aria-label="{{.Lang.T "Cave homepage" "Cave 首页"}}"><span class="brand-mark" aria-hidden="true"></span>{{if $manual}}CAVE(1){{else}}Cave{{end}}</a>
+      {{if or (ne .Screen "home") .User.ID}}
+      <div class="nav-links">
+        {{if and .User.ID (not .User.Approved)}}
+          <a href="/enter"{{if eq .Screen "enter"}} aria-current="page"{{end}}>{{.Lang.T "Enter" "加入"}}</a>
+        {{else}}
+          <a href="/personal"{{if eq .PersonalTab "page"}} aria-current="page"{{end}}>{{.Lang.T "My Home" "我的主页"}}</a>
+        {{end}}
+        {{if .PersonalTab}}
+          <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>{{.Lang.T "Links" "链接"}}</a>
+          <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
+          <a href="/personal/settings"{{if eq .PersonalTab "account"}} aria-current="page"{{end}}>{{.Lang.T "Settings" "设置"}}</a>
+        {{end}}
+        {{if .User.Approved}}<a href="/notifications"{{if eq .Screen "notifications"}} aria-current="page"{{end}}>{{.Lang.T "Notifications" "通知"}}{{if .Unread}} ({{.Unread}}){{end}}</a>{{end}}
+      </div>
       {{end}}
-      {{if .PersonalTab}}
-        <a href="/personal/links"{{if eq .PersonalTab "links"}} aria-current="page"{{end}}>{{.Lang.T "Links" "链接"}}</a>
-        <a href="/personal/ai-settings"{{if eq .PersonalTab "settings"}} aria-current="page"{{end}}>{{.Lang.T "AI settings" "AI 设置"}}</a>
-        <a href="/personal/settings"{{if eq .PersonalTab "account"}} aria-current="page"{{end}}>{{.Lang.T "Settings" "设置"}}</a>
-      {{end}}
-      {{if .User.Approved}}<a href="/notifications"{{if eq .Screen "notifications"}} aria-current="page"{{end}}>{{.Lang.T "Notifications" "通知"}}{{if .Unread}} ({{.Unread}}){{end}}</a>{{end}}
     </div>
-    {{end}}
     <div class="header-tools">
       <a class="nav-section" href="/directory"{{if eq .Screen "directory"}} aria-current="page"{{end}}>{{.Lang.T "Communities" "社区"}}</a>
       {{if .PersonalTab}}<a class="nav-section" href="/directory/new">{{.Lang.T "Create community" "创建社区"}}</a>{{end}}
