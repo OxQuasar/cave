@@ -84,6 +84,12 @@ CAVE_PREVIEW_BROWSER=chromium go test ./internal/preview -run TestBrowserScripts
 
 The smoke script requires Python 3 and a local Compose stack started with `CAVE_AI_PROVIDER=fake`. Pass `--require-approval` if the fixture runs with `CAVE_REQUIRE_APPROVAL=yes`. It creates test accounts and publishes a test revision, so use it only with a disposable local database. It checks magic-link replay, project ownership and moderation, chat and personal-page isolation, streamed preview updates, exact-revision approval, and rejection of stale approvals. The PostgreSQL integration tests run against isolated schemas in a disposable database when `CAVE_TEST_DATABASE_URL` is set.
 
+## Future pair editing
+
+Share the draft, not the chat or the published page. A draft points to an immutable revision and moves only when an edit matches its expected head. Keep the private `(page_id, user_id)` drafts for now; if pairing is added, give each shared draft its own ID and invite-only membership. Both collaborators would follow that draft’s head in the trusted editor, which checks access before issuing an exact-revision preview link. Publishing still goes through the existing proposal flow.
+
+This is a design constraint, not a new feature. No collaboration tables, real-time merge engine, or preview sandbox changes are needed now.
+
 ## Boundaries and deployment
 
 For the single-server deployment, see [the VPS runbook](deploy/README.md).
