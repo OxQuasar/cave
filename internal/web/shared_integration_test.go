@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -125,13 +126,54 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 			row = m
 		}
 	}
+	calls := sharedCalls
 	if !row.SharedAI || row.SharedInput == 0 || row.SharedInput != row.Input || !strings.Contains(admin, `id="member-`+memberUser.ID+`"`) ||
 		!strings.Contains(admin, tokens(row.SharedInput)+" / "+tokens(row.SharedOutput)) || !strings.Contains(admin, `value="revoke"`) {
 		t.Fatalf("root admin page does not show the member's shared usage: %+v", row)
 	}
 
+	// Monthly caps: a member's own cap overrides the default; both block before a call.
+	setCap := func(path, cap string, status int) {
+		t.Helper()
+		form := url.Values{"cap": {cap}}
+		if path != adminPath+"/shared-cap" {
+			form.Set("action", "cap")
+		}
+		request(root, "POST", path, "application/x-www-form-urlencoded", form.Encode(), "", status)
+	}
+	memberCap := adminPath + "/shared/" + memberUser.ID
+	const capMessage = "You’ve used this month’s shared account tokens"
+	setCap(memberCap, "lots", 400)
+	setCap(memberCap, "1", 303)
+	calls = sharedCalls
+	if body := run("shared", 412); !strings.Contains(body, capMessage) || sharedCalls != calls {
+		t.Fatal("a member over their cap could still start a shared run")
+	}
+	if settings := get(member, aiSettings, 200); !strings.Contains(settings, "cap reached") {
+		t.Fatal("AI settings do not tell the member the cap is reached")
+	}
+	if admin := get(root, adminPath, 200); !strings.Contains(admin, `<td class="warning">`) || !strings.Contains(admin, `name="cap" value="1"`) {
+		t.Fatal("root admin page does not flag the capped member")
+	}
+	setCap(memberCap, "", 303) // Back to the default: none yet.
+	run("shared", 200)
+	setCap(adminPath+"/shared-cap", "1", 303)
+	run("shared", 412)
+	setCap(memberCap, "10M", 303) // A member's own cap overrides the default.
+	run("shared", 200)
+	// A cap reached during a run stops its next model call.
+	allowance, err := st.SharedAllowance(ctx, memberUser.ID)
+	if err != nil || allowance.Cap != 10_000_000 {
+		t.Fatalf("allowance %+v, %v", allowance, err)
+	}
+	setCap(memberCap, strconv.FormatInt(allowance.Used+1, 10), 303)
+	calls = sharedCalls
+	if body := run("shared", 200); !strings.Contains(body, capMessage) || !strings.Contains(body, "event: error") || sharedCalls != calls+1 {
+		t.Fatalf("a cap reached mid-run did not stop the next call (calls %d): %s", sharedCalls-calls, body)
+	}
+
 	setAccess(root, "revoke", 303)
-	calls := sharedCalls
+	calls = sharedCalls
 	if body := run("shared", 412); !strings.Contains(body, "No AI credential is connected") || sharedCalls != calls {
 		t.Fatal("a revoked member could still run on the shared account")
 	}

@@ -166,3 +166,16 @@ func TestProviderForEachCredentialKind(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTokens(t *testing.T) {
+	for in, want := range map[string]int64{"": 0, "250000": 250000, "500K": 500000, " 2.5m ": 2500000, "1k": 1000, "0": 0} {
+		if got, ok := parseTokens(in); !ok || got != want {
+			t.Errorf("parseTokens(%q) = %d, %v; want %d", in, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"lots", "-5", "2G", "1e30", "NaN"} {
+		if _, ok := parseTokens(bad); ok {
+			t.Errorf("parseTokens(%q) accepted", bad)
+		}
+	}
+}

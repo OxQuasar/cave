@@ -7,6 +7,7 @@ const chatErrorsZh = new Map([
     ["No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"],
     ["Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 服务已变更。请重新载入页面，检查 AI 设置后再发送。"],
     ["Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"],
+    ["You’ve used this month’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings.", "你本月的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"],
     ["A run is active or the draft changed. Reload the editor and try again.", "已有任务正在运行，或草稿已变更。请重新载入编辑器后再试。"],
     ["The run timed out. Any saved changes are still in your draft.", "任务已超时。已保存的修改仍保留在草稿中。"],
     ["Chat could not finish. Any saved changes are still in your draft.", "对话意外中断。已保存的修改仍保留在草稿中。"],

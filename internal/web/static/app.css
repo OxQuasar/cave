@@ -188,3 +188,5 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .admin-table :is(th, td) { padding: .45rem .6rem .45rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; white-space: nowrap; }
 .admin-table th { color: var(--muted); font-weight: 600; }
 .admin-table form { margin: 0; }
+.cap-form { display: flex; gap: .35rem; align-items: center; }
+.cap-form input { width: 7rem; }

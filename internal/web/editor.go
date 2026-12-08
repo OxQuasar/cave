@@ -50,7 +50,11 @@ type aiStatus struct {
 	AIKind, AIProfile, SharedName string
 	Model                         string     // The model chat uses with this credential.
 	ModelOptions                  []ai.Model // Models the member may switch between; none for the shared account.
+	SharedUsed, SharedCap         int64      // Shared tokens this month and the cap (0 = none).
 }
+
+// SharedCapReached reports a used-up monthly shared-account cap.
+func (v aiStatus) SharedCapReached() bool { return v.SharedCap > 0 && v.SharedUsed >= v.SharedCap }
 
 func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiStatus, error) {
 	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile}
@@ -64,6 +68,10 @@ func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiSta
 	s.Model = m.ID
 	if c.kind != sharedAccount {
 		s.ModelOptions = a.modelsFor(c.kind)
+	} else if err == nil {
+		var allowance store.SharedAllowance
+		allowance, err = a.store.SharedAllowance(ctx, u.ID)
+		s.SharedUsed, s.SharedCap = allowance.Used, allowance.Cap
 	}
 	return s, err
 }
@@ -493,6 +501,14 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 			return
 		}
 		if credential.kind == sharedAccount {
+			if allowance, err := a.store.SharedAllowance(r.Context(), u.ID); err != nil || allowance.Exhausted() {
+				if err != nil {
+					a.fail(w, r, u, err, personalPath)
+				} else {
+					http.Error(w, requestLanguage(r).T("You’ve used this month’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings.", "你本月的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"), http.StatusPreconditionFailed)
+				}
+				return
+			}
 			provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider(model)}
 		} else {
 			provider = credentialRun{keys: &a.credentials, session: session, selection: selection, model: model,

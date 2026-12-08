@@ -3,24 +3,98 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strconv"
+	"time"
 )
 
 // SharedAISource labels usage of Cave's shared AI account in ai_usage.
 const SharedAISource = "shared"
 
+const sharedCapSetting = "shared_ai_monthly_cap"
+
+// ErrCapReached stops a member who used up this month's shared-account tokens.
+var ErrCapReached = errors.New("shared account monthly token cap reached")
+
 // MemberUsage is one approved member's shared-account access and token totals.
+// Month counts shared input plus output tokens since the start of the UTC month.
 type MemberUsage struct {
 	Profile
-	Email                                           string
-	SharedAI                                        bool
-	Calls, SharedInput, SharedOutput, Input, Output int64
+	Email                                                  string
+	SharedAI                                               bool
+	OwnCap, Cap                                            int64 // Member override and effective cap; 0 means none.
+	Calls, Month, SharedInput, SharedOutput, Input, Output int64
 }
 
-func (s *Store) SharedAIAllowed(ctx context.Context, userID string) (bool, error) {
-	var allowed bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_ai_members m JOIN users u ON u.id = m.user_id
-		WHERE m.user_id = $1 AND u.approved)`, userID).Scan(&allowed)
-	return allowed, lookupError(err)
+// SharedAllowance is a member's access to the shared account this month.
+type SharedAllowance struct {
+	Allowed   bool
+	Cap, Used int64 // Cap 0 means no cap.
+}
+
+// Exhausted reports whether the member has used up this month's cap.
+func (a SharedAllowance) Exhausted() bool { return a.Cap > 0 && a.Used >= a.Cap }
+
+// monthStart is the start of the current UTC calendar month, when caps reset.
+func monthStart(now time.Time) time.Time {
+	now = now.UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func (s *Store) SharedAllowance(ctx context.Context, userID string) (SharedAllowance, error) {
+	var a SharedAllowance
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_ai_members m JOIN users u ON u.id = m.user_id WHERE m.user_id = $1 AND u.approved),
+		coalesce((SELECT monthly_cap FROM shared_ai_members WHERE user_id = $1),
+			(SELECT nullif(value, '')::bigint FROM site_settings WHERE key = $2), 0),
+		coalesce((SELECT sum(input_tokens + output_tokens) FROM ai_usage WHERE user_id = $1 AND source = $3 AND created_at >= $4), 0)`,
+		userID, sharedCapSetting, SharedAISource, monthStart(time.Now())).Scan(&a.Allowed, &a.Cap, &a.Used)
+	return a, lookupError(err)
+}
+
+// SharedDefaultCap returns the monthly cap for members without their own; 0 means none.
+func (s *Store) SharedDefaultCap(ctx context.Context) (int64, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM site_settings WHERE key = $1`, sharedCapSetting).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && value == "") {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(value, 10, 64)
+}
+
+// SetSharedDefaultCap sets the monthly cap for members without their own; 0 removes it.
+func (s *Store) SetSharedDefaultCap(ctx context.Context, rootID string, cap int64) error {
+	if cap < 0 {
+		return ErrForbidden
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkRoot(ctx, tx, rootID); err != nil {
+			return err
+		}
+		value := ""
+		if cap > 0 {
+			value = strconv.FormatInt(cap, 10)
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO site_settings (key, value) VALUES ($1, $2)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, sharedCapSetting, value)
+		return err
+	})
+}
+
+// SetSharedCap sets a granted member's own monthly cap; 0 returns them to the default.
+func (s *Store) SetSharedCap(ctx context.Context, rootID, userID string, cap int64) error {
+	if cap < 0 {
+		return ErrForbidden
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkRoot(ctx, tx, rootID); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE shared_ai_members SET monthly_cap = nullif($2::bigint, 0) WHERE user_id = $1`, userID, cap)
+		return changed(result, err, ErrNotFound)
+	})
 }
 
 // SetSharedAI grants or revokes a member's use of the shared AI account.
@@ -54,17 +128,26 @@ func (s *Store) SetSharedAI(ctx context.Context, rootID, userID string, allowed 
 
 // MemberUsage lists approved members for root admins; the caller must check the role.
 func (s *Store) MemberUsage(ctx context.Context) ([]MemberUsage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, u.alias, u.email, m.user_id IS NOT NULL, count(a.id),
+	defaultCap, err := s.SharedDefaultCap(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, u.alias, u.email, m.user_id IS NOT NULL, coalesce(m.monthly_cap, 0), count(a.id),
+		coalesce(sum(a.input_tokens + a.output_tokens) FILTER (WHERE a.source = $1 AND a.created_at >= $2), 0),
 		coalesce(sum(a.input_tokens) FILTER (WHERE a.source = $1), 0), coalesce(sum(a.output_tokens) FILTER (WHERE a.source = $1), 0),
 		coalesce(sum(a.input_tokens), 0), coalesce(sum(a.output_tokens), 0)
 		FROM users u LEFT JOIN shared_ai_members m ON m.user_id = u.id LEFT JOIN ai_usage a ON a.user_id = u.id
-		WHERE u.approved GROUP BY u.id, m.user_id ORDER BY lower(u.alias), u.email`, SharedAISource)
+		WHERE u.approved GROUP BY u.id, m.user_id, m.monthly_cap ORDER BY lower(u.alias), u.email`, SharedAISource, monthStart(time.Now()))
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(row scanner) (MemberUsage, error) {
 		var m MemberUsage
-		err := row.Scan(&m.ID, &m.Alias, &m.Email, &m.SharedAI, &m.Calls, &m.SharedInput, &m.SharedOutput, &m.Input, &m.Output)
+		err := row.Scan(&m.ID, &m.Alias, &m.Email, &m.SharedAI, &m.OwnCap, &m.Calls, &m.Month, &m.SharedInput, &m.SharedOutput, &m.Input, &m.Output)
+		m.Cap = m.OwnCap
+		if m.Cap == 0 {
+			m.Cap = defaultCap
+		}
 		return m, err
 	})
 }

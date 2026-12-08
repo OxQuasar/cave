@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -291,4 +291,10 @@ var schemaV11 = []string{
 		key text PRIMARY KEY,
 		value text NOT NULL
 	)`,
+}
+
+// Per-member monthly token caps on the shared account. NULL uses the site
+// default in site_settings.
+var schemaV12 = []string{
+	`ALTER TABLE shared_ai_members ADD COLUMN monthly_cap bigint CHECK (monthly_cap > 0)`,
 }

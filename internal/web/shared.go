@@ -2,8 +2,11 @@ package web
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/store"
@@ -34,15 +37,16 @@ func (a *app) chatSelection(ctx context.Context, s sessionInfo, u store.User) (a
 	if selection != defaultChatProvider || a.config.Shared == nil || !u.Approved {
 		return credential, selection, nil
 	}
-	allowed, err := a.store.SharedAIAllowed(ctx, u.ID)
-	if err != nil || !allowed {
+	allowance, err := a.store.SharedAllowance(ctx, u.ID)
+	if err != nil || !allowance.Allowed {
 		return credential, selection, err
 	}
 	return aiCredential{kind: sharedAccount}, string(sharedAccount), nil
 }
 
-// sharedRun rechecks access before every model turn, so revoking a member
-// stops later turns of a run already in progress.
+// sharedRun rechecks access and the monthly cap before every model turn, so
+// revoking a member or reaching the cap stops later turns of a run already in
+// progress. A single call can still take a member past the cap.
 type sharedRun struct {
 	store    *store.Store
 	userID   string
@@ -50,19 +54,44 @@ type sharedRun struct {
 }
 
 func (p sharedRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
-	allowed, err := p.store.SharedAIAllowed(ctx, p.userID)
+	allowance, err := p.store.SharedAllowance(ctx, p.userID)
 	if err != nil {
 		return ai.Turn{}, err
 	}
-	if !allowed {
+	if !allowance.Allowed {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
+	if allowance.Exhausted() {
+		return ai.Turn{}, store.ErrCapReached
+	}
 	return p.provider.Turn(ctx, req)
+}
+
+// parseTokens reads a token count such as "250000", "500K" or "2.5M".
+// Empty means no cap (0).
+func parseTokens(s string) (int64, bool) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if s == "" {
+		return 0, true
+	}
+	scale := 1.0
+	switch {
+	case strings.HasSuffix(s, "K"):
+		scale, s = 1e3, strings.TrimSuffix(s, "K")
+	case strings.HasSuffix(s, "M"):
+		scale, s = 1e6, strings.TrimSuffix(s, "M")
+	}
+	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || n < 0 || n*scale > 1e15 || math.IsNaN(n) {
+		return 0, false
+	}
+	return int64(math.Round(n * scale)), true
 }
 
 type adminView struct {
 	Shared      *SharedAI
 	SharedModel string
+	DefaultCap  int64
 	Members     []store.MemberUsage
 	Notice      string
 }
@@ -71,11 +100,15 @@ func (a *app) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminPath, a.rootRoute(a.admin))
 	mux.HandleFunc("POST "+adminPath+"/shared/{userID}", a.rootRoute(a.setSharedAI))
 	mux.HandleFunc("POST "+adminPath+"/shared-model", a.rootRoute(a.setSharedModel))
+	mux.HandleFunc("POST "+adminPath+"/shared-cap", a.rootRoute(a.setSharedDefaultCap))
 }
 
 func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
 	members, err := a.store.MemberUsage(r.Context())
 	v := adminView{Shared: a.config.Shared, Members: members, Notice: r.URL.Query().Get("result")}
+	if err == nil {
+		v.DefaultCap, err = a.store.SharedDefaultCap(r.Context())
+	}
 	if err == nil && v.Shared != nil {
 		var m ai.Model
 		m, err = a.modelFor(r.Context(), u.ID, sharedAccount)
@@ -111,14 +144,41 @@ func (a *app) setSharedAI(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid shared account form.", adminPath)
 		return
 	}
-	action := r.PostForm.Get("action")
-	if action != "grant" && action != "revoke" {
+	var err error
+	switch action := r.PostForm.Get("action"); action {
+	case "grant", "revoke":
+		err = a.store.SetSharedAI(r.Context(), u.ID, id, action == "grant")
+	case "cap":
+		cap, ok := parseTokens(r.PostForm.Get("cap"))
+		if !ok {
+			a.problem(w, r, http.StatusBadRequest, u, "Enter a token count such as 500000, 500K or 2.5M, or leave it empty.", adminPath)
+			return
+		}
+		err = a.store.SetSharedCap(r.Context(), u.ID, id, cap)
+	default:
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid shared account form.", adminPath)
 		return
 	}
-	if err := a.store.SetSharedAI(r.Context(), u.ID, id, action == "grant"); err != nil {
+	if err != nil {
 		a.fail(w, r, u, err, adminPath)
 		return
 	}
-	http.Redirect(w, r, adminPath+"?"+url.Values{"result": {action + "ed"}}.Encode()+"#member-"+id, http.StatusSeeOther)
+	http.Redirect(w, r, adminPath+"?"+url.Values{"result": {r.PostForm.Get("action")}}.Encode()+"#member-"+id, http.StatusSeeOther)
+}
+
+func (a *app) setSharedDefaultCap(w http.ResponseWriter, r *http.Request, u store.User) {
+	var cap int64
+	ok := readForm(w, r)
+	if ok {
+		cap, ok = parseTokens(r.PostForm.Get("cap"))
+	}
+	if !ok {
+		a.problem(w, r, http.StatusBadRequest, u, "Enter a token count such as 500000, 500K or 2.5M, or leave it empty.", adminPath)
+		return
+	}
+	if err := a.store.SetSharedDefaultCap(r.Context(), u.ID, cap); err != nil {
+		a.fail(w, r, u, err, adminPath)
+		return
+	}
+	http.Redirect(w, r, adminPath+"?result=default-cap", http.StatusSeeOther)
 }

@@ -131,6 +131,7 @@
       </form>
     {{else if and .Data.SharedActive .Data.Model}}
       <p>{{$.Lang.T "Model:" "模型："}} <code>{{.Data.Model}}</code> · {{$.Lang.T "chosen by a root admin" "由站点管理员选择"}}</p>
+      <p{{if .Data.SharedCapReached}} class="warning"{{end}}>{{$.Lang.T "This month:" "本月："}} {{tokens .Data.SharedUsed}}{{if .Data.SharedCap}} / {{tokens .Data.SharedCap}}{{end}} {{$.Lang.T "shared tokens" "共享 token"}}{{if .Data.SharedCapReached}} · {{$.Lang.T "cap reached until the 1st (UTC)" "已达上限，下月 1 日（UTC）重置"}}{{end}}</p>
     {{end}}
     <h3>{{$.Lang.T "Use a Codex access token" "使用 Codex 访问令牌"}}</h3>
     <p id="codex-token-help">{{if eq $.Lang "zh-CN"}}从本机的 Codex 登录文件复制 <code>tokens.access_token</code>。请勿粘贴整个文件或刷新令牌。请仅在受信任的 Cave 实例上使用。访问令牌仅保存在本次登录的服务器内存中，会替换已配置的 API 密钥，过期后需手动更新。{{else}}Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.{{end}}</p>
