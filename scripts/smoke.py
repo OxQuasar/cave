@@ -135,6 +135,8 @@ class Markup(HTMLParser):
         self.text = body.decode()
         self.tags = []
         self.links = []
+        self.form_fields = {}
+        self.active_form = None
         self.anchor = None
         self.feed(self.text)
         self.close()
@@ -142,6 +144,11 @@ class Markup(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         self.tags.append((tag, attrs))
+        if tag == "form":
+            self.active_form = {}
+            self.form_fields.setdefault(attrs.get("action"), []).append(self.active_form)
+        if tag == "input" and self.active_form is not None and attrs.get("type") == "hidden":
+            self.active_form[attrs["name"]] = attrs["value"]
         if tag == "a" and "href" in attrs:
             self.anchor = (attrs["href"], [])
 
@@ -150,6 +157,8 @@ class Markup(HTMLParser):
             self.anchor[1].append(data)
 
     def handle_endtag(self, tag):
+        if tag == "form":
+            self.active_form = None
         if tag == "a" and self.anchor is not None:
             href, text = self.anchor
             self.links.append((" ".join("".join(text).split()), href))
@@ -544,12 +553,12 @@ def sse_events(reply):
 
 def run_chat(app, preview, thread, page_id, prompt):
     revision, body = None, None
-    text_seen, usage_seen, done = False, False, False
+    text_seen, usage_seen, apply_seen, done = False, False, False, False
     with app.open(thread + "/run", payload={"prompt": prompt}) as reply:
         check(reply.headers.get_content_type() == "text/event-stream", "chat did not return SSE")
         for event, raw in sse_events(reply):
             check(not done, "received an SSE event after done")
-            if event in ("error", "text_delta", "preview_updated", "usage"):
+            if event in ("error", "text_delta", "preview_updated", "usage", "activity"):
                 data = json.loads(raw)
                 check(isinstance(data, dict), f"invalid {event} payload")
             if event == "error":
@@ -559,7 +568,10 @@ def run_chat(app, preview, thread, page_id, prompt):
                 text_seen |= isinstance(text, str) and bool(text)
             elif event == "usage":
                 usage_seen |= all(isinstance(data.get(k), int) and data[k] > 0 for k in ("input", "output", "thread_input", "thread_output"))
+            elif event == "activity":
+                apply_seen |= data.get("tool") == "apply" and data.get("state") == "start"
             elif event == "preview_updated":
+                check(apply_seen, "preview updated without edit activity")
                 check(revision is None, "fake AI sent more than one draft update for a single edit")
                 revision, link = data.get("revision_id"), data.get("url")
                 check(isinstance(revision, str) and re.fullmatch(UUID, revision) and isinstance(link, str) and link,
@@ -577,15 +589,11 @@ def run_chat(app, preview, thread, page_id, prompt):
 
 
 def revision_form(markup, action):
-    markup.attr("form", "action", method="post", action=action)
     state = one(markup.attrs("div", **{"x-data": "caveEditor"}), "editor state")
-    form = {name: markup.attr("input", "value", type="hidden", name=name)
-            for name in ("base_id", "head_id")}
-    check(all(re.fullmatch(UUID, value) for value in form.values())
+    form = one(markup.form_fields.get(action, []), f"form for {action}")
+    check(all(re.fullmatch(UUID, form.get(name, "")) for name in ("base_id", "head_id"))
           and (form["base_id"], form["head_id"]) == (state.get("data-base"), state.get("data-head")),
           "editor state and revision form disagree")
-    if markup.attrs("input", name="thread_id"):
-        form["thread_id"] = markup.attr("input", "value", type="hidden", name="thread_id")
     return form
 
 

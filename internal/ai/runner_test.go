@@ -38,7 +38,7 @@ func TestFakeDraftEdit(t *testing.T) {
 			}
 			saved = s
 			return nil
-		}, func(s string) error { out = append(out, s); return nil })
+		}, func(s string) error { out = append(out, s); return nil }, RunOptions{})
 		if err != nil || len(out) != 2 || text != strings.Join(out, "") || !strings.Contains(text, "Updated index.html") {
 			t.Fatalf("Run = %q, %v; stream %v", text, err, out)
 		}
@@ -93,7 +93,7 @@ func TestRunAtomicTurnAndReplay(t *testing.T) {
 			t.Fatalf("incorrect commit: %+v", snapshot)
 		}
 		return nil
-	}, func(s string) error { out.WriteString(s); return nil })
+	}, func(s string) error { out.WriteString(s); return nil }, RunOptions{})
 	if err != nil || text != "Working. Done." || out.String() != text || files["index.html"] != "before\nafter" || commits != 1 {
 		t.Fatalf("Run = %q, %v; files %+v; commits %d", text, err, files, commits)
 	}
@@ -118,7 +118,7 @@ func TestRunRejectsMalformedWholeTurn(t *testing.T) {
 				return Turn{Calls: []ToolCall{mkCall("a", "apply", draftWrite), bad}}, nil
 			})
 			files := map[string]string{"index.html": "original"}
-			_, err := Run(context.Background(), p, userHistory("change"), files, noCommit(t), nil)
+			_, err := Run(context.Background(), p, userHistory("change"), files, noCommit(t), nil, RunOptions{})
 			if err == nil || files["index.html"] != "original" {
 				t.Fatalf("expected untouched draft and error, got %+v, %v", files, err)
 			}
@@ -146,7 +146,7 @@ func TestRunRollsBackFailedExactMatch(t *testing.T) {
 			}
 			return Turn{Text: "No change"}, nil
 		})
-		text, err := Run(context.Background(), p, userHistory("change"), map[string]string{"test.html": old}, noCommit(t), nil)
+		text, err := Run(context.Background(), p, userHistory("change"), map[string]string{"test.html": old}, noCommit(t), nil, RunOptions{})
 		if err != nil || text != "No change" || rounds != 2 {
 			t.Fatalf("Run = %q, %v; %d rounds", text, err, rounds)
 		}
@@ -182,7 +182,7 @@ func TestRunCancellationAndNoRetry(t *testing.T) {
 			if stage == "commit" {
 				commit = func(map[string]string) error { return failed }
 			}
-			text, err := Run(ctx, p, userHistory("change"), nil, commit, func(string) error { return failed })
+			text, err := Run(ctx, p, userHistory("change"), nil, commit, func(string) error { return failed }, RunOptions{})
 			want := failed
 			if stage == "context" {
 				want = context.Canceled
@@ -207,16 +207,16 @@ func TestRunBoundsAndCommitIsolation(t *testing.T) {
 		}
 		snapshot["extra"] = "not in draft"
 		return nil
-	}, nil)
+	}, nil, RunOptions{})
 	if err == nil || rounds != maxRounds || commits != maxRounds-1 {
 		t.Fatalf("rounds %d, commits %d, err %v", rounds, commits, err)
 	}
 	rounds = 0
-	_, err = Run(context.Background(), p, userHistory(strings.Repeat("x", maxContext)), nil, noCommit(t), nil)
+	_, err = Run(context.Background(), p, userHistory(strings.Repeat("x", maxContext)), nil, noCommit(t), nil, RunOptions{})
 	if err == nil || rounds != 0 {
 		t.Fatalf("oversized history dispatched %d calls, err %v", rounds, err)
 	}
-	_, err = Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": strings.Repeat("x", maxFile+1)}, noCommit(t), nil)
+	_, err = Run(context.Background(), p, userHistory("change"), map[string]string{"index.html": strings.Repeat("x", maxFile+1)}, noCommit(t), nil, RunOptions{})
 	if err == nil || rounds != 0 {
 		t.Fatalf("oversized draft dispatched %d calls, err %v", rounds, err)
 	}

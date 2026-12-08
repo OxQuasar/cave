@@ -102,8 +102,8 @@
 {{template "foot" .}}{{end}}
 
 {{define "chatCredentials"}}
-  <section class="panel" aria-labelledby="credentials-heading">
-    <h2 id="credentials-heading">{{$.Lang.T "Chat credentials" "聊天凭据"}}</h2>
+  <section class="panel ai-connections" aria-labelledby="credentials-heading">
+    <h2 id="credentials-heading">{{$.Lang.T "Connect AI" "连接 AI"}}</h2>
     {{if .Data.OwnOpenAI}}
       <p role="status">{{$.Lang.T "Your OpenAI API key is set for this session." "本次登录已配置 OpenAI API 密钥。"}}</p>
     {{else if .Data.OwnAnthropic}}
@@ -134,7 +134,8 @@
       <p>{{$.Lang.T "Model:" "模型："}} <code>{{.Data.Model}}</code> · {{$.Lang.T "chosen by a root admin" "由站点管理员选择"}}</p>
       <p{{if .Data.SharedCapReached}} class="warning"{{end}}>{{$.Lang.T "This week:" "本周："}} {{tokens .Data.SharedUsed}}{{if .Data.SharedCap}} / {{tokens .Data.SharedCap}}{{end}} {{$.Lang.T "shared tokens" "共享 token"}}{{if .Data.SharedCapReached}} · {{$.Lang.T "cap reached until Monday 00:00 UTC" "已达上限，周一 00:00（UTC）重置"}}{{end}}</p>
     {{end}}
-    <h3>{{$.Lang.T "Use a Codex access token" "使用 Codex 访问令牌"}}</h3>
+    <details name="ai-provider" {{if or .Data.CodexActive .Data.CodexExpired}}open{{end}}>
+    <summary>{{$.Lang.T "Codex access token" "Codex 访问令牌"}}</summary>
     <p id="codex-token-help">{{if eq $.Lang "zh-CN"}}从本机的 Codex 登录文件复制 <code>tokens.access_token</code>。请勿粘贴整个文件或刷新令牌。请仅在受信任的 Cave 实例上使用。访问令牌仅保存在本次登录的服务器内存中，会替换已配置的 API 密钥，过期后需手动更新。{{else}}Paste only <code>tokens.access_token</code> from your local Codex login file. Do not paste the whole file or a refresh token. Only use this on a Cave instance you trust. The token stays in server memory for this sign-in and replaces any API key. Cave does not refresh it.{{end}}</p>
     <form class="stack" method="post" action="{{.Data.CredentialAction "/codex-token"}}" autocomplete="off">
       <label>{{$.Lang.T "Codex OAuth access token" "Codex OAuth 访问令牌"}} <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
@@ -145,8 +146,9 @@
         <button type="submit" class="secondary">{{$.Lang.T "Remove token" "移除令牌"}}</button>
       </form>
     {{end}}
-    <hr>
-    <h3>{{$.Lang.T "Bring your own OpenAI API key" "使用自己的 OpenAI API 密钥"}}</h3>
+    </details>
+    <details name="ai-provider" {{if .Data.OwnOpenAI}}open{{end}}>
+    <summary>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}}</summary>
     <p>{{$.Lang.T "With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥。"}}</p>
     <p id="api-key-help">{{$.Lang.T "Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any other credential for this session and does not call OpenAI." "密钥保存在服务器内存中，移除密钥、退出登录、会话过期或重启服务时会清除。保存密钥会替换本次登录的其他凭据，保存时不会调用 OpenAI。"}}</p>
     <form class="stack" method="post" action="{{.Data.CredentialAction "/openai-key"}}" autocomplete="off">
@@ -158,8 +160,9 @@
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
     {{end}}
-    <hr>
-    <h3>{{$.Lang.T "Bring your own Anthropic API key" "使用自己的 Anthropic API 密钥"}}</h3>
+    </details>
+    <details name="ai-provider" {{if .Data.OwnAnthropic}}open{{end}}>
+    <summary>{{$.Lang.T "Anthropic API key" "Anthropic API 密钥"}}</summary>
     <p id="anthropic-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to Anthropic, and usage goes to your Anthropic API account. Use a key from the Claude Console, not a Claude sign-in token. Cave keeps it in server memory like an OpenAI key, and saving it replaces any other credential for this session." "编辑所需的聊天上下文和草稿内容会发送至 Anthropic，费用计入你的 Anthropic API 账户。请使用 Claude Console 生成的密钥，不要使用 Claude 登录令牌。密钥与 OpenAI 密钥一样仅保存在服务器内存中，保存后会替换本次登录的其他凭据。"}}</p>
     <form class="stack" method="post" action="{{.Data.CredentialAction "/anthropic-key"}}" autocomplete="off">
       <label>{{$.Lang.T "Anthropic API key" "Anthropic API 密钥"}} <input type="password" name="anthropic_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="anthropic-key-help" required></label>
@@ -170,6 +173,7 @@
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
     {{end}}
+    </details>
   </section>
 {{end}}
 
@@ -181,7 +185,7 @@
   <section class="panel" aria-labelledby="local-agent-heading">
     <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}"
          data-agent-connection="{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}">
-      <h2 id="local-agent-heading">{{$.Lang.T "Pair a local agent" "连接本地 Agent"}}</h2>
+      <h2 id="local-agent-heading">{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</h2>
       <p>{{$.Lang.T "Optional: edit the same private draft from an existing agent chat, Codex CLI or Claude Code. Apply changes from My Home to save them. A pairing survives Cave sign-out and expires within 24 hours." "在现有的 Agent 对话、Codex CLI 或 Claude Code 中编辑同一份私有草稿，再到「我的主页」应用修改。退出 Cave 后配对仍然有效，最长有效期为 24 小时。"}}</p>
       <p x-text="agentConnection">{{if .Data.Agent.Paired}}{{printf ($.Lang.T "Connected until %s." "已连接，有效期至 %s。") (.Data.Agent.ExpiresAt.Format "2006-01-02 15:04 UTC")}}{{else}}{{$.Lang.T "Not connected." "尚未连接。"}}{{end}}</p>
       <div class="actions">

@@ -15,7 +15,28 @@ const chatErrorsZh = new Map([
     ["The AI provider rejected your API key or token. Check AI settings on your homepage.", "AI 服务拒绝了当前 API 密钥或令牌。请检查主页的 AI 设置。"],
     ["The AI provider rejected the request. Check your plan or API usage limits before trying again.", "AI 服务拒绝了请求。请检查套餐或 API 用量限制后再试。"],
     ["The AI provider did not grant access to the model. Check your plan or API project permissions.", "AI 服务未授权访问此模型。请检查套餐或 API 项目权限。"],
+    ["Enter short public search keywords, not a URL.", "请输入简短的公开搜索关键词，而不是网址。"],
+    ["Enter a valid prompt of up to 4000 characters.", "请输入不超过 4000 字的有效消息。"],
+    ["Public web search is not configured on this Cave server.", "此 Cave 服务器尚未配置公开网页搜索。"],
+    ["The AI did not run your requested web search.", "AI 未执行你请求的网页搜索。"],
 ]);
+
+const toolLabels = {
+    list: ["List draft files", "列出草稿文件"],
+    read: ["Read file", "读取文件"],
+    search_draft: ["Search draft", "搜索草稿", "matches", "处匹配"],
+    check_preview: ["Check preview", "检查预览", "issues", "个问题"],
+    search_images: ["Search images", "搜索图片", "results", "条结果"],
+    web_search: ["Search web", "搜索网页", "sources", "个来源"],
+    apply: ["Edit draft", "编辑草稿"],
+};
+
+function isWebSource(source) {
+    try {
+        const url = new URL(source.url);
+        return url.protocol === "https:" && !url.username && !url.password && typeof source.title === "string";
+    } catch { return false; }
+}
 
 // The fetch response uses SSE framing, but EventSource cannot send POST bodies.
 async function* readEvents(body) {
@@ -84,7 +105,7 @@ function editor() {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
-        usage: null, omitted: 0,
+        usage: null, omitted: 0, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
             const [calls, input, cached, output, threadInput, threadOutput] = (state.usage || "").split(" ").map(count);
@@ -95,6 +116,7 @@ function editor() {
             this.base = state.base;
             this.head = state.head;
             this.stale = state.stale === "true";
+            this.canUndo = state.canUndo === "true";
             this.previewOrigin = state.previewOrigin;
             this.previewURL = state.preview || null;
             agentCursor = state.agentCursor;
@@ -130,6 +152,7 @@ function editor() {
                 if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
                 agentCursor = event.lastEventId;
                 if (this.head !== data.revision_id) this.updatePreview(data);
+                this.canUndo = data.can_undo === true;
                 this.base = data.base_id;
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
                 if (data.kind === "failed") this.agentStatus = uiText("Local agent edit interrupted. Check the agent window for details.", "本地 Agent 的编辑已中断，请到 Agent 窗口查看详情。");
@@ -197,6 +220,24 @@ function editor() {
             if (!this.omitted) return "";
             return uiText(`${this.omitted} older messages aren’t in the AI’s context.`, `较早的 ${this.omitted} 条消息不在 AI 的上下文中。`);
         },
+        get activityLine() {
+            return this.activity || (this.busy ? uiText("Thinking…", "思考中…") : uiText("Idle", "空闲"));
+        },
+        get cannotUndo() { return this.stale || !this.canUndo; },
+        get hasSources() { return this.sources.length > 0; },
+        toolActivity(data) {
+            if (!Object.hasOwn(toolLabels, data.tool)) return;
+            const [english, chinese, unit, unitZh] = toolLabels[data.tool];
+            const file = typeof data.file === "string" && data.file ? ` · ${data.file}` : "";
+            const n = count(data.count);
+            let status = uiText(english, chinese) + file;
+            this.activityPending = data.state === "start";
+            if (this.activityPending) status += "…";
+            else if (data.state === "failed") status += uiText(" · failed", " · 失败");
+            else if (unit) status += uiText(` · ${n} ${unit}`, ` · ${n} ${unitZh}`);
+            this.activity = status;
+            if (Array.isArray(data.sources)) this.sources = data.sources.filter(isWebSource);
+        },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
@@ -227,7 +268,15 @@ function editor() {
         async send(event) {
             const prompt = this.prompt.trim();
             if (!prompt || this.busy) return;
+            const form = event.currentTarget;
+            if (form.querySelector("button[type=submit]").disabled) return;
+            const search = form.querySelector("details[data-web-search][open]");
+            const keywords = search?.querySelector("input");
+            const webQuery = keywords?.value.trim();
             this.busy = true;
+            this.activity = "";
+            this.activityPending = false;
+            this.sources = [];
             agentStream?.close();
             agentStream = null;
             this.error = "";
@@ -236,19 +285,19 @@ function editor() {
             const replyIndex = this.messages.length + 1;
             let started = false;
             try {
-                const response = await fetch(event.currentTarget.action, {
+                const response = await fetch(form.action, {
                     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
                     headers: {
                         "Content-Type": "application/json", Accept: "text/event-stream",
-                        "X-Cave-AI-Selection": event.currentTarget.dataset.aiSelection,
+                        "X-Cave-AI-Selection": form.dataset.aiSelection,
                     },
-                    body: JSON.stringify({ prompt }),
+                    body: JSON.stringify({ prompt, web_query: webQuery || undefined }),
                 });
                 if (response.status === 401) {
                     this.signInRequired = true;
                     throw new Error(uiText("You’re not signed in to Cave. Sign in to send your message.", "请先登录 Cave，再发送消息。"));
                 }
-                if (response.status === 412) {
+                if (response.status === 400 || response.status === 412) {
                     throw new Error((await response.text()).trim() || uiText("Check AI settings before sending again.", "请检查 AI 设置后再发送。"));
                 }
                 if (response.status === 409) throw new Error(uiText("A chat or draft update is already running. Reload to see the current draft.", "对话或草稿正在更新。请重新载入页面以查看当前草稿。"));
@@ -257,6 +306,11 @@ function editor() {
                     throw new Error(uiText("Chat could not start. Try again or reload the editor.", "无法开始对话。请重试或重新载入编辑器。"));
                 }
                 started = true;
+                const publicSearch = form.querySelector("details[data-web-search]");
+                if (publicSearch) {
+                    publicSearch.querySelector("input").value = "";
+                    publicSearch.open = false;
+                }
                 this.messages.push({ id: replyIndex - 1, role: uiText("You", "你"), text: prompt });
                 this.scrollTranscript();
                 for await (const [name, json] of readEvents(response.body)) {
@@ -287,10 +341,18 @@ function editor() {
                             }
                             break;
                         }
+                        case "activity":
+                            this.toolActivity(JSON.parse(json));
+                            this.scrollTranscript();
+                            break;
                         case "preview_updated":
                             this.updatePreview(JSON.parse(json));
+                            this.canUndo = true;
+                            this.activity = uiText("Draft updated", "草稿已更新");
+                            this.activityPending = false;
                             break;
                         case "done":
+                            if (!this.activity || this.activityPending) this.activity = uiText("Finished", "已完成");
                             if (!this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
                             return;
                         case "error": {
@@ -305,6 +367,7 @@ function editor() {
                 const message = err instanceof Error ? err.message : uiText("Chat could not finish.", "对话意外中断。");
                 const translated = chatErrorsZh.get(message);
                 this.error = translated ? uiText(message, translated) : message;
+                this.activity = uiText("Stopped", "已停止");
             } finally {
                 this.busy = false;
                 // Reconcile the final revision and replay any intervening events.

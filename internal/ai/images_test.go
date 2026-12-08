@@ -61,7 +61,7 @@ func TestSearchImagesThenEditDraft(t *testing.T) {
 			t.Fatalf("draft did not use direct image URL: %s", files["style.css"])
 		}
 		return nil
-	}, nil, func(ctx context.Context, q string) ([]imageMatch, error) { return searchCommons(ctx, q, client) })
+	}, nil, RunOptions{}, func(ctx context.Context, q string) ([]imageMatch, error) { return searchCommons(ctx, q, client) })
 	if err != nil || rounds != 3 || commits != 1 {
 		t.Fatalf("search -> edit failed: %d rounds, %d commits, %v", rounds, commits, err)
 	}

@@ -71,7 +71,7 @@ func runDraft(t *testing.T, p Provider) (string, int, []string, error) {
 			t.Fatalf("bad snapshot: %v", draft)
 		}
 		return nil
-	}, func(s string) error { deltas = append(deltas, s); return nil })
+	}, func(s string) error { deltas = append(deltas, s); return nil }, RunOptions{})
 	if files["index.html"] != "original" {
 		t.Fatal("run changed the caller's files")
 	}
@@ -186,7 +186,7 @@ func TestOpenAIFullRun(t *testing.T) {
 			text, err := Run(context.Background(), recordUsage(p, &usages), userHistory("edit this"), map[string]string{"index.html": "old"}, func(files map[string]string) error {
 				commits++
 				return nil
-			}, nil)
+			}, nil, RunOptions{})
 			want := []Usage{{Model: p.Model, Input: 500, CacheRead: 400, Output: 30}, {Model: p.Model, Input: 600, Output: 2}}
 			if err != nil || text != "Done." || commits != 1 || requests.Load() != 2 || len(usages) != 2 || usages[0] != want[0] || usages[1] != want[1] {
 				t.Fatalf("run: %q, commits=%d, requests=%d, usage=%+v, err=%v", text, commits, requests.Load(), usages, err)
@@ -224,7 +224,7 @@ func TestAnthropicInvalidTurnNeverCommits(t *testing.T) {
 			_, err := Run(context.Background(), anthropicFixture(srv), userHistory("change"), nil, noCommit(t), func(text string) error {
 				t.Fatalf("unexpected visible text %q", text)
 				return nil
-			})
+			}, RunOptions{})
 			if err == nil || requests.Load() != 1 {
 				t.Fatalf("error %v, requests %d", err, requests.Load())
 			}

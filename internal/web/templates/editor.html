@@ -19,21 +19,21 @@
 
 {{define "editorState"}}x-data="caveEditor"
        data-preview="{{.PreviewURL}}" data-preview-origin="{{.PreviewSite}}"
-       data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}"
+       data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
        data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
 
 {{define "editorChat"}}
   {{$data := .}}
   {{$page := .Page}}
-      <h2 id="chat-heading">{{$.Lang.T "Private chats" "私人对话"}}</h2>
-      <p>{{$.Lang.T "Editing your draft of" "正在编辑草稿"}} <strong>{{$page.Title}}</strong>{{$.Lang.T "." "。"}}</p>
+      <header class="chat-header">
+      <h2 id="chat-heading"><span>{{$.Lang.T "Draft" "草稿"}} / </span>{{$page.Title}}</h2>
       <p>{{$.Lang.T "Provider:" "模型服务："}} {{if .CodexActive}}{{$.Lang.T "Your Codex access token" "你的 Codex 访问令牌"}}{{else if .CodexExpired}}{{$.Lang.T "Codex token expired" "Codex 令牌已过期"}}{{else if .OwnOpenAI}}{{$.Lang.T "Your OpenAI API key" "你的 OpenAI API 密钥"}}{{else if .OwnAnthropic}}{{$.Lang.T "Your Anthropic API key" "你的 Anthropic API 密钥"}}{{else if .SharedActive}}{{printf ($.Lang.T "Cave shared account (%s)" "Cave 共享账户（%s）") .SharedName}}{{else if eq .AIProfile "off"}}{{$.Lang.T "No AI credential connected" "尚未连接 AI 凭据"}}{{else if eq .AIProfile "fake"}}{{$.Lang.T "Cave demo (canned replies)" "Cave 演示模式（预设回复）"}}{{else}}{{$.Lang.T "Cave default" "Cave 默认服务"}}{{end}}{{with .Model}} · <code>{{.}}</code>{{end}} · {{if .Board}}<button type="button" class="link-button" data-open-dialog="board-ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</button>{{else}}<a href="/personal/ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</a>{{end}}</p>
-      {{if .NeedsCredential}}<p>{{$.Lang.T "Add an API key or Codex token in AI settings to chat." "请在 AI 设置中添加 API 密钥或 Codex 令牌后再对话。"}}</p>{{end}}
+      </header>
       {{if .Stale}}<p class="warning">{{$.Lang.T "Restart the draft from the latest live version before sending." "请先从最新线上版本重新创建草稿，再发送消息。"}}</p>{{end}}
       {{if and .SharedActive .SharedCapReached}}<p class="warning">{{$.Lang.T "You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings." "你本周的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"}}</p>{{end}}
       {{if .CodexExpired}}<p class="warning">{{$.Lang.T "Replace your expired Codex token in AI settings to resume chat." "请到 AI 设置中更新已过期的 Codex 令牌，然后继续对话。"}}</p>{{end}}
       <details>
-      <summary>{{$.Lang.T "Manage chats" "管理对话"}}</summary>
+      <summary>{{$.Lang.T "Chat history" "对话记录"}}</summary>
       <form method="post" action="/pages/{{$page.ID}}/threads{{.SurfaceQuery}}">
         <button type="submit" class="secondary">{{$.Lang.T "New chat" "新建对话"}}</button>
       </form>
@@ -54,17 +54,41 @@
           <article class="message"><strong x-text="message.role"></strong><p class="plain" x-text="message.text"></p></article>
         </template>
         </div>
-        <form x-cloak @submit.prevent="send" class="stack" method="post" action="{{.RunPath}}" data-ai-selection="{{.AISelection}}">
-          <label>{{$.Lang.T "Describe your draft change" "描述你想修改的内容"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
-          <div class="actions">
-            <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
-            <small id="chat-keyboard-help">{{$.Lang.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small>
+        <div class="chat-controls">
+          <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">{{$.Lang.T "Sign in to Cave" "登录 Cave"}}</a></p>
+          <p class="chat-activity" role="status" x-text="activityLine">{{$.Lang.T "Idle" "空闲"}}</p>
+          <div class="chat-tools">
+            {{if not .Stale}}
+              <form :hidden="cannotUndo" {{if not .Draft.CanUndoAI}}hidden{{end}} method="post" action="/pages/{{$page.ID}}/draft/undo{{.SurfaceQuery}}">
+                {{template "editorRevision" .}}
+                <button type="submit" class="link-button" :disabled="busy">{{$.Lang.T "Undo last AI edit" "撤销上次 AI 编辑"}}</button>
+              </form>
+            {{end}}
+            <details x-cloak x-show="usageLine">
+              <summary>{{$.Lang.T "Token usage" "Token 用量"}}</summary>
+              <p class="chat-usage" x-text="usageLine"></p>
+            </details>
+            <details x-cloak x-show="hasSources" class="chat-sources">
+              <summary>{{$.Lang.T "Web sources" "网页来源"}}</summary>
+              <ul><template x-for="source in sources" :key="source.url"><li><a :href="source.url" x-text="source.title" target="_blank" rel="noopener noreferrer"></a></li></template></ul>
+            </details>
           </div>
-        </form>
-        <p x-cloak x-show="busy" role="status">{{$.Lang.T "Assistant is working…" "助手正在处理…"}}</p>
-        <p x-cloak x-show="usageLine" class="chat-usage" x-text="usageLine"></p>
-        <p x-cloak x-show="omittedNote" class="chat-usage" x-text="omittedNote"></p>
-        <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">{{$.Lang.T "Sign in to Cave" "登录 Cave"}}</a></p>
+          <small x-cloak x-show="omittedNote" x-text="omittedNote"></small>
+          <form x-cloak @submit.prevent="send" class="stack chat-compose" method="post" action="{{.RunPath}}" data-ai-selection="{{.AISelection}}">
+            {{if and .WebSearchEnabled (not (or .CodexExpired .Stale .NeedsCredential .SharedCapReached)) (or .HasCredential (ne .AIProfile "fake"))}}
+              <details data-web-search>
+                <summary>{{$.Lang.T "Search the web" "搜索网页"}}</summary>
+                <label>{{$.Lang.T "Public search keywords" "公开搜索关键词"}} <input type="text" maxlength="160" :disabled="busy" aria-describedby="web-query-help"></label>
+                <small id="web-query-help">{{$.Lang.T "When open, sends only these keywords to Brave Search. Don’t enter private text." "展开时仅将这些关键词发送给 Brave Search。请勿输入私密内容。"}}</small>
+              </details>
+            {{end}}
+            <label>{{$.Lang.T "Message" "消息"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
+            <div class="actions">
+              <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential .SharedCapReached}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
+              <small id="chat-keyboard-help">{{$.Lang.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small>
+            </div>
+          </form>
+        </div>
         <noscript><p>{{$.Lang.T "Enable JavaScript to chat. The draft and review controls still work without it." "启用 JavaScript 后即可对话。草稿和审核功能也可直接使用。"}}</p></noscript>
       {{else}}<p>{{$.Lang.T "Start a new chat or open an existing one to edit the draft." "新建对话或打开已有对话，即可编辑草稿。"}}</p>{{end}}
 {{end}}

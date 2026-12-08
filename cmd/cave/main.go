@@ -95,6 +95,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// provider for members without one; it is not a real model.
 	aiProfile := env("CAVE_AI_PROVIDER", "off")
 	chat := chatrun.Service{Store: st, PreviewLink: pv.Link, Log: log}
+	if key := strings.TrimSpace(os.Getenv("CAVE_BRAVE_SEARCH_KEY")); key != "" {
+		chat.WebSearch = func(ctx context.Context, query string) ([]ai.WebResult, error) {
+			return ai.SearchWeb(ctx, key, query)
+		}
+	}
 	switch aiProfile {
 	case "off":
 	case "fake":
@@ -107,7 +112,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
-		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes"})
+		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes",
+		WebSearchEnabled: chat.WebSearch != nil})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")

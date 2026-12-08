@@ -224,7 +224,8 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 				return
 			}
 			send := func(kind string, id int64) error {
-				payload, err := json.Marshal(map[string]string{"kind": kind, "base_id": d.BaseID, "revision_id": d.HeadID, "url": a.revisionURL(p.ID, d.HeadID)})
+				payload, err := json.Marshal(map[string]any{"kind": kind, "base_id": d.BaseID, "revision_id": d.HeadID,
+					"url": a.revisionURL(p.ID, d.HeadID), "can_undo": d.CanUndoAI})
 				if err == nil {
 					_, err = fmt.Fprintf(w, "id: %d\nevent: agent\ndata: %s\n\n", id, payload)
 				}

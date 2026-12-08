@@ -32,6 +32,7 @@ type Config struct {
 	DefaultAIProfile string
 	Shared           *SharedAI // nil when no shared account is configured
 	RequireApproval  bool
+	WebSearchEnabled bool
 	providerFor      func(aiCredential) ai.Provider // Allows a local fixture without changing the public endpoints.
 }
 

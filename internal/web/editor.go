@@ -77,22 +77,23 @@ func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiSta
 }
 
 type editorView struct {
-	Lang        language
-	Page        store.Page
-	Draft       store.Draft
-	Threads     []store.Thread
-	Active      store.Thread
-	Messages    []store.Message
-	PreviewURL  string
-	PreviewSite string
-	Stale       bool
-	Notice      string
-	Surface     editorSurface
-	PagePath    string
-	AISelection string
-	AgentCursor int64
-	ImagePaths  []string
-	Usage       store.ThreadUsage // Of the active chat.
+	Lang             language
+	Page             store.Page
+	Draft            store.Draft
+	Threads          []store.Thread
+	Active           store.Thread
+	Messages         []store.Message
+	PreviewURL       string
+	PreviewSite      string
+	Stale            bool
+	Notice           string
+	Surface          editorSurface
+	PagePath         string
+	AISelection      string
+	AgentCursor      int64
+	ImagePaths       []string
+	WebSearchEnabled bool
+	Usage            store.ThreadUsage // Of the active chat.
 	aiStatus
 }
 
@@ -293,6 +294,8 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	case "uploaded":
 		notice = "Image added to your draft. Ask AI chat where to use it."
+	case "undone":
+		notice = "Last AI edit undone. The live page did not change."
 	}
 	images, err := a.store.RevisionImagePaths(ctx, p.ID, d.HeadID)
 	if err != nil {
@@ -310,7 +313,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p),
 		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
-		AISelection: selection, aiStatus: status,
+		AISelection: selection, WebSearchEnabled: a.config.WebSearchEnabled, aiStatus: status,
 	}, nil
 }
 
@@ -560,6 +563,9 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	case "apply":
 		err = a.store.ApplyPersonal(ctx, d)
 		notice = "applied"
+	case "undo":
+		err = a.store.UndoAIEdit(ctx, d)
+		notice = "undone"
 	case "restart":
 		if r.PostForm.Get("confirmation") != "discard" {
 			a.problem(w, r, http.StatusBadRequest, u, "Confirm that you want to discard the stale draft edits.", back)

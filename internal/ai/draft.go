@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -23,12 +22,17 @@ const (
 
 var draftTools = []ToolDef{
 	{"search_images", "Find public-domain or CC0 photos on Wikimedia Commons. Use short subject keywords only, never URLs, credentials or private text. Returns direct image URLs and credit links. When asked to choose an image for a page, use a matching image_url with apply.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
+	{"search_draft", "Find literal, case-sensitive text in the active draft. Returns paths, line numbers and short snippets. Optionally restrict to a path prefix.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"path_prefix":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
+	{"check_preview", "Statically check the current draft snapshot for missing local links, scripts, stylesheets and uploaded images, including ordinary CSS asset references. Does not run scripts, render a page, or fetch external URLs. Run after committing an edit so you check the updated draft.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
 	{"list", "List all draft file paths in sorted order.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
 	{"read", "Read a UTF-8 draft file, returning exact text. Use next_offset when present to continue reading from that byte offset.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":16384}},"required":["path"],"additionalProperties":false}`)},
 	{"apply", "Atomically apply changes in order to relative .html, .css, .js or .txt draft paths. write creates or replaces a whole file; edit replaces old_string only if it occurs exactly once (including whitespace); remove deletes an existing file except index.html. A failed change aborts the whole turn's edits.", json.RawMessage(`{"type":"object","properties":{"changes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"op":{"type":"string","enum":["write","edit","remove"]},"path":{"type":"string"},"content":{"type":"string","description":"Required for write only"},"old_string":{"type":"string","description":"Required and nonempty for edit only"},"new_string":{"type":"string","description":"Required for edit only; can be empty"}},"required":["op","path"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}`)},
 }
 
 func knownTool(name string) bool {
+	if name == webSearchTool.Name {
+		return true
+	}
 	for _, def := range draftTools {
 		if name == def.Name {
 			return true
@@ -103,12 +107,16 @@ type readArgs struct {
 }
 
 type toolResult struct {
-	OK         bool          `json:"ok"`
-	Error      string        `json:"error,omitempty"`
-	Files      *[]string     `json:"files,omitempty"`
-	Content    *string       `json:"content,omitempty"`
-	NextOffset *int          `json:"next_offset,omitempty"`
-	Images     *[]imageMatch `json:"images,omitempty"`
+	OK         bool            `json:"ok"`
+	Error      string          `json:"error,omitempty"`
+	Files      *[]string       `json:"files,omitempty"`
+	Content    *string         `json:"content,omitempty"`
+	NextOffset *int            `json:"next_offset,omitempty"`
+	Images     *[]imageMatch   `json:"images,omitempty"`
+	Matches    *[]draftMatch   `json:"matches,omitempty"`
+	Issues     *[]previewIssue `json:"issues,omitempty"`
+	Results    *[]WebResult    `json:"results,omitempty"`
+	Truncated  bool            `json:"truncated,omitempty"`
 }
 
 // decodeArgs rejects unknown, duplicate and null fields rather than silently
@@ -151,8 +159,62 @@ func decodeArgs(raw json.RawMessage, dst any, allowed ...string) error {
 
 type draftOp func(map[string]string) (toolResult, error)
 
-func prepareTool(ctx context.Context, call ToolCall, search imageSearch) (draftOp, error) {
+func prepareTool(ctx context.Context, call ToolCall, tools runTools) (draftOp, string, error) {
+	op, err := draftOperation(ctx, call, tools)
+	if err != nil {
+		return nil, "", err
+	}
+	// Only validated file paths, never tool arguments or search text, go to the UI.
+	var file string
+	if call.Name == "read" {
+		var args readArgs
+		_ = json.Unmarshal(call.Input, &args)
+		file = args.Path
+	} else if call.Name == "apply" {
+		var args struct{ Changes []change }
+		_ = json.Unmarshal(call.Input, &args)
+		if len(args.Changes) == 1 {
+			file = args.Changes[0].Path
+		}
+	}
+	return op, file, nil
+}
+
+func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp, error) {
 	switch call.Name {
+	case "web_search":
+		if tools.searchWeb == nil {
+			return nil, errors.New("web search requires explicit public keywords")
+		}
+		if err := decodeArgs(call.Input, nil); err != nil {
+			return nil, err
+		}
+		return func(map[string]string) (toolResult, error) {
+			results, err := tools.searchWeb(ctx)
+			if err != nil {
+				return toolResult{Error: err.Error()}, nil
+			}
+			return toolResult{OK: true, Results: &results}, nil
+		}, nil
+	case "search_draft":
+		var args struct {
+			Query  string
+			Prefix string `json:"path_prefix"`
+		}
+		if err := decodeArgs(call.Input, &args, "query", "path_prefix"); err != nil {
+			return nil, err
+		}
+		if args.Query == "" || len(args.Query) > 240 || strings.ContainsAny(args.Query, "\r\n\x00") || len(args.Prefix) > maxPath {
+			return nil, errors.New("expected a short literal query and optional path prefix")
+		}
+		return func(files map[string]string) (toolResult, error) {
+			return findDraft(files, args.Query, args.Prefix), nil
+		}, nil
+	case "check_preview":
+		if err := decodeArgs(call.Input, nil); err != nil {
+			return nil, err
+		}
+		return func(files map[string]string) (toolResult, error) { return checkPreview(files, tools.images), nil }, nil
 	case "search_images":
 		var args struct{ Query string }
 		if err := decodeArgs(call.Input, &args, "query"); err != nil {
@@ -163,7 +225,7 @@ func prepareTool(ctx context.Context, call ToolCall, search imageSearch) (draftO
 			if len(query) < 2 || len(query) > 120 || strings.ContainsAny(query, ":/?#@&=\\") {
 				return toolResult{Error: "use 2 to 120 bytes of subject keywords, not a URL"}, nil
 			}
-			images, err := search(ctx, query)
+			images, err := tools.searchImages(ctx, query)
 			if err != nil {
 				return toolResult{Error: err.Error()}, nil
 			}
@@ -174,11 +236,7 @@ func prepareTool(ctx context.Context, call ToolCall, search imageSearch) (draftO
 			return nil, err
 		}
 		return func(files map[string]string) (toolResult, error) {
-			paths := make([]string, 0, len(files))
-			for path := range files {
-				paths = append(paths, path)
-			}
-			sort.Strings(paths)
+			paths := sortedPaths(files)
 			return toolResult{OK: true, Files: &paths}, nil
 		}, nil
 	case "read":
@@ -284,14 +342,41 @@ func applyChanges(files map[string]string, changes []change) error {
 	return validateDraft(files)
 }
 
-func stageTurn(ctx context.Context, current map[string]string, calls []ToolCall, search imageSearch) (map[string]string, []Message, error) {
+func (r toolResult) findings() int {
+	switch {
+	case r.Results != nil:
+		return len(*r.Results)
+	case r.Images != nil:
+		return len(*r.Images)
+	case r.Matches != nil:
+		return len(*r.Matches)
+	case r.Issues != nil:
+		return len(*r.Issues)
+	default:
+		return 0
+	}
+}
+
+func webSources(results *[]WebResult) []WebResult {
+	if results == nil {
+		return nil
+	}
+	links := make([]WebResult, 0, len(*results))
+	for _, result := range *results {
+		links = append(links, WebResult{Title: result.Title, URL: result.URL})
+	}
+	return links
+}
+
+func stageTurn(ctx context.Context, current map[string]string, calls []ToolCall, tools runTools) (map[string]string, []Message, error) {
 	ops := make([]draftOp, len(calls))
+	files := make([]string, len(calls))
 	for i, call := range calls {
-		op, err := prepareTool(ctx, call, search)
+		op, file, err := prepareTool(ctx, call, tools)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid %s tool arguments: %w", call.Name, err)
 		}
-		ops[i] = op
+		ops[i], files[i] = op, file
 	}
 	staged := cloneDraft(current)
 	results := make([]toolResult, len(ops))
@@ -299,7 +384,20 @@ func stageTurn(ctx context.Context, current map[string]string, calls []ToolCall,
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		if err := tools.activity(Activity{Tool: calls[i].Name, File: files[i], State: "start"}); err != nil {
+			return nil, nil, err
+		}
 		result, err := op(staged)
+		// Edits are reported as complete only after the draft commit succeeds.
+		if calls[i].Name != "apply" || err != nil {
+			state := "done"
+			if err != nil || !result.OK {
+				state = "failed"
+			}
+			if activityErr := tools.activity(Activity{Tool: calls[i].Name, File: files[i], State: state, Count: result.findings(), Sources: webSources(result.Results)}); activityErr != nil {
+				return nil, nil, activityErr
+			}
+		}
 		if err != nil {
 			// Do not return reads or success receipts from the rolled-back snapshot.
 			for j := range results {

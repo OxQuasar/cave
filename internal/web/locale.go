@@ -126,6 +126,7 @@ var chineseMessages = map[string]string{
 	"The selected revision was submitted. The live page did not change.":                      "已提交所选版本，审核通过后会更新已发布的页面。",
 	"Saved to your private page.":                                                             "已保存到你的私人主页。",
 	"Draft restarted from the latest live revision. Chats and submitted proposals were kept.": "已从最新发布版本重新创建草稿，并保留了聊天记录和已提交的提案。",
+	"Last AI edit undone. The live page did not change.":                                      "已撤销上次 AI 编辑，线上页面未变更。",
 	"Image added to your draft. Ask AI chat where to use it.":                                 "图片已添加到草稿。可以在 AI 对话中指定图片的使用位置。",
 	"Cave could not complete the request.":                                                    "Cave 未能完成请求。",
 	"This item does not exist or is not available to you.":                                    "此内容不存在，或你没有访问权限。",

@@ -52,7 +52,7 @@ func (s *Store) UploadDraftImage(ctx context.Context, expected Draft, mime strin
 		if _, err := tx.ExecContext(ctx, `INSERT INTO revision_images (page_id,revision_id,name) VALUES ($1,$2,$3)`, p.ID, next, name); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE drafts SET head_id=$3 WHERE page_id=$1 AND user_id=$2`, p.ID, d.UserID, next)
+		_, err = tx.ExecContext(ctx, `UPDATE drafts SET head_id=$3, ai_undo_id=NULL WHERE page_id=$1 AND user_id=$2`, p.ID, d.UserID, next)
 		return err
 	})
 }

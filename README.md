@@ -36,6 +36,9 @@ Anyone can read **Forum**. Signed-in members can publish plain-text posts, comme
 
 Only paste a token into a Cave instance you trust. Cave keeps credentials in server memory, not in the database or chat history. It does not refresh Codex tokens. Paste a fresh token after expiry, sign-out, or restart. Do not capture credential form bodies in proxies or observability tools.
 
+The chat activity line shows tools as they run. Chat can search the draft and statically check links and assets without executing page code. **Undo last AI edit** restores the draft from before the last editing run, including multi-step edits. It does not unpublish or withdraw submitted proposals. Uploads and paired-agent edits clear the undo point.
+
+Optionally set `CAVE_BRAVE_SEARCH_KEY` in the Compose environment (or the server’s `/etc/cave/app.env`) to enable **Search the web**. Only the separate public keyword field is sent to Brave, not the rest of the message or draft. Cave limits this to one search per message, 10 per member and 100 site-wide per UTC day. Leave the key unset to disable the tool.
 
 To run a second branch alongside this one, give it distinct ports and a separate Compose project name:
 

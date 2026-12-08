@@ -10,11 +10,11 @@ import (
 	"github.com/OxQuasar/cave/internal/draft"
 )
 
-const draftColumns = `page_id::text, user_id::text, base_id::text, head_id::text`
+const draftColumns = `page_id::text, user_id::text, base_id::text, head_id::text, ai_undo_id IS NOT NULL, ai_undo_epoch`
 
 func scanDraft(row scanner) (Draft, error) {
 	var d Draft
-	err := row.Scan(&d.PageID, &d.UserID, &d.BaseID, &d.HeadID)
+	err := row.Scan(&d.PageID, &d.UserID, &d.BaseID, &d.HeadID, &d.CanUndoAI, &d.undoEpoch)
 	return d, err
 }
 
@@ -41,7 +41,7 @@ func (s *Store) RestartDraft(ctx context.Context, pageID, userID, expectedHead s
 		if err != nil {
 			return Draft{}, err
 		}
-		d, err := scanDraft(tx.QueryRowContext(ctx, `UPDATE drafts SET base_id = $4, head_id = $4
+		d, err := scanDraft(tx.QueryRowContext(ctx, `UPDATE drafts SET base_id = $4, head_id = $4, ai_undo_id = NULL
 			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id <> $4
 			RETURNING `+draftColumns, pageID, userID, expectedHead, p.LiveID))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -67,7 +67,9 @@ func encodeFiles(files map[string]string) ([]byte, error) {
 	return json.Marshal(files)
 }
 
-func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]string) (Revision, error) {
+// CommitAIEdit saves a batch and remembers the head from before the run.
+// Only the first changed batch replaces the undo point.
+func (s *Store) CommitAIEdit(ctx context.Context, d Draft, files map[string]string, first bool) (Revision, error) {
 	body, err := encodeFiles(files)
 	if err != nil {
 		return Revision{}, err
@@ -77,13 +79,18 @@ func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]strin
 		if err != nil {
 			return Revision{}, err
 		}
+		if d.BaseID != p.LiveID {
+			return Revision{}, ErrConflict
+		}
 		r := Revision{PageID: p.ID}
 		if err := tx.QueryRowContext(ctx, `INSERT INTO revisions (page_id, author_id, files)
 			VALUES ($1, $2, $3::jsonb) RETURNING id::text`, p.ID, d.UserID, string(body)).Scan(&r.ID); err != nil {
 			return Revision{}, err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE drafts SET head_id = $5
-			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id = $4`, p.ID, d.UserID, d.HeadID, d.BaseID, r.ID)
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET head_id = $5,
+				ai_undo_id = CASE WHEN $6::boolean THEN head_id ELSE ai_undo_id END
+			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id = $4 AND ai_undo_epoch = $7`,
+			p.ID, d.UserID, d.HeadID, d.BaseID, r.ID, first, d.undoEpoch)
 		if err := changed(result, err, ErrConflict); err != nil {
 			return Revision{}, err
 		}
@@ -95,6 +102,26 @@ func (s *Store) CommitDraft(ctx context.Context, d Draft, files map[string]strin
 			return Revision{}, err
 		}
 		return r, nil
+	})
+}
+
+// UndoAIEdit rewinds only the draft head the user saw. No live page or pinned
+// proposal changes, and a newer edit in another tab cannot be overwritten.
+func (s *Store) UndoAIEdit(ctx context.Context, d Draft) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		p, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePin)
+		if err != nil {
+			return err
+		}
+		if d.BaseID != p.LiveID {
+			return ErrConflict
+		}
+		// An older AI run may still hold the revision we're restoring. The
+		// epoch prevents that run from committing after this rewind.
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET head_id = ai_undo_id, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
+			WHERE page_id = $1 AND user_id = $2 AND head_id = $3 AND base_id = $4 AND ai_undo_id IS NOT NULL`,
+			d.PageID, d.UserID, d.HeadID, d.BaseID)
+		return changed(result, err, ErrConflict)
 	})
 }
 
@@ -118,7 +145,7 @@ func lockDraft(ctx context.Context, tx *sql.Tx, expected Draft) (Draft, error) {
 	if err != nil {
 		return Draft{}, lookupError(err)
 	}
-	if d != expected {
+	if d.BaseID != expected.BaseID || d.HeadID != expected.HeadID {
 		return Draft{}, ErrConflict
 	}
 	return d, nil
@@ -231,7 +258,7 @@ func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
 		if err := publish(ctx, tx, d.PageID, d.BaseID, d.HeadID); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE drafts SET base_id = head_id WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET base_id = head_id, ai_undo_id = NULL WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
 		return changed(result, err, ErrConflict)
 	})
 }

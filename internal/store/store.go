@@ -38,7 +38,11 @@ type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string
 	Hidden                                                   bool
 }
-type Draft struct{ PageID, UserID, BaseID, HeadID string }
+type Draft struct {
+	PageID, UserID, BaseID, HeadID string
+	CanUndoAI                      bool
+	undoEpoch                      int64
+}
 type Revision struct {
 	ID, PageID string
 	Files      map[string]string

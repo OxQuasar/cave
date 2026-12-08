@@ -19,7 +19,6 @@
 .community-draft { border-top: 2px solid var(--rule); padding-top: 1rem; }
 .community-draft > p { margin-bottom: .65rem; color: var(--muted); }
 .community-draft .preview { margin-block: .65rem; }
-.chat-dock .link-button { display: inline; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; }
 @media (min-width: 68rem) { .community-editing:has(.chat-dock[open]) { padding-right: 25rem; } }
 @media (width < 68rem) { .community-editing .chat-dock[open] { inset-block-start: 11rem; } }
 @media (max-width: 33rem) { .community-editing .chat-dock[open] { inset-block-start: 13rem; } }

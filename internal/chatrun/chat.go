@@ -31,6 +31,7 @@ type Service struct {
 	// Default serves members without their own credential; nil turns it off.
 	Default     ai.Provider
 	PreviewLink func(pageID, revisionID string) string
+	WebSearch   func(context.Context, string) ([]ai.WebResult, error)
 	Log         *slog.Logger
 }
 
@@ -39,9 +40,13 @@ type Service struct {
 // provider is the member's own credential, labelled by source in the usage
 // log; nil selects the default provider.
 func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string) {
-	prompt, err := readPrompt(w, r)
+	prompt, query, err := readPrompt(w, r)
 	if err != nil {
-		http.Error(w, "Enter a valid prompt of up to 4000 characters", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if query != "" && s.WebSearch == nil {
+		http.Error(w, "Public web search is not configured on this Cave server.", http.StatusPreconditionFailed)
 		return
 	}
 	own := provider != nil
@@ -100,11 +105,13 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		}
 		return s.PreviewLink(pageID, revisionID)
 	}
+	first := true
 	commit := func(files map[string]string) error {
-		next, err := s.Store.CommitDraft(ctx, d, files)
+		next, err := s.Store.CommitAIEdit(ctx, d, files, first)
 		if err != nil {
 			return err
 		}
+		first = false
 		d.HeadID = next.ID
 		return stream.send("preview_updated", struct {
 			URL        string `json:"url"`
@@ -114,6 +121,21 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	metered := meter{Provider: provider, record: func(usage ai.Usage) {
 		s.recordUsage(ctx, stream, t, u.ID, source, usage)
 	}}
+	options := ai.RunOptions{Images: images, Activity: func(activity ai.Activity) error {
+		return stream.send("activity", activity)
+	}}
+	if query != "" {
+		options.WebSearch = func(ctx context.Context) ([]ai.WebResult, error) {
+			if err := s.Store.ReserveWebSearch(ctx, u.ID); err != nil {
+				if errors.Is(err, store.ErrWebSearchLimit) {
+					return nil, store.ErrWebSearchLimit
+				}
+				s.logger().Warn("web search quota unavailable", "thread", t.ID)
+				return nil, errors.New("web search quota is unavailable")
+			}
+			return s.WebSearch(ctx, query)
+		}
+	}
 	var visible strings.Builder
 	_, err = ai.Run(ctx, metered, messages, rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
@@ -123,7 +145,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		}
 		visible.WriteString(text)
 		return nil
-	})
+	}, options)
 	if text := visible.String(); ctx.Err() == nil && strings.TrimSpace(text) != "" {
 		if err != nil {
 			text += "\n\n[Run interrupted.]"
@@ -195,23 +217,28 @@ func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Th
 	}
 }
 
-func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {
+func readPrompt(w http.ResponseWriter, r *http.Request) (string, string, error) {
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 	d.DisallowUnknownFields()
 	var body struct {
-		Prompt string `json:"prompt"`
+		Prompt   string `json:"prompt"`
+		WebQuery string `json:"web_query"`
 	}
+	invalid := errors.New("Enter a valid prompt of up to 4000 characters.")
 	if err := d.Decode(&body); err != nil {
-		return "", err
+		return "", "", invalid
 	}
 	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
-		return "", errors.New("unexpected JSON after prompt")
+		return "", "", invalid
 	}
-	p := strings.TrimSpace(body.Prompt)
+	p, query := strings.TrimSpace(body.Prompt), strings.TrimSpace(body.WebQuery)
 	if p == "" || strings.ContainsRune(p, 0) || utf8.RuneCountInString(p) > maxPrompt {
-		return "", errors.New("invalid prompt")
+		return "", "", invalid
 	}
-	return p, nil
+	if query != "" && !ai.PublicQuery(query) {
+		return "", "", errors.New("Enter short public search keywords, not a URL.")
+	}
+	return p, query, nil
 }
 
 // modelHistory keeps the newest transcript entries, up to 40 messages and
@@ -262,6 +289,8 @@ func runError(err error) string {
 	switch {
 	case errors.Is(err, store.ErrCapReached):
 		return "You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings."
+	case errors.Is(err, ai.ErrSearchSkipped):
+		return "The AI did not run your requested web search."
 	case errors.Is(err, store.ErrConflict):
 		return "A run is active or the draft changed. Reload the editor and try again."
 	case errors.Is(err, context.DeadlineExceeded):

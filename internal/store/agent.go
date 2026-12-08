@@ -193,7 +193,7 @@ func (s *Store) FinishAgentTurn(ctx context.Context, token []byte, turnID, base 
 				return "", err
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO drafts (page_id,user_id,base_id,head_id) VALUES ($1,$2,$3,$4)
-				ON CONFLICT (page_id,user_id) DO UPDATE SET head_id = EXCLUDED.head_id`,
+				ON CONFLICT (page_id,user_id) DO UPDATE SET head_id = EXCLUDED.head_id, ai_undo_id = NULL`,
 				p.ID, p.OwnerID, d.BaseID, result)
 			if err != nil {
 				return "", err

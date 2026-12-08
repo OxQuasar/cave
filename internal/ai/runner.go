@@ -26,13 +26,39 @@ const (
 // It does not modify files or history. Cave's commit callback receives its own
 // snapshot and must capture ctx for the save against the authorized draft revision.
 // Previously committed turns remain committed if a later turn fails.
-func Run(ctx context.Context, provider Provider, history []Message, files map[string]string, commit func(map[string]string) error, onText func(string) error) (string, error) {
-	return run(ctx, provider, history, files, commit, onText, func(ctx context.Context, query string) ([]imageMatch, error) {
+func Run(ctx context.Context, provider Provider, history []Message, files map[string]string, commit func(map[string]string) error, onText func(string) error, options RunOptions) (string, error) {
+	return run(ctx, provider, history, files, commit, onText, options, func(ctx context.Context, query string) ([]imageMatch, error) {
 		return searchCommons(ctx, query, commonsClient)
 	})
 }
 
-func run(ctx context.Context, provider Provider, history []Message, files map[string]string, commit func(map[string]string) error, onText func(string) error, findImages imageSearch) (string, error) {
+type Activity struct {
+	Tool    string      `json:"tool"`
+	State   string      `json:"state"`
+	File    string      `json:"file,omitempty"`
+	Count   int         `json:"count"`
+	Sources []WebResult `json:"sources,omitempty"`
+}
+
+// ErrSearchSkipped distinguishes a finished model response from an opted-in
+// search the model did not attempt.
+var ErrSearchSkipped = errors.New("the AI did not run your requested web search")
+
+type RunOptions struct {
+	Images []string
+	// Bound to public keywords supplied by the user, not to model arguments.
+	WebSearch func(context.Context) ([]WebResult, error)
+	Activity  func(Activity) error
+}
+
+type runTools struct {
+	images       []string
+	searchImages imageSearch
+	searchWeb    func(context.Context) ([]WebResult, error)
+	activity     func(Activity) error
+}
+
+func run(ctx context.Context, provider Provider, history []Message, files map[string]string, commit func(map[string]string) error, onText func(string) error, opts RunOptions, findImages imageSearch) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -55,6 +81,25 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		}
 		searches++
 		return findImages(ctx, query)
+	}
+
+	activity := opts.Activity
+	if activity == nil {
+		activity = func(Activity) error { return nil }
+	}
+	tools := runTools{images: opts.Images, searchImages: search, activity: activity}
+	defs, system := draftTools, draftPrompt
+	var searched bool
+	if opts.WebSearch != nil {
+		defs = append(append([]ToolDef(nil), defs...), webSearchTool)
+		system += " The user explicitly supplied public search keywords for this message. Call web_search before editing or answering, then cite relevant links."
+		tools.searchWeb = func(ctx context.Context) ([]WebResult, error) {
+			if searched {
+				return nil, errors.New("public web search already ran for this message")
+			}
+			searched = true
+			return opts.WebSearch(ctx)
+		}
 	}
 
 	for round := 0; round < maxRounds; round++ {
@@ -83,7 +128,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 			}
 			return streamErr
 		}
-		turn, err := provider.Turn(ctx, Request{System: draftPrompt, Messages: messages, Tools: draftTools, OnText: emit})
+		turn, err := provider.Turn(ctx, Request{System: system, Messages: messages, Tools: defs, OnText: emit})
 		if streamErr != nil {
 			return "", streamErr
 		}
@@ -102,6 +147,9 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		}
 		visible.WriteString(turn.Text)
 		if len(turn.Calls) == 0 {
+			if opts.WebSearch != nil && !searched {
+				return visible.String(), ErrSearchSkipped
+			}
 			return visible.String(), ctx.Err()
 		}
 		if round == maxRounds-1 {
@@ -110,7 +158,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		if err := validateCalls(turn.Calls); err != nil {
 			return "", err
 		}
-		staged, results, err := stageTurn(ctx, current, turn.Calls, search)
+		staged, results, err := stageTurn(ctx, current, turn.Calls, tools)
 		if err != nil {
 			return "", err
 		}
