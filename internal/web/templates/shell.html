@@ -105,12 +105,14 @@
     <h2 id="credentials-heading">{{$.Lang.T "Chat credentials" "聊天凭据"}}</h2>
     {{if .Data.OwnOpenAI}}
       <p role="status">{{$.Lang.T "Your OpenAI API key is set for this session." "本次登录已配置 OpenAI API 密钥。"}}</p>
+    {{else if .Data.OwnAnthropic}}
+      <p role="status">{{$.Lang.T "Your Anthropic API key is set for this session." "本次登录已配置 Anthropic API 密钥。"}}</p>
     {{else if .Data.CodexActive}}
       <p role="status">{{$.Lang.T "Using your Codex access token for this session." "本次登录正在使用你的 Codex 访问令牌。"}}</p>
     {{else if .Data.CodexExpired}}
       <p role="status">{{$.Lang.T "Your Codex access token expired. Replace or remove it to resume chat." "Codex 访问令牌已过期。请更换或移除令牌，以恢复聊天。"}}</p>
     {{else if eq .Data.AIProfile "off"}}
-      <p role="status">{{$.Lang.T "No AI credential connected. Add a Codex token or OpenAI API key to chat." "尚未连接 AI。添加 Codex 令牌或 OpenAI API 密钥后即可聊天。"}}</p>
+      <p role="status">{{$.Lang.T "No AI credential connected. Add an API key or Codex token to chat." "尚未连接 AI。添加 API 密钥或 Codex 令牌后即可聊天。"}}</p>
     {{else if eq .Data.AIProfile "fake"}}
       <p role="status">{{$.Lang.T "Cave demo is on. It returns canned replies until you add your own credential." "当前为 Cave 演示模式。添加自己的凭据前，聊天会使用预设回复。"}}</p>
     {{else}}
@@ -129,14 +131,26 @@
     {{end}}
     <hr>
     <h3>{{$.Lang.T "Bring your own OpenAI API key" "使用自己的 OpenAI API 密钥"}}</h3>
-    <p>{{$.Lang.T "With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account, not Cave’s credits. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥。"}}</p>
-    <p id="api-key-help">{{$.Lang.T "Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any Codex token for this session and does not call OpenAI." "密钥保存在服务器内存中，移除密钥、退出登录、会话过期或重启服务时会清除。保存密钥会替换本次登录的 Codex 令牌，保存时不会调用 OpenAI。"}}</p>
+    <p>{{$.Lang.T "With a key set, chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥。"}}</p>
+    <p id="api-key-help">{{$.Lang.T "Cave keeps the key in server memory until you remove it, sign out, your session expires, or the server restarts. Saving a key replaces any other credential for this session and does not call OpenAI." "密钥保存在服务器内存中，移除密钥、退出登录、会话过期或重启服务时会清除。保存密钥会替换本次登录的其他凭据，保存时不会调用 OpenAI。"}}</p>
     <form class="stack" method="post" action="{{.Data.CredentialAction "/openai-key"}}" autocomplete="off">
       <label>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}} <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
       <div><button type="submit">{{if .Data.OwnOpenAI}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if .Data.OwnOpenAI}}
       <form class="key-removal" method="post" action="{{.Data.CredentialAction "/openai-key/remove"}}">
+        <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
+      </form>
+    {{end}}
+    <hr>
+    <h3>{{$.Lang.T "Bring your own Anthropic API key" "使用自己的 Anthropic API 密钥"}}</h3>
+    <p id="anthropic-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to Anthropic, and usage goes to your Anthropic API account. Use a key from the Claude Console, not a Claude sign-in token. Cave keeps it in server memory like an OpenAI key, and saving it replaces any other credential for this session." "编辑所需的聊天上下文和草稿内容会发送至 Anthropic，费用计入你的 Anthropic API 账户。请使用 Claude Console 生成的密钥，不要使用 Claude 登录令牌。密钥与 OpenAI 密钥一样仅保存在服务器内存中，保存后会替换本次登录的其他凭据。"}}</p>
+    <form class="stack" method="post" action="{{.Data.CredentialAction "/anthropic-key"}}" autocomplete="off">
+      <label>{{$.Lang.T "Anthropic API key" "Anthropic API 密钥"}} <input type="password" name="anthropic_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="anthropic-key-help" required></label>
+      <div><button type="submit">{{if .Data.OwnAnthropic}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
+    </form>
+    {{if .Data.OwnAnthropic}}
+      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/anthropic-key/remove"}}">
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
     {{end}}

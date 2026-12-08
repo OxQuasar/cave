@@ -10,24 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"time"
 )
-
-// HTTPProvider speaks SiliconFlow CN Messages ("messages") or Chat Completions
-// ("chat"), OpenRouter ("openrouter"), or OpenAI ("responses"). URL must be
-// trusted (HTTPS, or HTTP loopback fixtures). Codex requests omit MaxTokens.
-type HTTPProvider struct {
-	Client                    *http.Client
-	URL, Key, Model, Protocol string
-	MaxTokens                 int
-	OpenRouterUpstream        string // Optional OpenRouter upstream provider slug to pin.
-	codex                     bool
-	codexAccount              string
-}
-
-var _ Provider = HTTPProvider{}
 
 // HTTPStatusError deliberately omits the upstream body and headers.
 type HTTPStatusError struct{ Code int }
@@ -40,61 +25,52 @@ const (
 	maxRequest     = 1 << 20
 )
 
-func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(string) error) (Turn, error) {
+// checkRequest validates what every provider sends before any network call.
+func checkRequest(ctx context.Context, key, model string, req Request) error {
 	if err := ctx.Err(); err != nil {
-		return Turn{}, err
+		return err
 	}
-	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" || (p.MaxTokens <= 0 && !p.codex) {
-		return Turn{}, errors.New("AI HTTP provider requires a key, model and positive token limit")
+	if strings.TrimSpace(key) == "" || strings.TrimSpace(model) == "" {
+		return errors.New("AI provider requires a key and model")
 	}
-	if len(messages) == 0 {
-		return Turn{}, errors.New("AI HTTP provider requires message history")
+	if len(req.Messages) == 0 {
+		return errors.New("AI provider requires message history")
 	}
-	if err := checkHistory(messages); err != nil {
-		return Turn{}, err
-	}
-	params := map[string]any{"model": p.Model, "stream": true}
-	switch p.Protocol {
-	case "messages":
-		params["max_tokens"] = p.MaxTokens
-		encodeMessages(params, messages)
-	case "chat", "openrouter":
-		params["max_tokens"] = p.MaxTokens
-		encodeChat(params, messages, p.Protocol, p.OpenRouterUpstream)
-	case "responses":
-		p.encodeResponses(params, messages)
-	default:
-		return Turn{}, errors.New("unknown AI HTTP provider protocol")
-	}
+	return checkHistory(req.Messages)
+}
+
+// openStream posts one JSON request and returns the SSE body. The URL must be
+// trusted (HTTPS, or HTTP on loopback for fixtures). It never follows
+// redirects or replays a request, and never returns upstream error bodies,
+// which may contain credentials or draft text.
+func openStream(ctx context.Context, client *http.Client, url string, header http.Header, params map[string]any) (io.ReadCloser, error) {
 	var body bytes.Buffer
 	enc := json.NewEncoder(&body)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(params); err != nil {
-		return Turn{}, fmt.Errorf("encode AI provider request: %w", err)
+		return nil, fmt.Errorf("encode AI provider request: %w", err)
 	}
 	if body.Len() > maxRequest {
-		return Turn{}, errors.New("encoded AI provider request exceeds the byte limit")
+		return nil, errors.New("encoded AI provider request exceeds the byte limit")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL, bytes.NewReader(body.Bytes()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body.Bytes()))
 	if err != nil || req.URL.Hostname() == "" || req.URL.User != nil || req.URL.Fragment != "" {
-		return Turn{}, errors.New("invalid AI provider endpoint URL")
+		return nil, errors.New("invalid AI provider endpoint URL")
 	}
 	if req.URL.Scheme != "https" {
 		ip, _ := netip.ParseAddr(req.URL.Hostname())
 		if req.URL.Scheme != "http" || !ip.IsLoopback() {
-			return Turn{}, errors.New("AI provider endpoint requires HTTPS (except loopback fixtures)")
+			return nil, errors.New("AI provider endpoint requires HTTPS (except loopback fixtures)")
 		}
 	}
 	req.GetBody = nil // Do not allow net/http to replay a paid request body.
-	req.Header.Set("Authorization", "Bearer "+p.Key)
+	for name, values := range header {
+		req.Header[name] = values
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	if p.codex && p.codexAccount != "" {
-		req.Header.Set("ChatGPT-Account-ID", p.codexAccount)
-	}
-	client := http.DefaultClient
-	if p.Client != nil {
-		client = p.Client
+	if client == nil {
+		client = http.DefaultClient
 	}
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -103,23 +79,13 @@ func (p HTTPProvider) Turn(ctx context.Context, messages []Message, onText func(
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return Turn{}, fmt.Errorf("AI provider request: %w", err)
+		return nil, fmt.Errorf("AI provider request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		// Do not return response bodies, which may contain credentials or draft text.
-		return Turn{}, &HTTPStatusError{Code: resp.StatusCode}
+		resp.Body.Close()
+		return nil, &HTTPStatusError{Code: resp.StatusCode}
 	}
-	state := streamState{ctx: ctx, onText: onText}
-	sse := newSSE(resp.Body)
-	switch p.Protocol {
-	case "messages":
-		return streamMessages(sse, &state)
-	case "responses":
-		return streamResponses(sse, &state)
-	default:
-		return streamChat(sse, &state, p.Protocol == "openrouter")
-	}
+	return resp.Body, nil
 }
 
 type sseReader struct {
@@ -179,10 +145,9 @@ func (r *sseReader) next(ctx context.Context) (event, data string, err error) {
 }
 
 type streamState struct {
-	ctx       context.Context
-	onText    func(string) error
-	text      strings.Builder
-	reasoning bool
+	ctx    context.Context
+	onText func(string) error
+	text   strings.Builder
 }
 
 func (s *streamState) emit(delta string) error {
@@ -199,8 +164,8 @@ func (s *streamState) emit(delta string) error {
 	return nil
 }
 
-func (s *streamState) finish(usage *Usage, calls []ToolCall, toolStop, normalStop bool) (Turn, error) {
-	// Finalized usage can still be settled if output was invalid or hit its cap.
+func (s *streamState) finish(usage *Usage, calls []ToolCall, replay []json.RawMessage, toolStop, normalStop bool) (Turn, error) {
+	// Reported usage is kept even if output was invalid or hit its cap.
 	failed := Turn{Usage: usage}
 	if err := s.ctx.Err(); err != nil {
 		return failed, err
@@ -208,13 +173,14 @@ func (s *streamState) finish(usage *Usage, calls []ToolCall, toolStop, normalSto
 	if !(toolStop && len(calls) > 0 || normalStop && len(calls) == 0) {
 		return failed, errors.New("AI provider stopped without a complete text or tool turn")
 	}
-	if s.reasoning && len(calls) > 0 {
-		return failed, errors.New("AI provider returned reasoning with tools; this profile must disable reasoning for tool replay")
-	}
 	if err := validateCalls(calls); err != nil {
 		return failed, err
 	}
-	return Turn{Text: s.text.String(), Calls: calls, Usage: usage}, nil
+	turn := Turn{Text: s.text.String(), Calls: calls, Usage: usage}
+	if len(calls) > 0 {
+		turn.replay = replay
+	}
+	return turn, nil
 }
 
 func readEvent(data string, dst any) error {
@@ -227,49 +193,10 @@ func readEvent(data string, dst any) error {
 
 func present(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "null" }
 
-func normalizedUsage(input, output *int64, cost string) *Usage {
-	u := Usage{PromptTokens: -1, CompletionTokens: -1, Cost: cost}
-	if input != nil && *input >= 0 {
-		u.PromptTokens = *input
+// tokenCount accepts only a reported, non-negative count.
+func tokenCount(n *int64) (int64, bool) {
+	if n == nil || *n < 0 {
+		return 0, false
 	}
-	if output != nil && *output >= 0 {
-		u.CompletionTokens = *output
-	}
-	if cost == "" && (u.PromptTokens < 0 || u.CompletionTokens < 0) {
-		return nil
-	}
-	return &u
-}
-
-// decimalCost never rounds through a float. JSON validates the number grammar;
-// bound exponent expansion and turn scientific notation into a plain decimal.
-func decimalCost(raw json.RawMessage) string {
-	s := string(raw)
-	if len(s) == 0 || len(s) > 128 || s[0] < '0' || s[0] > '9' || !json.Valid(raw) {
-		return ""
-	}
-	i := strings.IndexAny(s, "eE")
-	if i < 0 {
-		return s
-	}
-	shift, err := strconv.Atoi(s[i+1:])
-	if err != nil || shift < -128 || shift > 128 {
-		return ""
-	}
-	whole, frac, _ := strings.Cut(s[:i], ".")
-	digits := whole + frac
-	point := len(whole) + shift
-	if point <= 0 {
-		return "0." + strings.Repeat("0", -point) + digits
-	}
-	if point >= len(digits) {
-		s = digits + strings.Repeat("0", point-len(digits))
-	} else {
-		s = digits[:point] + "." + digits[point:]
-	}
-	s = strings.TrimLeft(s, "0")
-	if s == "" || s[0] == '.' {
-		s = "0" + s
-	}
-	return s
+	return *n, true
 }

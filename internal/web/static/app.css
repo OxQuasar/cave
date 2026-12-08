@@ -110,6 +110,7 @@ hr { margin: 1.3rem 0; border: 0; border-top: 1px solid var(--border); }
 main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > h3 + p { margin-top: .65rem; }
 .notice { padding: .35rem .65rem; border-left: 3px solid var(--accent); background: var(--surface); }
 .warning { color: var(--caution); }
+.chat-usage { margin: .2rem 0 0; color: var(--muted); font: .78rem/1.4 var(--mono); }
 .badge { display: inline-block; margin-inline-start: .35rem; border: 1px solid var(--border); padding: .08rem .4rem; color: var(--muted); font: normal .76rem/1.3 var(--sans); }
 .editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 1rem 0; align-items: start; }
 .editor-grid section { min-width: 0; }

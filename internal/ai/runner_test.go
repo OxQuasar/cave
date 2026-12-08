@@ -10,11 +10,9 @@ import (
 	"testing"
 )
 
-type providerFunc func(context.Context, []Message, func(string) error) (Turn, error)
+type providerFunc func(context.Context, Request) (Turn, error)
 
-func (p providerFunc) Turn(ctx context.Context, m []Message, cb func(string) error) (Turn, error) {
-	return p(ctx, m, cb)
-}
+func (p providerFunc) Turn(ctx context.Context, req Request) (Turn, error) { return p(ctx, req) }
 
 func mkCall(id, name, input string) ToolCall {
 	return ToolCall{ID: id, Name: name, Input: json.RawMessage(input)}
@@ -68,16 +66,20 @@ func TestRunAtomicTurnAndReplay(t *testing.T) {
 		mkCall("peek", "read", `{"path":"index.html","offset":4,"limit":5}`),
 	}
 	rounds, commits := 0, 0
-	p := providerFunc(func(ctx context.Context, history []Message, out func(string) error) (Turn, error) {
+	p := providerFunc(func(ctx context.Context, req Request) (Turn, error) {
 		rounds++
+		history, out := req.Messages, req.OnText
+		if req.System != draftPrompt || len(req.Tools) != len(draftTools) {
+			t.Fatal("request lacks the draft system prompt or tools")
+		}
 		if rounds == 1 {
 			return Turn{Text: "Working. ", Calls: calls}, out("Working. ")
 		}
-		if rounds != 2 || commits != 1 || len(history) != 6 || history[2].Role != "assistant" || history[2].Content != "Working. " {
+		if rounds != 2 || commits != 1 || len(history) != 5 || history[1].Role != "assistant" || history[1].Content != "Working. " {
 			t.Fatalf("unexpected replay: %+v (commits: %d)", history, commits)
 		}
 		want := []string{`{"ok":true}`, `{"ok":true,"files":["a/a.js","index.html"]}`, `{"ok":true,"content":"after"}`}
-		for i, result := range history[3:] {
+		for i, result := range history[2:] {
 			if result.Role != "tool" || result.ToolCallID != calls[i].ID || result.Content != want[i] {
 				t.Fatalf("unexpected result: %+v", result)
 			}
@@ -112,7 +114,7 @@ func TestRunRejectsMalformedWholeTurn(t *testing.T) {
 		mkCall("b", "apply", `{"changes":[{"op":"remove","path":"index.html"}]}`),
 	} {
 		t.Run(bad.Name+"/"+string(bad.Input), func(t *testing.T) {
-			p := providerFunc(func(context.Context, []Message, func(string) error) (Turn, error) {
+			p := providerFunc(func(context.Context, Request) (Turn, error) {
 				return Turn{Calls: []ToolCall{mkCall("a", "apply", draftWrite), bad}}, nil
 			})
 			files := map[string]string{"index.html": "original"}
@@ -132,12 +134,12 @@ func TestRunRollsBackFailedExactMatch(t *testing.T) {
 			mkCall("third", "read", `{"path":"index.html"}`),
 		}
 		rounds := 0
-		p := providerFunc(func(_ context.Context, h []Message, _ func(string) error) (Turn, error) {
+		p := providerFunc(func(_ context.Context, req Request) (Turn, error) {
 			rounds++
 			if rounds == 1 {
 				return Turn{Calls: calls}, nil
 			}
-			for i, m := range h[3:] {
+			for i, m := range req.Messages[2:] {
 				if m.ToolCallID != calls[i].ID || !strings.Contains(m.Content, `"ok":false`) {
 					t.Fatalf("bad rollback receipt: %+v", m)
 				}
@@ -158,8 +160,9 @@ func TestRunCancellationAndNoRetry(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			var calls int
-			p := providerFunc(func(got context.Context, _ []Message, out func(string) error) (Turn, error) {
+			p := providerFunc(func(got context.Context, req Request) (Turn, error) {
 				calls++
+				out := req.OnText
 				if got != ctx {
 					t.Fatal("provider received the wrong context")
 				}
@@ -193,7 +196,7 @@ func TestRunCancellationAndNoRetry(t *testing.T) {
 
 func TestRunBoundsAndCommitIsolation(t *testing.T) {
 	rounds, commits := 0, 0
-	p := providerFunc(func(_ context.Context, _ []Message, _ func(string) error) (Turn, error) {
+	p := providerFunc(func(context.Context, Request) (Turn, error) {
 		rounds++
 		return Turn{Calls: []ToolCall{mkCall("a", "apply", fmt.Sprintf(`{"changes":[{"op":"write","path":"index.html","content":"%d"}]}`, rounds))}}, nil
 	})

@@ -1,0 +1,320 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	antStart       = `{"type":"message_start","message":{"content":[],"stop_reason":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":3000,"cache_read_input_tokens":0,"output_tokens":1}}}`
+	antThinking    = `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`
+	antThinkDelta  = `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Plan <the> edit."}}`
+	antSignature   = `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-abc"}}`
+	antStop0       = `{"type":"content_block_stop","index":0}`
+	antToolStart   = `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"cave-write","name":"apply","input":{}}}`
+	antToolArg1    = `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"changes\":[{"}}`
+	antToolArg2    = `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"op\":\"write\",\"path\":\"index.html\",\"content\":\"new\"}]}"}}`
+	antStop1       = `{"type":"content_block_stop","index":1}`
+	antToolFinish  = `{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":18}}`
+	antMessageStop = `{"type":"message_stop"}`
+)
+
+func sendFrames(w io.Writer, chunks ...string) {
+	for _, chunk := range chunks {
+		fmt.Fprintf(w, "data: %s\n\n", chunk)
+	}
+}
+
+func decodeRequest(t *testing.T, r *http.Request) map[string]any {
+	t.Helper()
+	var data map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		t.Errorf("decode request: %v", err)
+	}
+	return data
+}
+
+func anthropicFixture(srv *httptest.Server) AnthropicProvider {
+	p := Anthropic("test-key")
+	p.Client, p.URL, p.Model, p.MaxTokens = srv.Client(), srv.URL, "fixture", 1000
+	return p
+}
+
+// recordUsage wraps a provider to collect the usage of every call.
+func recordUsage(p Provider, usages *[]Usage) Provider {
+	return providerFunc(func(ctx context.Context, req Request) (Turn, error) {
+		turn, err := p.Turn(ctx, req)
+		if turn.Usage != nil {
+			*usages = append(*usages, *turn.Usage)
+		}
+		return turn, err
+	})
+}
+
+func runDraft(t *testing.T, p Provider) (string, int, []string, error) {
+	t.Helper()
+	commits := 0
+	files := map[string]string{"index.html": "original"}
+	var deltas []string
+	text, err := Run(context.Background(), p, userHistory("change index"), files, func(draft map[string]string) error {
+		commits++
+		if draft["index.html"] != "new" {
+			t.Fatalf("bad snapshot: %v", draft)
+		}
+		return nil
+	}, func(s string) error { deltas = append(deltas, s); return nil })
+	if files["index.html"] != "original" {
+		t.Fatal("run changed the caller's files")
+	}
+	return text, commits, deltas, err
+}
+
+func TestAnthropicFullRun(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := decodeRequest(t, r)
+		if r.Header.Get("X-Api-Key") != "test-key" || r.Header.Get("Anthropic-Version") != anthropicVersion || r.Header.Get("Authorization") != "" ||
+			r.Header.Get("Accept") != "text/event-stream" || data["model"] != "fixture" || data["max_tokens"] != float64(1000) || data["stream"] != true {
+			t.Error("wrong Anthropic headers or common options")
+		}
+		system := data["system"].([]any)[0].(map[string]any)
+		if !strings.Contains(system["text"].(string), "Cave webpage draft") || system["cache_control"] == nil ||
+			data["output_config"].(map[string]any)["effort"] != "medium" || data["thinking"] != nil || len(data["tools"].([]any)) != len(draftTools) {
+			t.Error("system prompt, cache marker, effort or tools missing")
+		}
+		messages := data["messages"].([]any)
+		last := messages[len(messages)-1].(map[string]any)["content"].([]any)
+		if last[len(last)-1].(map[string]any)["cache_control"] == nil {
+			t.Error("conversation is not cached through its newest block")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if requests.Add(1) == 1 {
+			fmt.Fprint(w, ": keepalive\n\nevent: message_start\ndata: ", antStart, "\n\n")
+			sendFrames(w, antThinking, antThinkDelta, antSignature, antStop0, antToolStart, antToolArg1, antToolArg2, antStop1,
+				`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"files","name":"list","input":{}}}`,
+				`{"type":"content_block_stop","index":2}`, antToolFinish, antMessageStop)
+			return
+		}
+		if len(messages) != 3 {
+			t.Errorf("wrong replay length: %d", len(messages))
+			return
+		}
+		assistant, results := messages[1].(map[string]any), messages[2].(map[string]any)
+		blocks, outputs := assistant["content"].([]any), results["content"].([]any)
+		thinking := blocks[0].(map[string]any)
+		call := blocks[1].(map[string]any)
+		input, _ := json.Marshal(call["input"])
+		if assistant["role"] != "assistant" || len(blocks) != 3 || thinking["type"] != "thinking" || thinking["thinking"] != "Plan <the> edit." ||
+			thinking["signature"] != "sig-abc" || call["type"] != "tool_use" || call["id"] != "cave-write" || !strings.Contains(string(input), `"content":"new"`) {
+			t.Errorf("assistant blocks were not replayed verbatim: %+v", blocks)
+		}
+		if results["role"] != "user" || len(outputs) != 2 || outputs[0].(map[string]any)["tool_use_id"] != "cave-write" ||
+			outputs[1].(map[string]any)["content"] != `{"ok":true,"files":["index.html"]}` {
+			t.Errorf("bad tool results: %+v", outputs)
+		}
+		sendFrames(w,
+			`{"type":"message_start","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":3000}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"All "}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done."}}`, antStop0,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`, antMessageStop)
+	}))
+	defer srv.Close()
+	var usages []Usage
+	text, commits, deltas, err := runDraft(t, recordUsage(anthropicFixture(srv), &usages))
+	if err != nil || text != "All done." || len(deltas) != 2 || commits != 1 || requests.Load() != 2 {
+		t.Fatalf("Run = %q, %v; deltas %v, commits %d, requests %d", text, err, deltas, commits, requests.Load())
+	}
+	want := []Usage{{Model: "fixture", Input: 3012, CacheWrite: 3000, Output: 18}, {Model: "fixture", Input: 3020, CacheRead: 3000, Output: 2}}
+	if len(usages) != 2 || usages[0] != want[0] || usages[1] != want[1] {
+		t.Fatalf("usage = %+v; want %+v", usages, want)
+	}
+}
+
+func TestOpenAIFullRun(t *testing.T) {
+	for _, codex := range []bool{false, true} {
+		t.Run(fmt.Sprintf("codex=%v", codex), func(t *testing.T) {
+			p := OpenAI("fixture-key")
+			account := ""
+			if codex {
+				account = "fixture-account"
+				p = OpenAICodex("fixture-oauth-token", account)
+			}
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := decodeRequest(t, r)
+				if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer "+p.Key || body["store"] != false || body["stream"] != true || body["model"] != p.Model {
+					t.Error("invalid common Responses request")
+				}
+				tools, _ := json.Marshal(body["tools"])
+				_, limit := body["max_output_tokens"]
+				_, instructions := body["instructions"]
+				if limit == codex || instructions != codex || r.Header.Get("ChatGPT-Account-ID") != account || !strings.Contains(string(tools), `"strict":false`) {
+					t.Error("invalid auth-specific options")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if requests.Add(1) == 1 {
+					call := map[string]any{"type": "function_call", "call_id": "call_edit", "name": "apply", "arguments": draftWrite}
+					output := []map[string]any{}
+					if codex {
+						output = append(output, map[string]any{"type": "reasoning", "id": "rs_1", "encrypted_content": "opaque", "summary": []any{}})
+					}
+					items, _ := json.Marshal(append(output, call))
+					sendFrames(w, fmt.Sprintf(`{"type":"response.completed","response":{"status":"completed","output":%s,"usage":{"input_tokens":500,"input_tokens_details":{"cached_tokens":400},"output_tokens":30}}}`, items))
+					return
+				}
+				input, _ := json.Marshal(body["input"])
+				s := string(input)
+				if !strings.Contains(s, `"type":"function_call_output"`) || !strings.Contains(s, `"call_id":"call_edit"`) || !strings.Contains(s, `"role":"developer"`) || strings.Contains(s, `"encrypted_content":"opaque"`) != codex {
+					t.Errorf("invalid stateless tool replay: %s", s)
+				}
+				sendFrames(w, `{"type":"response.output_text.delta","delta":"Done."}`,
+					`{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Done."}]}],"usage":{"input_tokens":600,"output_tokens":2}}}`)
+			}))
+			defer srv.Close()
+			p.Client, p.URL = srv.Client(), srv.URL+"/v1/responses"
+			var usages []Usage
+			commits := 0
+			text, err := Run(context.Background(), recordUsage(p, &usages), userHistory("edit this"), map[string]string{"index.html": "old"}, func(files map[string]string) error {
+				commits++
+				return nil
+			}, nil)
+			want := []Usage{{Model: p.Model, Input: 500, CacheRead: 400, Output: 30}, {Model: p.Model, Input: 600, Output: 2}}
+			if err != nil || text != "Done." || commits != 1 || requests.Load() != 2 || len(usages) != 2 || usages[0] != want[0] || usages[1] != want[1] {
+				t.Fatalf("run: %q, commits=%d, requests=%d, usage=%+v, err=%v", text, commits, requests.Load(), usages, err)
+			}
+		})
+	}
+}
+
+func TestAnthropicInvalidTurnNeverCommits(t *testing.T) {
+	prefix := []string{antStart, antThinking, antSignature, antStop0, antToolStart, antToolArg1, antToolArg2, antStop1}
+	for _, test := range []struct {
+		name   string
+		frames []string
+	}{
+		{"missing-message-stop", append(prefix, antToolFinish)},
+		{"missing-block-stop", []string{antStart, antThinking, antStop0, antToolStart, antToolArg1, antToolArg2, antToolFinish, antMessageStop}},
+		{"bad-json", []string{antStart, antThinking, antStop0, antToolStart, antToolArg1, antStop1, antToolFinish, antMessageStop}},
+		{"null-arg-fragment", append(append([]string{}, prefix[:7]...), `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":null}}`, antStop1, antToolFinish, antMessageStop)},
+		{"length", append(prefix, `{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}`, antMessageStop)},
+		{"unknown-block", append(prefix, `{"type":"content_block_start","index":2,"content_block":{"type":"server_tool_use"}}`, `{"type":"content_block_stop","index":2}`, antToolFinish, antMessageStop)},
+		{"text-delta-on-thinking", []string{antStart, antThinking, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"leak"}}`, antStop0}},
+		{"empty-redacted", []string{antStart, `{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking"}}`}},
+		{"unknown-tool", []string{antStart, strings.Replace(antToolStart, `"index":1`, `"index":0`, 1), `{"type":"content_block_stop","index":0}`, antToolFinish, antMessageStop}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.name == "unknown-tool" {
+				test.frames[1] = strings.Replace(test.frames[1], `"apply","input":{}`, `"shell","input":{}`, 1)
+			}
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				sendFrames(w, test.frames...)
+			}))
+			defer srv.Close()
+			_, err := Run(context.Background(), anthropicFixture(srv), userHistory("change"), nil, noCommit(t), func(text string) error {
+				t.Fatalf("unexpected visible text %q", text)
+				return nil
+			})
+			if err == nil || requests.Load() != 1 {
+				t.Fatalf("error %v, requests %d", err, requests.Load())
+			}
+		})
+	}
+}
+
+func TestProviderKeepsUsageOfFailedTurns(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		openAI bool
+		frames []string
+		want   *Usage
+	}{
+		{"anthropic-cut-after-delta", false, []string{antStart, antThinking, antStop0, antToolStart, antToolArg1, antToolArg2, antStop1, antToolFinish},
+			&Usage{Model: "fixture", Input: 3012, CacheWrite: 3000, Output: 18}},
+		{"anthropic-no-output-count", false, []string{`{"type":"message_start","message":{"usage":{"input_tokens":5}}}`}, nil},
+		{"openai-incomplete", true, []string{`{"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":9,"output_tokens":4}}}`},
+			&Usage{Model: "fixture", Input: 9, Output: 4}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sendFrames(w, test.frames...) }))
+			defer srv.Close()
+			var p Provider = anthropicFixture(srv)
+			if test.openAI {
+				o := OpenAI("test-key")
+				o.Client, o.URL, o.Model = srv.Client(), srv.URL, "fixture"
+				p = o
+			}
+			turn, err := p.Turn(context.Background(), Request{Messages: userHistory("change"), Tools: draftTools})
+			if err == nil || len(turn.Calls) != 0 {
+				t.Fatalf("failed turn returned output: %+v, %v", turn, err)
+			}
+			if (turn.Usage == nil) != (test.want == nil) || (turn.Usage != nil && *turn.Usage != *test.want) {
+				t.Fatalf("usage = %+v; want %+v", turn.Usage, test.want)
+			}
+		})
+	}
+}
+
+func TestProvidersDoNotRedirectOrRetry(t *testing.T) {
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		for _, openAI := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d/openai=%v", code, openAI), func(t *testing.T) {
+				var requests atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					requests.Add(1)
+					w.Header().Set("Location", "/never")
+					w.WriteHeader(code)
+				}))
+				defer srv.Close()
+				var p Provider = anthropicFixture(srv)
+				if openAI {
+					o := OpenAI("test-key")
+					o.Client, o.URL = srv.Client(), srv.URL
+					p = o
+				}
+				_, err := p.Turn(context.Background(), Request{Messages: userHistory("change")})
+				var status *HTTPStatusError
+				if !errors.As(err, &status) || status.Code != code || requests.Load() != 1 {
+					t.Fatalf("error %v, requests %d", err, requests.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestProviderCancellation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sendFrames(w, antStart, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"start"}}`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	_, err := anthropicFixture(srv).Turn(ctx, Request{Messages: userHistory("change"), OnText: func(string) error { cancel(); return nil }})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want canceled", err)
+	}
+}
+
+func TestResponsesIncompleteDoesNotExecuteTool(t *testing.T) {
+	for _, tail := range []string{"", `{"type":"response.incomplete","response":{"status":"incomplete"}}`} {
+		frames := `data: {"type":"response.output_item.done","item":{"type":"function_call","status":"completed","name":"apply","call_id":"call_x","arguments":"{}"}}` + "\n\n"
+		if tail != "" {
+			frames += "data: " + tail + "\n\n"
+		}
+		if turn, err := streamResponses(newSSE(strings.NewReader(frames)), &streamState{ctx: context.Background()}); err == nil || len(turn.Calls) != 0 {
+			t.Fatalf("incomplete stream returned a consumable turn: %+v, %v", turn, err)
+		}
+	}
+}

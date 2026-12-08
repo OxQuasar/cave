@@ -64,6 +64,7 @@ type editorView struct {
 	OwnOnly     bool
 	AgentCursor int64
 	ImagePaths  []string
+	Usage       store.ThreadUsage // Of the active chat.
 	aiStatus
 }
 
@@ -155,9 +156,9 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	credential, _ := a.openAIKeys.get(requestSession(r))
+	credential, _ := a.credentials.get(requestSession(r))
 	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: settingsView{aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile}, Origin: a.origin, Agent: agent}})
+		Data: settingsView{aiStatus: aiStatus{AIKind: credential.status(), AIProfile: a.config.DefaultAIProfile}, Origin: a.origin, Agent: agent}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -237,9 +238,13 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		return editorView{}, err
 	}
 	var messages []store.Message
+	var usage store.ThreadUsage
 	if t.ID != "" {
 		// Only callers that resolved this thread by owner can supply it.
 		messages, err = a.store.Messages(ctx, t.ID)
+		if err == nil {
+			usage, err = a.store.ThreadUsage(ctx, t.ID)
+		}
 		if err != nil {
 			return editorView{}, err
 		}
@@ -259,12 +264,12 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
-	credential, selection := a.openAIKeys.get(requestSession(r))
+	credential, selection := a.credentials.get(requestSession(r))
 	return editorView{
 		Lang: requestLanguage(r), Page: p, Draft: d, Threads: threads, Active: t, Messages: messages, ImagePaths: images,
 		Stale: d.BaseID != p.LiveID, Notice: notice, Surface: surface, PagePath: pagePath(p), OwnOnly: ownOnly,
-		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview,
-		AISelection: selection, aiStatus: aiStatus{AIKind: credential.kind(), AIProfile: a.config.DefaultAIProfile},
+		PreviewURL: a.revisionURL(p.ID, d.HeadID), PreviewSite: a.preview, Usage: usage,
+		AISelection: selection, aiStatus: aiStatus{AIKind: credential.status(), AIProfile: a.config.DefaultAIProfile},
 	}, nil
 }
 
@@ -348,9 +353,13 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(p, t.ID, surface), http.StatusSeeOther)
 }
 
-func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == openAIAPIKey }
-func (v aiStatus) CodexActive() bool  { return v.AIKind == codexOAuth }
+func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == string(openAIKey) }
+func (v aiStatus) OwnAnthropic() bool { return v.AIKind == string(anthropicKey) }
+func (v aiStatus) CodexActive() bool  { return v.AIKind == string(codexToken) }
 func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
+
+// HasCredential reports a usable credential of the member's own.
+func (v aiStatus) HasCredential() bool { return v.OwnOpenAI() || v.OwnAnthropic() || v.CodexActive() }
 
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
@@ -390,7 +399,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	a.keyChanges.Lock()
 	_, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
 	session.expires = expiry
-	credential, selection := a.openAIKeys.get(session)
+	credential, selection := a.credentials.get(session)
 	a.keyChanges.Unlock()
 	if errors.Is(err, store.ErrNotFound) || err == nil && !expiry.After(time.Now().UTC()) {
 		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
@@ -407,7 +416,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		expected = defaultChatProvider
 	}
 	if selection == defaultChatProvider && (ownOnly || a.config.DefaultAIProfile == "off") {
-		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 Codex 访问令牌或 OpenAI API 密钥。"), http.StatusPreconditionFailed)
+		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"), http.StatusPreconditionFailed)
 		return
 	}
 	if expected != selection {
@@ -435,10 +444,10 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 			http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
 			return
 		}
-		provider = openAIRun{keys: &a.openAIKeys, session: session, selection: selection,
-			newProvider: a.config.openAIProvider}
+		provider = credentialRun{keys: &a.credentials, session: session, selection: selection,
+			newProvider: a.config.providerFor}
 	}
-	a.config.Chat(w, r, u, t, provider)
+	a.config.Chat(w, r, u, t, provider, string(credential.kind))
 }
 
 func revisionID(s string) bool {

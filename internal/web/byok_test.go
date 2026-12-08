@@ -16,11 +16,11 @@ import (
 )
 
 func TestOpenAIKeySessionLifecycle(t *testing.T) {
-	var keys openAIKeys
+	var keys aiCredentials
 	owner := sessionInfo{hash: sha256.Sum256([]byte("session one")), expires: time.Now().UTC().Add(time.Minute)}
 	other := sessionInfo{hash: sha256.Sum256([]byte("session two")), expires: owner.expires}
 	t.Cleanup(func() { keys.remove(owner.hash) })
-	if !keys.save(owner, openAICredential{value: "sk-proj-first-fixture"}) {
+	if !keys.save(owner, aiCredential{kind: openAIKey, value: "sk-proj-first-fixture"}) {
 		t.Fatal("did not save the key")
 	}
 	key, first := keys.get(owner)
@@ -30,7 +30,7 @@ func TestOpenAIKeySessionLifecycle(t *testing.T) {
 	if key, selection := keys.get(other); key.value != "" || selection != defaultChatProvider {
 		t.Fatal("a different session inherited the key")
 	}
-	if !keys.save(owner, openAICredential{value: "sk-proj-second-fixture"}) {
+	if !keys.save(owner, aiCredential{kind: openAIKey, value: "sk-proj-second-fixture"}) {
 		t.Fatal("did not replace the key")
 	}
 	if key, selection := keys.get(owner); key.value != "sk-proj-second-fixture" || selection == first {
@@ -38,7 +38,7 @@ func TestOpenAIKeySessionLifecycle(t *testing.T) {
 	}
 	expired := owner
 	expired.expires = time.Now().UTC().Add(-time.Second)
-	if key, _ := keys.get(expired); key.value != "" || keys.save(expired, openAICredential{value: "sk-proj-expired-fixture"}) {
+	if key, _ := keys.get(expired); key.value != "" || keys.save(expired, aiCredential{kind: openAIKey, value: "sk-proj-expired-fixture"}) {
 		t.Fatal("expired session could use or set a key")
 	}
 	keys.remove(owner.hash)
@@ -47,46 +47,44 @@ func TestOpenAIKeySessionLifecycle(t *testing.T) {
 	}
 }
 
-type turnFunc func(context.Context, []ai.Message, func(string) error) (ai.Turn, error)
+type turnFunc func(context.Context, ai.Request) (ai.Turn, error)
 
-func (f turnFunc) Turn(ctx context.Context, h []ai.Message, text func(string) error) (ai.Turn, error) {
-	return f(ctx, h, text)
-}
+func (f turnFunc) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) { return f(ctx, req) }
 
 func TestOpenAIRunRechecksSelection(t *testing.T) {
-	var keys openAIKeys
+	var keys aiCredentials
 	s := sessionInfo{hash: sha256.Sum256([]byte("run session")), expires: time.Now().UTC().Add(time.Minute)}
-	keys.save(s, openAICredential{value: "sk-proj-run-fixture"})
+	keys.save(s, aiCredential{kind: openAIKey, value: "sk-proj-run-fixture"})
 	t.Cleanup(func() { keys.remove(s.hash) })
 	_, selected := keys.get(s)
 	calls := 0
-	p := openAIRun{keys: &keys, session: s, selection: selected, newProvider: func(key string) ai.Provider {
-		if key != "sk-proj-run-fixture" {
+	p := credentialRun{keys: &keys, session: s, selection: selected, newProvider: func(c aiCredential) ai.Provider {
+		if c.value != "sk-proj-run-fixture" || c.kind != openAIKey {
 			t.Fatal("wrong key reached the provider")
 		}
-		return turnFunc(func(context.Context, []ai.Message, func(string) error) (ai.Turn, error) {
+		return turnFunc(func(context.Context, ai.Request) (ai.Turn, error) {
 			calls++
 			return ai.Turn{}, nil
 		})
 	}}
-	if _, err := p.Turn(context.Background(), nil, nil); err != nil || calls != 1 {
+	if _, err := p.Turn(context.Background(), ai.Request{}); err != nil || calls != 1 {
 		t.Fatalf("first turn: %v; calls=%d", err, calls)
 	}
-	keys.save(s, openAICredential{value: "sk-proj-replacement-fixture"})
-	if _, err := p.Turn(context.Background(), nil, nil); !errors.Is(err, ai.ErrCredentialChanged) || calls != 1 {
+	keys.save(s, aiCredential{kind: openAIKey, value: "sk-proj-replacement-fixture"})
+	if _, err := p.Turn(context.Background(), ai.Request{}); !errors.Is(err, ai.ErrCredentialChanged) || calls != 1 {
 		t.Fatalf("stale turn: %v; calls=%d", err, calls)
 	}
 	_, p.selection = keys.get(s)
 	keys.remove(s.hash)
-	if _, err := p.Turn(context.Background(), nil, nil); !errors.Is(err, ai.ErrCredentialChanged) || calls != 1 {
+	if _, err := p.Turn(context.Background(), ai.Request{}); !errors.Is(err, ai.ErrCredentialChanged) || calls != 1 {
 		t.Fatalf("removed-key turn: %v; calls=%d", err, calls)
 	}
 }
 
 func TestOpenAIKeyExpiresFromMemory(t *testing.T) {
-	var keys openAIKeys
+	var keys aiCredentials
 	s := sessionInfo{hash: sha256.Sum256([]byte("expiring")), expires: time.Now().UTC().Add(50 * time.Millisecond)}
-	if !keys.save(s, openAICredential{value: "sk-proj-expiring-fixture"}) {
+	if !keys.save(s, aiCredential{kind: openAIKey, value: "sk-proj-expiring-fixture"}) {
 		t.Fatal("did not save an unexpired key")
 	}
 	t.Cleanup(func() { keys.remove(s.hash) })
@@ -102,37 +100,69 @@ func TestOpenAIKeyExpiresFromMemory(t *testing.T) {
 	t.Fatal("expired key was not purged without a request")
 }
 
-func TestOpenAIKeyFormDoesNotEchoOrAcceptUnexpectedCredentials(t *testing.T) {
+func TestKeyFormsDoNotEchoOrAcceptUnexpectedCredentials(t *testing.T) {
 	a := &app{}
 	s := sessionInfo{hash: sha256.Sum256([]byte("verified")), expires: time.Now().UTC().Add(time.Minute)}
-	t.Cleanup(func() { a.openAIKeys.remove(s.hash) })
+	t.Cleanup(func() { a.credentials.remove(s.hash) })
 	user := store.User{ID: "example"}
-	const key = "sk-proj-do-not-echo-fixture"
+	const key, antKey = "sk-proj-do-not-echo-fixture", "sk-ant-api03-do-not-echo-fixture"
 	for _, tc := range []struct {
 		name, path string
 		form       url.Values
-		want       int
 	}{
-		{"query only", openAIKeyPath + "?api_key=" + key, url.Values{}, http.StatusBadRequest},
-		{"duplicate", openAIKeyPath, url.Values{"api_key": {key, key}}, http.StatusBadRequest},
-		{"oauth", openAIKeyPath, url.Values{"api_key": {"eyJ-example.token"}}, http.StatusBadRequest},
-		{"admin", openAIKeyPath, url.Values{"api_key": {"sk-admin-test"}}, http.StatusBadRequest},
-		{"multiline", openAIKeyPath, url.Values{"api_key": {key + "\r\ninjected"}}, http.StatusBadRequest},
-		{"oversized", openAIKeyPath, url.Values{"api_key": {"sk-" + strings.Repeat("x", 513)}}, http.StatusBadRequest},
+		{"query only", openAIKeyPath + "?api_key=" + key, url.Values{}},
+		{"duplicate", openAIKeyPath, url.Values{"api_key": {key, key}}},
+		{"oauth", openAIKeyPath, url.Values{"api_key": {"eyJ-example.token"}}},
+		{"admin", openAIKeyPath, url.Values{"api_key": {"sk-admin-test"}}},
+		{"anthropic key as openai", openAIKeyPath, url.Values{"api_key": {antKey}}},
+		{"multiline", openAIKeyPath, url.Values{"api_key": {key + "\r\ninjected"}}},
+		{"oversized", openAIKeyPath, url.Values{"api_key": {"sk-" + strings.Repeat("x", 513)}}},
+		{"anthropic openai key", anthropicKeyPath, url.Values{"anthropic_key": {key}}},
+		{"anthropic oauth", anthropicKeyPath, url.Values{"anthropic_key": {"sk-ant-oat01-subscription"}}},
+		{"anthropic admin", anthropicKeyPath, url.Values{"anthropic_key": {"sk-ant-admin01-test"}}},
+		{"anthropic duplicate", anthropicKeyPath, url.Values{"anthropic_key": {antKey, antKey}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.form.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, s))
 			w := httptest.NewRecorder()
-			a.saveOpenAIKey(w, r, user)
-			if w.Code != tc.want || strings.Contains(w.Body.String(), key) || strings.Contains(w.Header().Get("Location"), key) || w.Header().Get("Set-Cookie") != "" {
+			if strings.HasPrefix(tc.path, anthropicKeyPath) {
+				a.saveAnthropicKey(w, r, user)
+			} else {
+				a.saveOpenAIKey(w, r, user)
+			}
+			if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "do-not-echo") || strings.Contains(w.Header().Get("Location"), "do-not-echo") || w.Header().Get("Set-Cookie") != "" {
 				t.Fatalf("unexpected form response: HTTP %d", w.Code)
 			}
-			got, _ := a.openAIKeys.get(s)
-			if tc.want == http.StatusSeeOther && got.value != key || tc.want != http.StatusSeeOther && got.value != "" {
-				t.Fatal("session key state does not match form result")
+			if got, _ := a.credentials.get(s); got.value != "" {
+				t.Fatal("a rejected form saved a credential")
 			}
 		})
+	}
+}
+
+func TestProviderForEachCredentialKind(t *testing.T) {
+	for _, tc := range []struct {
+		c    aiCredential
+		want any
+	}{
+		{aiCredential{kind: openAIKey, value: "sk-proj-x"}, ai.OpenAIProvider{}},
+		{aiCredential{kind: codexToken, value: "a.b.c"}, ai.OpenAIProvider{}},
+		{aiCredential{kind: anthropicKey, value: "sk-ant-api03-x"}, ai.AnthropicProvider{}},
+	} {
+		got := providerFor(tc.c)
+		switch p := got.(type) {
+		case ai.OpenAIProvider:
+			if _, ok := tc.want.(ai.OpenAIProvider); !ok || p.Key != tc.c.value || (tc.c.kind == codexToken) != strings.Contains(p.URL, "codex") {
+				t.Fatalf("%s: wrong OpenAI provider %+v", tc.c.kind, p.URL)
+			}
+		case ai.AnthropicProvider:
+			if _, ok := tc.want.(ai.AnthropicProvider); !ok || p.Key != tc.c.value {
+				t.Fatalf("%s: wrong Anthropic provider", tc.c.kind)
+			}
+		default:
+			t.Fatalf("%s: unexpected provider %T", tc.c.kind, got)
+		}
 	}
 }

@@ -19,8 +19,8 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/chatrun"
-	"github.com/OxQuasar/cave/internal/funding"
 	"github.com/OxQuasar/cave/internal/mailer"
 	"github.com/OxQuasar/cave/internal/preview"
 	"github.com/OxQuasar/cave/internal/store"
@@ -91,13 +91,19 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	fund, err := funding.FromEnv(os.Getenv, st, log)
-	if err != nil {
-		return err
+	// Chat uses each member's own credential. "fake" adds a canned demo
+	// provider for members without one; it is not a real model.
+	aiProfile := env("CAVE_AI_PROVIDER", "off")
+	chat := chatrun.Service{Store: st, PreviewLink: pv.Link, Log: log}
+	switch aiProfile {
+	case "off":
+	case "fake":
+		chat.Default = ai.Fake{}
+	default:
+		return errors.New("CAVE_AI_PROVIDER must be off or fake")
 	}
-	chat := chatrun.Service{Store: st, Provider: fund.Provider, PreviewLink: pv.Link, Log: log}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
-		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: fund.Profile(), RequireApproval: approvalMode == "yes"})
+		PreviewLink: pv.Link, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, RequireApproval: approvalMode == "yes"})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
@@ -115,7 +121,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	goErrors := make(chan error, 2)
 	go func() { goErrors <- s1.Serve(l1) }()
 	go func() { goErrors <- s2.Serve(l2) }()
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", fund.Profile(), "require_approval", approvalMode)
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "require_approval", approvalMode)
 	var serveErr error
 	select {
 	case <-ctx.Done():

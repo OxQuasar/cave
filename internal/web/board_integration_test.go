@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -69,13 +70,13 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	const key = "sk-proj-board-test-do-not-echo"
 	defaults, overrides := 0, 0
-	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Provider: func(string) ai.Provider {
+	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Default: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
 		defaults++
-		return ai.Fake{}
-	}}
+		return ai.Fake{}.Turn(ctx, req)
+	})}
 	h := New(st, Config{AppURL: origin, PreviewURL: previewOrigin, PreviewLink: pv.Link, DefaultAIProfile: "fake", Chat: svc.ServeRun,
-		openAIProvider: func(got string) ai.Provider {
-			if got != key {
+		providerFor: func(c aiCredential) ai.Provider {
+			if c.value != key {
 				t.Fatal("run did not select the signed-in admin's credential")
 			}
 			overrides++

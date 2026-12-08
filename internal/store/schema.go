@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -245,4 +245,26 @@ const hackerHouseAbout = "Share a project, ask for help, or find collaborators."
 var schemaV8 = []string{
 	`ALTER TABLE pages ADD COLUMN about text NOT NULL DEFAULT '' CHECK (char_length(about) <= 280)`,
 	`UPDATE pages SET about = '` + hackerHouseAbout + `' WHERE slug = 'hacker-house' AND kind = 'shared'`,
+}
+
+// Version 9 replaces the paid-provider budget ledger, which was never enabled,
+// with a per-call token log. Rows attribute usage to a user, chat and
+// credential source (e.g. "openai-key", "codex", "anthropic-key", "demo").
+var schemaV9 = []string{
+	`DROP TABLE IF EXISTS budget_reservations`,
+	`DROP TABLE IF EXISTS event_budget`,
+	`CREATE TABLE ai_usage (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		user_id uuid NOT NULL REFERENCES users(id),
+		thread_id uuid NOT NULL REFERENCES threads(id),
+		source text NOT NULL CHECK (source <> ''),
+		model text NOT NULL,
+		input_tokens bigint NOT NULL CHECK (input_tokens >= 0),
+		cache_read_tokens bigint NOT NULL CHECK (cache_read_tokens >= 0),
+		cache_write_tokens bigint NOT NULL CHECK (cache_write_tokens >= 0),
+		output_tokens bigint NOT NULL CHECK (output_tokens >= 0),
+		created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+	)`,
+	`CREATE INDEX ai_usage_by_thread ON ai_usage (thread_id, id)`,
+	`CREATE INDEX ai_usage_by_user ON ai_usage (user_id, created_at)`,
 }

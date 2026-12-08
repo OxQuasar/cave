@@ -14,7 +14,6 @@ var (
 	ErrNotFound  = errors.New("not found")
 	ErrForbidden = errors.New("forbidden")
 	ErrConflict  = errors.New("conflict")
-	ErrBudget    = errors.New("budget denied")
 )
 
 type User struct {

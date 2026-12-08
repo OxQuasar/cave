@@ -97,7 +97,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		}
 		if calls.Add(1) == 1 {
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Fixture reply"}]}]}}`)
+			fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Fixture reply"}]}],"usage":{"input_tokens":1200,"input_tokens_details":{"cached_tokens":800},"output_tokens":7}}}`)
 			return
 		}
 		http.Error(w, "upstream may echo secrets: "+key, http.StatusUnauthorized)
@@ -106,10 +106,13 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	var defaults int
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	svc := chatrun.Service{Store: st, Provider: func(string) ai.Provider { defaults++; return ai.Fake{} }, Log: log}
+	svc := chatrun.Service{Store: st, Log: log, Default: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
+		defaults++
+		return ai.Fake{}.Turn(ctx, req)
+	})}
 	const origin = "https://cave.example"
-	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, Log: log, openAIProvider: func(key string) ai.Provider {
-		p := ai.OpenAI(key)
+	h := New(st, Config{AppURL: origin, Chat: svc.ServeRun, Log: log, providerFor: func(c aiCredential) ai.Provider {
+		p := ai.OpenAI(c.value)
 		p.URL = upstream.URL + "/v1/responses"
 		return p
 	}})
@@ -145,10 +148,17 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		return request("POST", path, "application/json", `{"prompt":"Reply to this fixture"}`, selection, status).Body.String()
 	}
 	chat("", 412)
-	if body := chat(selection, 200); !strings.Contains(body, "Fixture reply") || !strings.Contains(body, "event: done") {
-		t.Fatal("OpenAI reply did not stream to the client")
+	if body := chat(selection, 200); !strings.Contains(body, "Fixture reply") || !strings.Contains(body, "event: done") ||
+		!strings.Contains(body, `event: usage`+"\n"+`data: {"input":1200,"cached":800,"output":7,"thread_input":1200,"thread_output":7}`) {
+		t.Fatal("OpenAI reply or its usage did not stream to the client")
 	}
-	if body := chat(selection, 200); !strings.Contains(body, "OpenAI rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
+	if usage, err := st.ThreadUsage(ctx, thread.ID); err != nil || usage != (store.ThreadUsage{Calls: 1, LastInput: 1200, LastCached: 800, LastOutput: 7, Input: 1200, Output: 7}) {
+		t.Fatalf("usage was not recorded for the thread: %+v, %v", usage, err)
+	}
+	if home := request("GET", personalPath, "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 7 1200 7"`) {
+		t.Fatal("homepage chat does not show the recorded usage")
+	}
+	if body := chat(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
 		t.Fatal("OpenAI denial was not conveyed as a sanitized failed run")
 	}
 	if calls.Load() != 2 || defaults != 0 {

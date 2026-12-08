@@ -4,17 +4,16 @@ function uiText(english, chinese) {
 
 // These messages arrive as plain-text precondition failures or streamed chat errors.
 const chatErrorsZh = new Map([
-    ["No AI credential is connected. Add a Codex access token or OpenAI API key in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 Codex 访问令牌或 OpenAI API 密钥。"],
+    ["No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"],
     ["Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 服务已变更。请重新载入页面，检查 AI 设置后再发送。"],
     ["Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"],
-    ["Chat is paused because a credit limit was reached.", "已达到额度上限，对话已暂停。"],
     ["A run is active or the draft changed. Reload the editor and try again.", "已有任务正在运行，或草稿已变更。请重新载入编辑器后再试。"],
     ["The run timed out. Any saved changes are still in your draft.", "任务已超时。已保存的修改仍保留在草稿中。"],
     ["Chat could not finish. Any saved changes are still in your draft.", "对话意外中断。已保存的修改仍保留在草稿中。"],
-    ["Your OpenAI connection changed or expired. Reload and check AI settings on your homepage.", "OpenAI 连接已变更或过期。请重新载入页面并检查主页的 AI 设置。"],
-    ["OpenAI rejected your API key or Codex token. Check AI settings on your homepage.", "OpenAI 拒绝了当前 API 密钥或 Codex 令牌。请检查主页的 AI 设置。"],
-    ["OpenAI rejected the request. Check your plan or API usage limits before trying again.", "OpenAI 拒绝了请求。请检查套餐或 API 用量限制后再试。"],
-    ["OpenAI did not grant access to the model. Check your ChatGPT plan or API project permissions.", "OpenAI 未授权访问此模型。请检查 ChatGPT 套餐或 API 项目权限。"],
+    ["Your AI credential changed or expired. Reload and check AI settings on your homepage.", "AI 凭据已变更或过期。请重新载入页面并检查主页的 AI 设置。"],
+    ["The AI provider rejected your API key or token. Check AI settings on your homepage.", "AI 服务拒绝了当前 API 密钥或令牌。请检查主页的 AI 设置。"],
+    ["The AI provider rejected the request. Check your plan or API usage limits before trying again.", "AI 服务拒绝了请求。请检查套餐或 API 用量限制后再试。"],
+    ["The AI provider did not grant access to the model. Check your plan or API project permissions.", "AI 服务未授权访问此模型。请检查套餐或 API 项目权限。"],
 ]);
 
 // The fetch response uses SSE framing, but EventSource cannot send POST bodies.
@@ -67,6 +66,16 @@ async function* readEvents(body) {
 
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
+function tokenCount(n) {
+    return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n / 1e3).toFixed(1) + "K";
+}
+
+// A count from the server; anything else reads as zero.
+function count(value) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
 function editor() {
     let frame, transcript, agentStream, agentCursor, agentOrigin;
     let scrollFrame = 0;
@@ -74,8 +83,11 @@ function editor() {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
+        usage: null, omitted: 0,
         init() {
             const state = this.$el.dataset;
+            const [calls, input, cached, output, threadInput, threadOutput] = (state.usage || "").split(" ").map(count);
+            if (calls) this.usage = { input, cached, output, threadInput, threadOutput };
             frame = this.$el.querySelector("[data-draft-frame]");
             transcript = this.$el.querySelector("[data-chat-transcript]");
             transcript?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
@@ -172,6 +184,18 @@ function editor() {
                 this.pairBusy = false;
             }
         },
+        // Like the nous status bar: the newest call's context, then chat totals.
+        get usageLine() {
+            const u = this.usage;
+            if (!u) return "";
+            const [i, c, o, ti, to] = [u.input, u.cached, u.output, u.threadInput, u.threadOutput].map(tokenCount);
+            return uiText(`${i} in [${c} cached] · ${o} out · chat ${ti} in / ${to} out`,
+                `输入 ${i} [缓存 ${c}] · 输出 ${o} · 本对话 输入 ${ti} / 输出 ${to}`);
+        },
+        get omittedNote() {
+            if (!this.omitted) return "";
+            return uiText(`${this.omitted} older messages aren’t in the AI’s context.`, `较早的 ${this.omitted} 条消息不在 AI 的上下文中。`);
+        },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
@@ -236,6 +260,21 @@ function editor() {
                 this.scrollTranscript();
                 for await (const [name, json] of readEvents(response.body)) {
                     switch (name) {
+                        case "ready":
+                            this.omitted = count(JSON.parse(json).omitted);
+                            break;
+                        case "usage": {
+                            const u = JSON.parse(json);
+                            const previous = this.usage || { threadInput: 0, threadOutput: 0 };
+                            const [input, cached, output] = [u.input, u.cached, u.output].map(count);
+                            // Totals are absent if the server couldn't record the call.
+                            this.usage = {
+                                input, cached, output,
+                                threadInput: count(u.thread_input) || previous.threadInput + input,
+                                threadOutput: count(u.thread_output) || previous.threadOutput + output,
+                            };
+                            break;
+                        }
                         case "text_delta": {
                             const { text } = JSON.parse(json);
                             if (typeof text === "string" && text) {

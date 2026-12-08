@@ -544,12 +544,12 @@ def sse_events(reply):
 
 def run_chat(app, preview, thread, page_id, prompt):
     revision, body = None, None
-    text_seen, done = False, False
+    text_seen, usage_seen, done = False, False, False
     with app.open(thread + "/run", payload={"prompt": prompt}) as reply:
         check(reply.headers.get_content_type() == "text/event-stream", "chat did not return SSE")
         for event, raw in sse_events(reply):
             check(not done, "received an SSE event after done")
-            if event in ("error", "text_delta", "preview_updated"):
+            if event in ("error", "text_delta", "preview_updated", "usage"):
                 data = json.loads(raw)
                 check(isinstance(data, dict), f"invalid {event} payload")
             if event == "error":
@@ -557,6 +557,8 @@ def run_chat(app, preview, thread, page_id, prompt):
             if event == "text_delta":
                 text = data.get("text")
                 text_seen |= isinstance(text, str) and bool(text)
+            elif event == "usage":
+                usage_seen |= all(isinstance(data.get(k), int) and data[k] > 0 for k in ("input", "output", "thread_input", "thread_output"))
             elif event == "preview_updated":
                 check(revision is None, "fake AI sent more than one draft update for a single edit")
                 revision, link = data.get("revision_id"), data.get("url")
@@ -567,6 +569,7 @@ def run_chat(app, preview, thread, page_id, prompt):
                 check(prompt.encode() in body, "SSE grant did not serve the fake AI edit")
             elif event == "done":
                 check(revision is not None and text_seen, "SSE done arrived before the draft update or chat text")
+                check(usage_seen, "SSE done arrived without recorded token usage")
                 done = True
     check(done, "SSE ended without done")
     check(prompt in app.page(thread).text, "chat transcript did not persist the prompt")

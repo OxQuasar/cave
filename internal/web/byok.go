@@ -17,73 +17,91 @@ import (
 
 const (
 	openAIKeyPath       = personalPath + "/openai-key"
+	anthropicKeyPath    = personalPath + "/anthropic-key"
 	codexTokenPath      = personalPath + "/codex-token"
 	aiSettings          = personalPath + "/ai-settings"
-	maxOpenAIKeys       = 1024
+	maxCredentials      = 1024
 	defaultChatProvider = "default"
-	openAIAPIKey        = "OpenAI API key"
-	codexOAuth          = "Codex OAuth"
-	codexExpired        = "Codex token expired"
+	codexExpired        = "codex-expired" // Status of a Codex token past its expiry.
+)
+
+// credentialKind names a credential type. It doubles as the source label in
+// the usage log, so keep the values stable.
+type credentialKind string
+
+const (
+	openAIKey    credentialKind = "openai-key"
+	anthropicKey credentialKind = "anthropic-key"
+	codexToken   credentialKind = "codex"
 )
 
 // Accept project and legacy API keys, not OAuth tokens or arbitrary headers.
-// Saving checks syntax only; OpenAI authenticates the first chat request.
-var openAIKeyPattern = regexp.MustCompile(`^sk-[A-Za-z0-9_-]+$`)
+// Saving checks syntax only; the provider authenticates the first chat request.
+var (
+	openAIKeyPattern    = regexp.MustCompile(`^sk-[A-Za-z0-9_-]+$`)
+	anthropicKeyPattern = regexp.MustCompile(`^sk-ant-api[0-9]{2}-[A-Za-z0-9_-]+$`)
+)
 
-// openAIKeys belongs to one app process. Credentials are never part of a user
-// record, transcript, preview, or cookie. Each Cave session has one entry.
-type openAIKeys struct {
+// aiCredentials belongs to one app process. Credentials are never part of a
+// user record, transcript, preview, or cookie. Each Cave session has at most
+// one, of any kind.
+type aiCredentials struct {
 	mu      sync.Mutex
-	entries map[[sha256.Size]byte]*openAIKey
+	entries map[[sha256.Size]byte]*credentialEntry
 }
 
-type openAICredential struct {
-	value   string
+type aiCredential struct {
+	kind    credentialKind
+	value   string    // Emptied when a Codex token expires.
 	account string    // Optional account header for a Codex token.
 	expires time.Time // Nonzero only for a Codex token.
 }
 
-type openAIKey struct {
-	openAICredential
+type credentialEntry struct {
+	aiCredential
 	version string // Non-secret selection version, independent of credential material.
 	timer   *time.Timer
 	purge   *time.Timer
 }
 
-func (c openAICredential) kind() string {
-	if !c.expires.IsZero() {
-		if c.value == "" {
-			return codexExpired
-		}
-		return codexOAuth
+// status is the non-secret state shown in AI settings and the chat dock.
+func (c aiCredential) status() string {
+	if c.kind == codexToken && c.value == "" {
+		return codexExpired
 	}
-	if c.value != "" {
-		return openAIAPIKey
-	}
-	return ""
+	return string(c.kind)
 }
 
-// openAIRun resolves the same key before every model turn. Revoking it does
-// not undo an already-started request, but it prevents later paid tool turns.
-type openAIRun struct {
-	keys        *openAIKeys
+func providerFor(c aiCredential) ai.Provider {
+	switch c.kind {
+	case codexToken:
+		return ai.OpenAICodex(c.value, c.account)
+	case anthropicKey:
+		return ai.Anthropic(c.value)
+	default:
+		return ai.OpenAI(c.value)
+	}
+}
+
+// credentialRun resolves the same credential before every model turn.
+// Revoking it does not undo an already-started request, but it prevents
+// later turns of the run.
+type credentialRun struct {
+	keys        *aiCredentials
 	session     sessionInfo
 	selection   string
-	newProvider func(string) ai.Provider
+	newProvider func(aiCredential) ai.Provider
 }
 
-func (p openAIRun) Turn(ctx context.Context, history []ai.Message, onText func(string) error) (ai.Turn, error) {
+func (p credentialRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
 	c, selection := p.keys.get(p.session)
 	if c.value == "" || selection != p.selection {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
-	if !c.expires.IsZero() {
-		return ai.OpenAICodex(c.value, c.account).Turn(ctx, history, onText)
-	}
-	return p.newProvider(c.value).Turn(ctx, history, onText)
+	return p.newProvider(c).Turn(ctx, req)
 }
 
-func (k *openAIKeys) get(s sessionInfo) (openAICredential, string) {
+func (k *aiCredentials) get(s sessionInfo) (aiCredential, string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := time.Now().UTC()
@@ -92,13 +110,13 @@ func (k *openAIKeys) get(s sessionInfo) (openAICredential, string) {
 			if !e.expires.IsZero() && !e.expires.After(now) {
 				e.value = ""
 			}
-			return e.openAICredential, e.version
+			return e.aiCredential, e.version
 		}
 	}
-	return openAICredential{}, defaultChatProvider
+	return aiCredential{}, defaultChatProvider
 }
 
-func (k *openAIKeys) save(s sessionInfo, c openAICredential) bool {
+func (k *aiCredentials) save(s sessionInfo, c aiCredential) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := time.Now().UTC()
@@ -106,14 +124,14 @@ func (k *openAIKeys) save(s sessionInfo, c openAICredential) bool {
 		return false
 	}
 	prev := k.entries[s.hash]
-	if prev == nil && len(k.entries) >= maxOpenAIKeys {
+	if prev == nil && len(k.entries) >= maxCredentials {
 		return false
 	}
 	k.delete(s.hash)
 	if k.entries == nil {
-		k.entries = make(map[[sha256.Size]byte]*openAIKey)
+		k.entries = make(map[[sha256.Size]byte]*credentialEntry)
 	}
-	e := &openAIKey{openAICredential: c, version: rand.Text()}
+	e := &credentialEntry{aiCredential: c, version: rand.Text()}
 	// Lock before starting the timers, so even an immediate expiry sees e.
 	e.timer = time.AfterFunc(time.Until(s.expires), func() {
 		k.mu.Lock()
@@ -136,22 +154,22 @@ func (k *openAIKeys) save(s sessionInfo, c openAICredential) bool {
 	return true
 }
 
-func (k *openAIKeys) remove(hash [sha256.Size]byte) {
+func (k *aiCredentials) remove(hash [sha256.Size]byte) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.delete(hash)
 }
 
-func (k *openAIKeys) removeKind(hash [sha256.Size]byte, codex bool) {
+func (k *aiCredentials) removeKind(hash [sha256.Size]byte, kind credentialKind) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if e := k.entries[hash]; e != nil && (!e.expires.IsZero()) == codex {
+	if e := k.entries[hash]; e != nil && e.kind == kind {
 		k.delete(hash)
 	}
 }
 
 // delete requires mu.
-func (k *openAIKeys) delete(hash [sha256.Size]byte) {
+func (k *aiCredentials) delete(hash [sha256.Size]byte) {
 	if e := k.entries[hash]; e != nil {
 		e.timer.Stop()
 		if e.purge != nil {
@@ -171,27 +189,39 @@ func credentialReturn(r *http.Request) string {
 	return aiSettings
 }
 
-func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
-	back := credentialReturn(r)
+// readAPIKey reads exactly one submitted key field that matches pattern.
+func readAPIKey(w http.ResponseWriter, r *http.Request, field string, pattern *regexp.Regexp) (string, bool) {
 	if !readForm(w, r) {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid API key form.", back)
-		return
+		return "", false
 	}
-	values := r.PostForm["api_key"]
+	values := r.PostForm[field]
 	if len(values) != 1 {
-		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard.", back)
-		return
+		return "", false
 	}
 	key := strings.TrimSpace(values[0])
-	if len(key) > 512 || !openAIKeyPattern.MatchString(key) || strings.HasPrefix(key, "sk-admin-") {
-		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", back)
-		return
-	}
-	a.saveCredential(w, r, u, openAICredential{value: key})
+	return key, len(key) <= 512 && pattern.MatchString(key)
 }
 
-func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential openAICredential) {
-	saved, err := a.setOpenAIKey(r.Context(), requestSession(r), credential)
+func (a *app) saveOpenAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
+	key, ok := readAPIKey(w, r, "api_key", openAIKeyPattern)
+	if !ok || strings.HasPrefix(key, "sk-admin-") || strings.HasPrefix(key, "sk-ant-") {
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.", credentialReturn(r))
+		return
+	}
+	a.saveCredential(w, r, u, aiCredential{kind: openAIKey, value: key})
+}
+
+func (a *app) saveAnthropicKey(w http.ResponseWriter, r *http.Request, u store.User) {
+	key, ok := readAPIKey(w, r, "anthropic_key", anthropicKeyPattern)
+	if !ok {
+		a.problem(w, r, http.StatusBadRequest, u, "Enter an Anthropic API key from the Claude Console, not an admin key or a Claude sign-in token.", credentialReturn(r))
+		return
+	}
+	a.saveCredential(w, r, u, aiCredential{kind: anthropicKey, value: key})
+}
+
+func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential aiCredential) {
+	saved, err := a.setCredential(r.Context(), requestSession(r), credential)
 	if errors.Is(err, store.ErrNotFound) {
 		a.problem(w, r, http.StatusUnauthorized, u, "Sign in again to set an AI credential.", "/login")
 		return
@@ -209,16 +239,18 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 
 // Parse the body before locking. Recheck the session under the same lock
 // that revokes it so a delayed form submission cannot reinsert a signed-out key.
-func (a *app) setOpenAIKey(ctx context.Context, s sessionInfo, credential openAICredential) (bool, error) {
+func (a *app) setCredential(ctx context.Context, s sessionInfo, credential aiCredential) (bool, error) {
 	a.keyChanges.Lock()
 	defer a.keyChanges.Unlock()
 	if _, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC()); err != nil {
 		return false, err
 	}
-	return a.openAIKeys.save(s, credential), nil
+	return a.credentials.save(s, credential), nil
 }
 
-func (a *app) removeOpenAIKey(w http.ResponseWriter, r *http.Request, _ store.User) {
-	a.openAIKeys.removeKind(requestSession(r).hash, false)
-	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
+func (a *app) removeCredential(kind credentialKind) userHandler {
+	return func(w http.ResponseWriter, r *http.Request, _ store.User) {
+		a.credentials.removeKind(requestSession(r).hash, kind)
+		http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
+	}
 }

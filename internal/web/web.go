@@ -26,10 +26,12 @@ type Config struct {
 	Mailer             func(to, subject, body string) error
 	Log                *slog.Logger
 	PreviewLink        func(pageID, revisionID string) string
-	Chat               func(http.ResponseWriter, *http.Request, store.User, store.Thread, ai.Provider)
-	DefaultAIProfile   string
-	RequireApproval    bool
-	openAIProvider     func(string) ai.Provider // Allows a local fixture without changing the public endpoint.
+	// Chat runs a thread with the member's own provider, labelled by its usage
+	// source, or with the default provider when that is nil.
+	Chat             func(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string)
+	DefaultAIProfile string
+	RequireApproval  bool
+	providerFor      func(aiCredential) ai.Provider // Allows a local fixture without changing the public endpoints.
 }
 
 //go:embed templates/*.html static
@@ -43,7 +45,7 @@ type app struct {
 	origin, preview, csp string
 	cookieName           string
 	secure               bool
-	openAIKeys           openAIKeys
+	credentials          aiCredentials
 	keyChanges           sync.Mutex // Orders key saves against session revocation.
 	loginLimit           loginLimiter
 	entryLoginLimit      loginLimiter
@@ -66,8 +68,8 @@ func New(s *store.Store, c Config) http.Handler {
 	if c.Log == nil {
 		c.Log = slog.Default()
 	}
-	if c.openAIProvider == nil {
-		c.openAIProvider = func(key string) ai.Provider { return ai.OpenAI(key) }
+	if c.providerFor == nil {
+		c.providerFor = providerFor
 	}
 	a := &app{store: s, config: c}
 	if err := a.configure(); err != nil {
@@ -109,18 +111,20 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/projects", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))
-	mux.HandleFunc("POST /shared/{slug}/openai-key", a.route(true, a.boardCredential(a.saveOpenAIKey)))
-	mux.HandleFunc("POST /shared/{slug}/openai-key/remove", a.route(true, a.boardCredential(a.removeOpenAIKey)))
-	mux.HandleFunc("POST /shared/{slug}/codex-token", a.route(true, a.boardCredential(a.saveCodexToken)))
-	mux.HandleFunc("POST /shared/{slug}/codex-token/remove", a.route(true, a.boardCredential(a.removeCodexToken)))
+	for _, c := range []struct {
+		path string
+		save userHandler
+		kind credentialKind
+	}{{"/openai-key", a.saveOpenAIKey, openAIKey}, {"/anthropic-key", a.saveAnthropicKey, anthropicKey}, {"/codex-token", a.saveCodexToken, codexToken}} {
+		mux.HandleFunc("POST /shared/{slug}"+c.path, a.route(true, a.boardCredential(c.save)))
+		mux.HandleFunc("POST /shared/{slug}"+c.path+"/remove", a.route(true, a.boardCredential(a.removeCredential(c.kind))))
+		mux.HandleFunc("POST "+personalPath+c.path, a.route(true, c.save))
+		mux.HandleFunc("POST "+personalPath+c.path+"/remove", a.route(true, a.removeCredential(c.kind)))
+	}
 	mux.HandleFunc("POST /shared/{slug}/threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
 	mux.HandleFunc("GET "+personalLinksPath, a.route(true, a.personalLinks))
 	mux.HandleFunc("GET "+aiSettings, a.route(true, a.personalSettings))
-	mux.HandleFunc("POST "+openAIKeyPath, a.route(true, a.saveOpenAIKey))
-	mux.HandleFunc("POST "+openAIKeyPath+"/remove", a.route(true, a.removeOpenAIKey))
-	mux.HandleFunc("POST "+codexTokenPath, a.route(true, a.saveCodexToken))
-	mux.HandleFunc("POST "+codexTokenPath+"/remove", a.route(true, a.removeCodexToken))
 	mux.HandleFunc("POST /personal/agent/pair", a.route(true, a.pairAgent))
 	mux.HandleFunc("POST /personal/agent/disconnect", a.route(true, a.disconnectAgent))
 	mux.HandleFunc("GET /personal/agent/events", a.route(true, a.watchAgent))

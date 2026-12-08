@@ -3,45 +3,12 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"strings"
 	"unicode/utf8"
 )
-
-type Message struct {
-	Role, Content string
-	Calls         []ToolCall
-	ToolCallID    string
-	responses     []json.RawMessage // Stateless replay within a single Responses run.
-}
-
-type ToolCall struct {
-	ID, Name string
-	Input    json.RawMessage
-}
-
-type Usage struct {
-	PromptTokens, CompletionTokens int64  // -1 for an unreported count if exact cost is known.
-	Cost                           string // Exact reported decimal; empty if unknown.
-}
-
-type Turn struct {
-	Text      string
-	Calls     []ToolCall
-	Usage     *Usage // nil unless both token counts or an exact cost were reported.
-	responses []json.RawMessage
-}
-
-// Provider completes one model turn. Call onText synchronously with visible text
-// only. Text is the complete visible text of the turn, not just its last delta.
-// An error makes all output unusable for execution; Usage may still be known.
-// Messages are read-only, and must not be retained or used after Turn returns.
-type Provider interface {
-	Turn(ctx context.Context, messages []Message, onText func(string) error) (Turn, error)
-}
 
 const (
 	maxRounds    = 8
@@ -79,7 +46,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		return "", err
 	}
 	current := cloneDraft(files)
-	messages := append([]Message{{Role: "system", Content: draftPrompt}}, history...)
+	messages := append([]Message(nil), history...)
 	var visible strings.Builder
 	searches := 0
 	search := func(ctx context.Context, query string) ([]imageMatch, error) {
@@ -116,7 +83,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 			}
 			return streamErr
 		}
-		turn, err := provider.Turn(ctx, messages, emit)
+		turn, err := provider.Turn(ctx, Request{System: draftPrompt, Messages: messages, Tools: draftTools, OnText: emit})
 		if streamErr != nil {
 			return "", streamErr
 		}
@@ -147,7 +114,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		if err != nil {
 			return "", err
 		}
-		messages = append(messages, Message{Role: "assistant", Content: turn.Text, Calls: turn.Calls, responses: turn.responses})
+		messages = append(messages, Message{Role: "assistant", Content: turn.Text, Calls: turn.Calls, replay: turn.replay})
 		messages = append(messages, results...)
 		if err := checkHistory(messages); err != nil {
 			return "", err
@@ -173,7 +140,7 @@ func checkHistory(messages []Message) error {
 	var pending map[string]struct{}
 	for _, m := range messages {
 		n += len(m.Content) + len(m.ToolCallID) + 16
-		for _, item := range m.responses {
+		for _, item := range m.replay {
 			n += len(item)
 		}
 		if n > maxContext || !utf8.ValidString(m.Content) {
@@ -190,7 +157,7 @@ func checkHistory(messages []Message) error {
 			return errors.New("AI history is missing tool results or has a misplaced call ID")
 		}
 		switch m.Role {
-		case "user", "system":
+		case "user":
 			if len(m.Calls) != 0 {
 				return errors.New("AI history has calls on a non-assistant message")
 			}

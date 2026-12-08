@@ -19,15 +19,16 @@
 
 {{define "editorState"}}x-data="caveEditor"
        data-preview="{{.PreviewURL}}" data-preview-origin="{{.PreviewSite}}"
-       data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}"{{end}}
+       data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}"
+       data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
 
 {{define "editorChat"}}
   {{$data := .}}
   {{$page := .Page}}
       <h2 id="chat-heading">{{$.Lang.T "Private chats" "私人对话"}}</h2>
       <p>{{$.Lang.T "Editing your draft of" "正在编辑草稿"}} <strong>{{$page.Title}}</strong>{{$.Lang.T "." "。"}}</p>
-      <p>{{$.Lang.T "Provider:" "模型服务："}} {{if .CodexActive}}{{$.Lang.T "Your Codex access token" "你的 Codex 访问令牌"}}{{else if .CodexExpired}}{{$.Lang.T "Codex token expired" "Codex 令牌已过期"}}{{else if .OwnOpenAI}}{{$.Lang.T "Your OpenAI API key" "你的 OpenAI API 密钥"}}{{else if or .OwnOnly (eq .AIProfile "off")}}{{$.Lang.T "No AI credential connected" "尚未连接 AI 凭据"}}{{else if eq .AIProfile "fake"}}{{$.Lang.T "Cave demo (canned replies)" "Cave 演示模式（预设回复）"}}{{else}}{{$.Lang.T "Cave default" "Cave 默认服务"}}{{end}} · {{if .Board}}<button type="button" class="link-button" data-open-dialog="board-ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</button>{{else}}<a href="/personal/ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</a>{{end}}</p>
-      {{if and .OwnOnly (not (or .OwnOpenAI .CodexActive .CodexExpired))}}<p>{{$.Lang.T "Admin chat requires your own API key or Codex token." "管理员对话需要你自己的 API 密钥或 Codex 令牌。"}}</p>{{end}}
+      <p>{{$.Lang.T "Provider:" "模型服务："}} {{if .CodexActive}}{{$.Lang.T "Your Codex access token" "你的 Codex 访问令牌"}}{{else if .CodexExpired}}{{$.Lang.T "Codex token expired" "Codex 令牌已过期"}}{{else if .OwnOpenAI}}{{$.Lang.T "Your OpenAI API key" "你的 OpenAI API 密钥"}}{{else if .OwnAnthropic}}{{$.Lang.T "Your Anthropic API key" "你的 Anthropic API 密钥"}}{{else if or .OwnOnly (eq .AIProfile "off")}}{{$.Lang.T "No AI credential connected" "尚未连接 AI 凭据"}}{{else if eq .AIProfile "fake"}}{{$.Lang.T "Cave demo (canned replies)" "Cave 演示模式（预设回复）"}}{{else}}{{$.Lang.T "Cave default" "Cave 默认服务"}}{{end}} · {{if .Board}}<button type="button" class="link-button" data-open-dialog="board-ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</button>{{else}}<a href="/personal/ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</a>{{end}}</p>
+      {{if and .OwnOnly (not (or .HasCredential .CodexExpired))}}<p>{{$.Lang.T "Admin chat requires your own API key or Codex token." "管理员对话需要你自己的 API 密钥或 Codex 令牌。"}}</p>{{end}}
       {{if and .OwnOnly .Stale}}<p class="warning">{{$.Lang.T "Restart the draft from the latest live version before sending." "请先从最新线上版本重新创建草稿，再发送消息。"}}</p>{{end}}
       {{if .CodexExpired}}<p class="warning">{{$.Lang.T "Replace your expired Codex token in AI settings to resume chat." "请到 AI 设置中更新已过期的 Codex 令牌，然后继续对话。"}}</p>{{end}}
       <details>
@@ -55,11 +56,13 @@
         <form x-cloak @submit.prevent="send" class="stack" method="post" action="{{.RunPath}}" data-ai-selection="{{.AISelection}}">
           <label>{{$.Lang.T "Describe your draft change" "描述你想修改的内容"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
           <div class="actions">
-            <button type="submit" {{if or .CodexExpired (and .OwnOnly (or .Stale (not (or .OwnOpenAI .CodexActive))))}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
+            <button type="submit" {{if or .CodexExpired (and .OwnOnly (or .Stale (not .HasCredential)))}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
             <small id="chat-keyboard-help">{{$.Lang.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small>
           </div>
         </form>
         <p x-cloak x-show="busy" role="status">{{$.Lang.T "Assistant is working…" "助手正在处理…"}}</p>
+        <p x-cloak x-show="usageLine" class="chat-usage" x-text="usageLine"></p>
+        <p x-cloak x-show="omittedNote" class="chat-usage" x-text="omittedNote"></p>
         <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">{{$.Lang.T "Sign in to Cave" "登录 Cave"}}</a></p>
         <noscript><p>{{$.Lang.T "Enable JavaScript to chat. The draft and review controls still work without it." "启用 JavaScript 后即可对话。草稿和审核功能也可直接使用。"}}</p></noscript>
       {{else}}<p>{{$.Lang.T "Start a new chat or open an existing one to edit the draft." "新建对话或打开已有对话，即可编辑草稿。"}}</p>{{end}}

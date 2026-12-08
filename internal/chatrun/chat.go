@@ -27,25 +27,28 @@ const (
 var guidance string
 
 type Service struct {
-	Store       *store.Store
-	Provider    func(userID string) ai.Provider
+	Store *store.Store
+	// Default serves members without their own credential; nil turns it off.
+	Default     ai.Provider
 	PreviewLink func(pageID, revisionID string) string
 	Log         *slog.Logger
 }
 
 // ServeRun is called only by the trusted, authenticated web handler. It also
 // acquires an owner-scoped run lock and reads the draft through the store.
-func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, override ai.Provider) {
+// provider is the member's own credential, labelled by source in the usage
+// log; nil selects the default provider.
+func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string) {
 	prompt, err := readPrompt(w, r)
 	if err != nil {
 		http.Error(w, "Enter a valid prompt of up to 4000 characters", http.StatusBadRequest)
 		return
 	}
-	p := override
-	if p == nil && s.Provider != nil {
-		p = s.Provider(u.ID)
+	own := provider != nil
+	if !own {
+		provider, source = s.Default, "demo"
 	}
-	if p == nil {
+	if provider == nil {
 		http.Error(w, "No AI provider is configured for this chat.", http.StatusServiceUnavailable)
 		return
 	}
@@ -72,7 +75,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		s.preflightError(w, "load draft images", err)
 		return
 	}
-	history, err := s.Store.RecentMessages(ctx, t.ID, 40)
+	history, err := s.Store.Messages(ctx, t.ID)
 	if err != nil {
 		s.preflightError(w, "load transcript", err)
 		return
@@ -85,7 +88,10 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	stream := eventStream{w: w, controller: http.NewResponseController(w)}
-	if err := stream.send("ready", struct{}{}); err != nil {
+	messages, omitted := modelHistory(history, prompt, images...)
+	if err := stream.send("ready", struct {
+		Omitted int `json:"omitted"` // Older messages the model won't see.
+	}{omitted}); err != nil {
 		return
 	}
 	link := func(pageID, revisionID string) string {
@@ -105,8 +111,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 			RevisionID string `json:"revision_id"`
 		}{link(next.PageID, next.ID), next.ID})
 	}
+	metered := meter{Provider: provider, record: func(usage ai.Usage) {
+		s.recordUsage(ctx, stream, t, u.ID, source, usage)
+	}}
 	var visible strings.Builder
-	_, err = ai.Run(ctx, p, modelHistory(history, prompt, images...), rev.Files, commit, func(text string) error {
+	_, err = ai.Run(ctx, metered, messages, rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
 			Text string `json:"text"`
 		}{text}); err != nil {
@@ -120,16 +129,16 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 			text += "\n\n[Run interrupted.]"
 		}
 		// Persist delivered text while the thread lock is still held, including
-		// text from a run that stopped after a tool or budget error.
+		// text from a run that stopped after a tool or provider error.
 		err = errors.Join(err, s.Store.AppendMessage(ctx, t.ID, "assistant", strings.ReplaceAll(text, "\x00", "\uFFFD")))
 	}
 	if err != nil {
 		if r.Context().Err() == nil {
 			message := runError(err)
-			if override != nil {
-				message = openAIRunError(err)
+			if own {
+				message = credentialRunError(err)
 				// Do not log arbitrary upstream errors for user credentials.
-				s.logger().Warn("OpenAI chat run failed", "thread", t.ID, "message", message)
+				s.logger().Warn("chat run failed", "thread", t.ID, "source", source, "message", message)
 			} else {
 				s.logger().Warn("chat run failed", "thread", t.ID, "error", err)
 			}
@@ -140,6 +149,50 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		return
 	}
 	_ = stream.send("done", struct{}{})
+}
+
+// meter reports the usage of every model call, including failed ones that
+// still consumed tokens.
+type meter struct {
+	ai.Provider
+	record func(ai.Usage)
+}
+
+func (m meter) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
+	turn, err := m.Provider.Turn(ctx, req)
+	if turn.Usage != nil {
+		m.record(*turn.Usage)
+	}
+	return turn, err
+}
+
+type usageEvent struct {
+	Input        int64 `json:"input"`
+	Cached       int64 `json:"cached"`
+	Output       int64 `json:"output"`
+	ThreadInput  int64 `json:"thread_input"`
+	ThreadOutput int64 `json:"thread_output"`
+}
+
+// recordUsage logs a call even if the client left; tokens were spent either way.
+func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage) {
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, Output: usage.Output}
+	err := s.Store.RecordUsage(save, t.ID, userID, store.AIUsage{Source: source, Model: usage.Model,
+		Input: usage.Input, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output})
+	if err == nil {
+		var totals store.ThreadUsage
+		if totals, err = s.Store.ThreadUsage(save, t.ID); err == nil {
+			event.ThreadInput, event.ThreadOutput = totals.Input, totals.Output
+		}
+	}
+	if err != nil {
+		s.logger().Warn("AI usage was not recorded", "thread", t.ID, "source", source, "error", err)
+	}
+	if ctx.Err() == nil {
+		_ = stream.send("usage", event)
+	}
 }
 
 func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {
@@ -161,12 +214,13 @@ func readPrompt(w http.ResponseWriter, r *http.Request) (string, error) {
 	return p, nil
 }
 
-func modelHistory(history []store.Message, prompt string, images ...string) []ai.Message {
-	// Keep a suffix below the runner's separate per-turn context limit so
-	// older transcript entries don't permanently prevent new turns.
-	const bytes = 64 << 10
+// modelHistory keeps the newest transcript entries, up to 40 messages and
+// 64 KiB, below the runner's per-turn context limit so older entries can't
+// prevent new turns. It also returns how many older messages it left out.
+func modelHistory(history []store.Message, prompt string, images ...string) ([]ai.Message, int) {
+	const bytes, count = 64 << 10, 40
 	i, total := len(history), len(prompt)
-	for i > 0 && total+len(history[i-1].Content)+16 <= bytes {
+	for i > 0 && len(history)-i < count && total+len(history[i-1].Content)+16 <= bytes {
 		i--
 		total += len(history[i].Content) + 16
 	}
@@ -182,7 +236,7 @@ func modelHistory(history []store.Message, prompt string, images ...string) []ai
 	for _, m := range history[i:] {
 		messages = append(messages, ai.Message{Role: m.Role, Content: m.Content})
 	}
-	return append(messages, ai.Message{Role: "user", Content: prompt})
+	return append(messages, ai.Message{Role: "user", Content: prompt}), i
 }
 
 func (s Service) logger() *slog.Logger {
@@ -206,8 +260,6 @@ func (s Service) preflightError(w http.ResponseWriter, step string, err error) {
 
 func runError(err error) string {
 	switch {
-	case errors.Is(err, store.ErrBudget):
-		return "Chat is paused because a credit limit was reached."
 	case errors.Is(err, store.ErrConflict):
 		return "A run is active or the draft changed. Reload the editor and try again."
 	case errors.Is(err, context.DeadlineExceeded):
@@ -217,19 +269,19 @@ func runError(err error) string {
 	}
 }
 
-func openAIRunError(err error) string {
+func credentialRunError(err error) string {
 	if errors.Is(err, ai.ErrCredentialChanged) {
-		return "Your OpenAI connection changed or expired. Reload and check AI settings on your homepage."
+		return "Your AI credential changed or expired. Reload and check AI settings on your homepage."
 	}
 	var status *ai.HTTPStatusError
 	if errors.As(err, &status) {
 		switch status.Code {
 		case http.StatusUnauthorized:
-			return "OpenAI rejected your API key or Codex token. Check AI settings on your homepage."
+			return "The AI provider rejected your API key or token. Check AI settings on your homepage."
 		case http.StatusPaymentRequired, http.StatusTooManyRequests:
-			return "OpenAI rejected the request. Check your plan or API usage limits before trying again."
+			return "The AI provider rejected the request. Check your plan or API usage limits before trying again."
 		case http.StatusForbidden, http.StatusNotFound:
-			return "OpenAI did not grant access to the model. Check your ChatGPT plan or API project permissions."
+			return "The AI provider did not grant access to the model. Check your plan or API project permissions."
 		}
 	}
 	return runError(err)

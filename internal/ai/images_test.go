@@ -32,8 +32,9 @@ func TestSearchImagesThenEditDraft(t *testing.T) {
 	})}
 	const css = `body { background-image: url("` + photo + `"); }`
 	rounds, commits := 0, 0
-	model := providerFunc(func(_ context.Context, messages []Message, _ func(string) error) (Turn, error) {
+	model := providerFunc(func(_ context.Context, req Request) (Turn, error) {
 		rounds++
+		messages := req.Messages
 		switch rounds {
 		case 1:
 			return Turn{Calls: []ToolCall{

@@ -11,20 +11,37 @@ import (
 
 // Fake is a stateless demo provider. It uses the real runner's read and apply
 // tools to append a visible, escaped prompt to index.html, then acknowledges it.
+// It reports a rough token estimate (4 bytes per token) so demos show usage.
 type Fake struct{}
 
 var _ Provider = Fake{}
 
-func (Fake) Turn(ctx context.Context, messages []Message, onText func(string) error) (Turn, error) {
+func (Fake) Turn(ctx context.Context, req Request) (Turn, error) {
 	if err := ctx.Err(); err != nil {
 		return Turn{}, err
 	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" {
-			return fakeTurn(ctx, messages[i].Content, messages[i+1:], onText)
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			turn, err := fakeTurn(ctx, req.Messages[i].Content, req.Messages[i+1:], req.OnText)
+			if err == nil {
+				turn.Usage = fakeUsage(req, turn)
+			}
+			return turn, err
 		}
 	}
 	return Turn{}, errors.New("fake provider requires a user message")
+}
+
+func fakeUsage(req Request, turn Turn) *Usage {
+	in := len(req.System)
+	for _, m := range req.Messages {
+		in += len(m.Content)
+	}
+	out := len(turn.Text)
+	for _, c := range turn.Calls {
+		out += len(c.Input)
+	}
+	return &Usage{Model: "demo", Input: int64(in/4 + 1), Output: int64(out/4 + 1)}
 }
 
 func fakeTurn(ctx context.Context, prompt string, recent []Message, onText func(string) error) (Turn, error) {

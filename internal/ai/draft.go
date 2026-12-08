@@ -21,13 +21,7 @@ const (
 	maxOps   = 16
 )
 
-type toolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"input_schema"`
-}
-
-var draftTools = []toolDef{
+var draftTools = []ToolDef{
 	{"search_images", "Find public-domain or CC0 photos on Wikimedia Commons. Use short subject keywords only, never URLs, credentials or private text. Returns direct image URLs and credit links. When asked to choose an image for a page, use a matching image_url with apply.", json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)},
 	{"list", "List all draft file paths in sorted order.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
 	{"read", "Read a UTF-8 draft file, returning exact text. Use next_offset when present to continue reading from that byte offset.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":16384}},"required":["path"],"additionalProperties":false}`)},

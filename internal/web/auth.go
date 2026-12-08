@@ -90,7 +90,7 @@ func (a *app) authenticate(r *http.Request) (*http.Request, store.User, error) {
 	}
 	u, expires, err := a.store.SessionUser(r.Context(), hash, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
-		a.openAIKeys.remove([sha256.Size]byte(hash))
+		a.credentials.remove([sha256.Size]byte(hash))
 		return r, store.User{}, nil
 	}
 	if err != nil {
@@ -289,7 +289,7 @@ func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {
 	if err := revoke(); err != nil {
 		return err
 	}
-	a.openAIKeys.remove(s.hash)
+	a.credentials.remove(s.hash)
 	return nil
 }
 
