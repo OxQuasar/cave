@@ -24,13 +24,36 @@ function externalURL(value) {
 window.addEventListener("message", event => {
     const type = event.data?.type;
     if (panel.open || event.origin !== "null" || !event.source || !navigator.userActivation.isActive ||
-        (type !== "cave:open-app" && type !== "cave:join-community")) return;
+        !["cave:open-app", "cave:join-community", "cave:page-action", "cave:page-link"].includes(type)) return;
     const source = Array.from(document.querySelectorAll("iframe[data-cave-preview]"))
         .find(frame => frame.contentWindow === event.source);
     if (!source) return;
     if (type === "cave:join-community") {
         // The trusted page chooses the community; the iframe cannot supply a URL or join anyone.
         if (source.dataset.communityJoin) location.assign(source.dataset.communityJoin);
+        return;
+    }
+    if (type === "cave:page-action") {
+        const destinations = {projects: source.dataset.pageProjects, members: source.dataset.communityJoin, forum: source.dataset.pageForum};
+        const action = event.data.action;
+        if (typeof action === "string" && Object.hasOwn(destinations, action) && destinations[action]) location.assign(destinations[action]);
+        return;
+    }
+    if (type === "cave:page-link") {
+        const raw = event.data.url;
+        if (typeof raw !== "string" || raw.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(raw)) return;
+        let url;
+        try { url = new URL(raw); } catch { return; }
+        if (url.username || url.password || !["https:", "http:", "mailto:"].includes(url.protocol)) return;
+        if (url.origin === location.origin && /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname) && !url.search) {
+            location.assign(url.href);
+            return;
+        }
+        closeApp();
+        appHost.textContent = url.host || url.pathname;
+        openLink.href = url.href;
+        loadButton.hidden = true;
+        panel.showModal();
         return;
     }
     const url = externalURL(event.data.url);

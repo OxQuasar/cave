@@ -40,8 +40,6 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, store.ErrNotFound):
 		http.Error(w, "Connection expired, already used or revoked. Pair again in the page’s AI settings.", http.StatusUnauthorized)
-	case errors.Is(err, store.ErrLayoutImage):
-		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, "Version conflict. Check the page’s draft for newer edits or restart it if the live page changed.", http.StatusConflict)
 	default:
@@ -51,6 +49,9 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 }
 
 func (a *app) agentTarget(r *http.Request, u store.User) (store.Page, error) {
+	if r.PathValue("slug") == store.ForumSlug {
+		return a.forumPage(r)
+	}
 	if r.PathValue("slug") != "" {
 		return a.sharedPage(r)
 	}
@@ -249,7 +250,6 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 			if err != nil {
 				return
 			}
-			var layout *draft.Layout
 			var publishedURL, publishedID string
 			if p.HasProjectBoard() {
 				current, err := a.store.GetPage(r.Context(), p.ID)
@@ -257,19 +257,11 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 					return
 				}
 				publishedURL, publishedID = a.publishedCanvasURL(current), current.LiveID
-				revisionID := d.HeadID
-				if d.HeadID == d.BaseID {
-					revisionID = publishedID
-				}
-				parsed, err := a.store.RevisionLayout(r.Context(), p.ID, revisionID)
-				if err != nil {
-					return
-				}
-				layout = &parsed
+
 			}
 			send := func(kind string, id int64) error {
 				payload, err := json.Marshal(map[string]any{"kind": kind, "base_id": d.BaseID, "revision_id": d.HeadID,
-					"url": a.revisionURL(p.ID, d.HeadID), "can_undo": d.CanUndoAI, "layout": layout,
+					"url": a.revisionURL(p.ID, d.HeadID), "can_undo": d.CanUndoAI,
 					"published_url": publishedURL, "published_id": publishedID})
 				if err == nil {
 					_, err = fmt.Fprintf(w, "id: %d\nevent: agent\ndata: %s\n\n", id, payload)

@@ -1,18 +1,18 @@
 {{define "forum"}}{{template "head" .}}
+  <nav class="community-nav" aria-label="{{.Lang.T "Forum controls" "论坛操作"}}">
+    <a href="/forum/discussions">{{.Lang.T "Browse or post discussions" "浏览或发布讨论"}}</a>
+    {{template "forumEditorLinks" .}}
+  </nav>
+  <section class="community-canvas" aria-label="{{.Lang.T "Forum" "论坛"}}">
+    {{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "forumDiscussions"}}{{template "head" .}}
   <div class="forum">
-    <h1>{{.Lang.T "Forum" "论坛"}}</h1>
-    {{if .User.Approved}}
-      <div class="actions forum-meta">
-        <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Edit shared page" "编辑共享页面"}}</a>
-        {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review page proposals" "审核页面提案"}}</a>{{end}}
-      </div>
-    {{end}}
-    {{with .Data.LiveURL}}
-      <details class="forum-intro">
-        <summary>{{$.Lang.T "About this forum" "关于论坛"}}</summary>
-        <iframe class="preview" data-cave-preview data-storage-page="{{$.Data.Page.ID}}" title="{{$.Lang.T "Forum introduction" "论坛介绍"}}" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{storageURL .}}"></iframe>
-      </details>
-    {{end}}
+    <h1>{{.Lang.T "Forum discussions" "论坛讨论"}}</h1>
+    <p><a href="/forum">{{.Lang.T "Forum homepage" "论坛首页"}}</a></p>
+    {{template "forumEditorLinks" .}}
     {{if .User.Approved}}
       <form class="stack forum-form" method="post" action="/forum/posts">
         <label>{{.Lang.T "Title" "标题"}} <input name="title" maxlength="120" required></label>
@@ -91,5 +91,14 @@
       {{with .Data.Prev}}<a href="{{.}}">{{$.Lang.T "Newer" "较新"}}</a>{{end}}
       {{with .Data.Next}}<a href="{{.}}">{{$.Lang.T "Older" "较早"}}</a>{{end}}
     </nav>
+  {{end}}
+{{end}}
+
+{{define "forumEditorLinks"}}
+  {{if .User.Approved}}
+    <div class="actions forum-meta">
+      <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Edit shared page" "编辑共享页面"}}</a>
+      {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review page proposals" "审核页面提案"}}</a>{{end}}
+    </div>
   {{end}}
 {{end}}

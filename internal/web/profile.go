@@ -23,8 +23,8 @@ type usersView struct {
 
 type memberProfileView struct {
 	store.Profile
-	Bookmarks         []store.Bookmark
-	CanvasURL, PageID string
+	Bookmarks []store.Bookmark
+	Frame     pageFrame
 }
 
 func profileOffset(r *http.Request) int {
@@ -100,7 +100,7 @@ func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User
 	}
 	canvas := a.publishedCanvasURL(page)
 	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u, ExternalApps: canvas != "",
-		Data: memberProfileView{Profile: p, Bookmarks: links, CanvasURL: canvas, PageID: page.ID}})
+		Data: memberProfileView{Profile: p, Bookmarks: links, Frame: newPageFrame(page, canvas, requestLanguage(r).T("Published homepage", "已发布的个人主页"))}})
 }
 
 func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {

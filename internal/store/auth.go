@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"strings"
 	"time"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
 
 var eventFiles = map[string]string{
@@ -93,7 +96,10 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 			return nil // Members deleted this community; don't revive it.
 		}
 	} else if err == nil {
-		err = seedRevision(ctx, tx, pageID, liveID, files)
+		files = maps.Clone(files)
+		if err = draft.UpgradeBody(files, bodyKind("shared", slug)); err == nil {
+			err = seedRevision(ctx, tx, pageID, liveID, files)
+		}
 	}
 	if err != nil || email == "" {
 		return err
@@ -214,7 +220,11 @@ func ensurePersonalPage(ctx context.Context, tx *sql.Tx, userID string) error {
 	if err != nil {
 		return err
 	}
-	return seedRevision(ctx, tx, pageID, liveID, personalFiles)
+	files := maps.Clone(personalFiles)
+	if err := draft.UpgradeBody(files, "personal"); err != nil {
+		return err
+	}
+	return seedRevision(ctx, tx, pageID, liveID, files)
 }
 
 func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Time) (User, time.Time, error) {

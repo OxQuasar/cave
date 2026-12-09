@@ -86,15 +86,25 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 	profile := func(pin string) {
 		t.Helper()
 		body := request("", profilePath, nil, 200).Body.String()
-		if !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") || strings.Contains(body, "@cave.test") || strings.Contains(body, "data-draft-frame") || strings.Contains(body, "Private edit") {
+		if strings.Contains(body, "@cave.test") || strings.Contains(body, "data-draft-frame") || strings.Contains(body, "Private edit") {
 			t.Fatal("public profile lost public fields or exposed private content")
 		}
 		if pin == "" {
-			if strings.Contains(body, "<iframe") {
-				t.Fatal("a profile without a publication should have no canvas")
+			if strings.Contains(body, "<iframe") || !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") {
+				t.Fatal("an unpublished profile should show metadata instead of a canvas")
 			}
 		} else if !strings.Contains(body, `sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+previewOrigin+pin+`#cave-storage=`) {
 			t.Fatal("profile is missing the exact sandboxed publication")
+		} else {
+			for name, want := range map[string]string{"page": "Public introduction", "bookmarks": "Public bookmark"} {
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodGet, pin+".cave/data/"+name, nil)
+				r.Host = "preview.example"
+				pv.ServeHTTP(w, r)
+				if w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "Private") || strings.Contains(w.Body.String(), "@cave.test") {
+					t.Fatalf("unexpected public %s payload: %d %s", name, w.Code, w.Body.String())
+				}
+			}
 		}
 	}
 	getDraft := func() store.Draft {

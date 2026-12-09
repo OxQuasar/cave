@@ -21,5 +21,12 @@
             return response.json();
         },
     });
-    window.cave = { ...window.cave, data };
+    function open(action) {
+        if (!["projects", "members", "forum"].includes(action)) throw new TypeError("Unknown Cave page action.");
+        parent.postMessage({type: "cave:page-action", action}, "*");
+    }
+    function openLink(url) {
+        parent.postMessage({type: "cave:page-link", url}, "*");
+    }
+    window.cave = { ...window.cave, data, open, openLink };
 })();

@@ -1,0 +1,13 @@
+.cave-starter { isolation: isolate; position: relative; min-height: 100vh; }
+.cave-starter-background { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none; }
+.cave-starter-part { box-sizing: border-box; width: min(74rem, 100%); margin-inline: auto; padding: .8rem 1rem; font: 1rem/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+.cave-starter-part[data-cave-canvas] { width: 100%; padding: 0; }
+.cave-starter[data-spacing="compact"] > .cave-starter-part:not([data-cave-canvas]) { padding-block: .35rem; }
+.cave-starter[data-spacing="roomy"] > .cave-starter-part:not([data-cave-canvas]) { padding-block: 1.7rem; }
+.cave-starter-part[data-surface="glass"], .cave-starter:has(> .cave-starter-background) .cave-starter-part:has(> [data-cave-list="projects"]):is([data-surface=""], [data-surface="default"]) { color: white; background: #172019c9; }
+.cave-starter-part[data-surface="solid"] { color: #eee; background: #242424; }
+.cave-starter-part article { border-bottom: 1px solid currentColor; padding-block: .6rem; }
+.cave-starter-part :is(h1,h2, h3,p) { margin: .4em 0; white-space: pre-wrap; }
+.cave-starter-part a { color: inherit; }
+.cave-starter-part button { font: inherit; cursor: pointer; }
+.cave-starter-profile { border-bottom: 1px solid #8887; }

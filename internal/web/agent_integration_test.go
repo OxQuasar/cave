@@ -107,7 +107,12 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	}
 	call("POST", board+"/agent/pair", "", "", nil, 401)
 	call("POST", board+"/agent/pair", pending, "", nil, 403)
-	call("POST", "/shared/forum/agent/pair", alice, "", nil, 404)
+	forum := pair("/shared/forum", alice)
+	var forumDraft store.AgentSnapshot
+	decode(call("POST", "/api/agent/messages", "", forum, map[string]string{"turn_id": "ce9386bf-4719-4df0-a424-704604dab370", "prompt": "Edit Forum landing"}, 200), &forumDraft)
+	if forumDraft.PageKind != "forum" || !strings.Contains(forumDraft.Files["index.html"], `data-cave-list="forum-posts"`) {
+		t.Fatal("Forum pairing did not begin in the Forum document")
+	}
 	if body := call("GET", board, alice, "", nil, 200).Body.String(); !strings.Contains(body, `data-agent-events="`+board+`/agent/events"`) || !strings.Contains(body, `data-agent-path="`+board+`/agent"`) {
 		t.Fatal("member's board does not point pairing and preview to the community")
 	}

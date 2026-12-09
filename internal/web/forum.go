@@ -26,6 +26,7 @@ type forumView struct {
 
 func (a *app) registerForum(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+forumPath, a.route(false, a.forum))
+	mux.HandleFunc("GET "+forumPath+"/discussions", a.route(false, a.forum))
 	mux.HandleFunc("GET "+forumPath+"/{postID}", a.route(false, a.forumThread))
 	mux.HandleFunc("POST "+forumPath+"/posts", a.route(true, a.addForumPost))
 	mux.HandleFunc("POST "+forumPath+"/{postID}/comments", a.forumAction(a.addForumComment))
@@ -87,18 +88,20 @@ func (a *app) forum(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	v := forumView{Page: p, Admin: admin}
+	if r.URL.Path == forumPath && a.preview != "" {
+		v.LiveURL = a.publishedCanvasURL(p)
+		a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != ""})
+		return
+	}
 	offset := forumOffset(r)
 	posts, err := a.store.ForumPosts(r.Context(), p.ID, u.ID, forumPageSize+1, offset)
 	if err != nil {
 		a.fail(w, r, u, err, forumPath)
 		return
 	}
-	v := forumView{Page: p, Admin: admin}
-	if a.preview != "" {
-		v.LiveURL = a.preview + "/live/" + store.ForumSlug + "/"
-	}
-	v.Posts = forumWindow(posts, forumPath, offset, &v)
-	a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != ""})
+	v.Posts = forumWindow(posts, r.URL.Path, offset, &v)
+	a.render(w, r, http.StatusOK, "forumDiscussions", view{Title: requestLanguage(r).T("Discussions", "讨论"), User: u, Data: v})
 }
 
 func (a *app) forumThread(w http.ResponseWriter, r *http.Request, u store.User) {

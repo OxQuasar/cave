@@ -24,22 +24,19 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page           store.Page
-	Projects       []store.Project
-	HiddenProjects []store.Project
-	Admin          bool // Can approve proposals, edit About, propose deletion.
-	Admins         []store.Profile
-	Editing        bool // Approved members can edit outside the published view.
-	PublishedOnly  bool
-	LiveURL        string
-	Path           string
-	Editor         editorView
-	Settings       settingsView
-	Proposals      []store.Proposal
-	OpenPanel      string
-	AboutSaved     bool
-	Deletion       *store.Deletion // The community's deletion in voting or open, if any.
-	Layout         draft.Layout
+	Page          store.Page
+	Admin         bool // Can approve proposals, edit About, propose deletion.
+	Admins        []store.Profile
+	Editing       bool // Approved members can edit outside the published view.
+	PublishedOnly bool
+	LiveURL       string
+	Path          string
+	Editor        editorView
+	Settings      settingsView
+	Proposals     []store.Proposal
+	OpenPanel     string
+	AboutSaved    bool
+	Deletion      *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -58,55 +55,23 @@ func (v boardView) CanvasURL() string {
 	return v.LiveURL
 }
 
-// communityPreview keeps the trusted page and project board around a single
-// sandboxed canvas. Only the interactive board supplies a member and controls.
-type communityPreview struct {
-	Page                           store.Page
-	Projects                       []store.Project
-	CanvasURL, FrameTitle          string
-	StorageDrafter, StorageBase    string
-	HasCanvas, TracksDraft, IsPage bool
-	PostAs                         store.User
-	CanModerate, PromptToJoin      bool
-	Blank                          store.Project
-	Layout                         draft.Layout
+type projectBoardView struct {
+	Page        store.Page
+	Projects    []store.Project
+	PostAs      store.User
+	CanModerate bool
+	Blank       store.Project
 }
 
-func (v communityPreview) BackgroundURL() string { return v.Layout.BackgroundURL(v.CanvasURL) }
+func (v projectBoardView) Path() string { return sharedPath(v.Page.Slug) }
 
-func (v communityPreview) Sections() []string {
-	if len(v.Layout.Sections) == 0 {
-		layout, _ := draft.PageLayout(nil)
-		return layout.Sections
+func (v boardView) Frame(lang language) pageFrame {
+	f := newPageFrame(v.Page, v.CanvasURL(), lang.T("Community page", "社区页面")).withActions(v.Page)
+	if v.Editing {
+		f = f.withDraft(v.Editor.Draft, v.Editor.PreviewSite != "")
+		f.Base = v.Editor.Draft.BaseID
 	}
-	return v.Layout.Sections
-}
-
-func (v communityPreview) Path() string { return sharedPath(v.Page.Slug) }
-
-func (v boardView) Preview(lang language, u store.User) communityPreview {
-	p := communityPreview{Page: v.Page, Projects: v.Projects, CanvasURL: v.CanvasURL(),
-		FrameTitle: lang.T("Community page preview", "社区页面预览"), HasCanvas: v.LiveURL != "", StorageDrafter: v.Editor.UserID, StorageBase: v.Editor.Draft.BaseID,
-		TracksDraft: v.Editing, IsPage: true, CanModerate: v.Admin, PromptToJoin: !v.Editing && !v.PublishedOnly, Layout: v.Layout}
-	if v.Editing || p.PromptToJoin {
-		p.PostAs = u
-	}
-	return p
-}
-
-func (v boardView) ModeratedProjects(u store.User) communityPreview {
-	return communityPreview{Page: v.Page, Projects: v.HiddenProjects, PostAs: u}
-}
-
-// reviewCommunityPreview uses a single authorized revision for canvas and layout.
-// Live project data is public and read-only here.
-func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, layout draft.Layout, canvasURL, frameTitle string, editing store.Draft) (*communityPreview, error) {
-	projects, err := a.store.Projects(ctx, page.ID, false)
-	if err != nil {
-		return nil, err
-	}
-	return &communityPreview{Page: page, Projects: projects, CanvasURL: canvasURL, FrameTitle: frameTitle,
-		HasCanvas: a.preview != "", TracksDraft: editing.UserID != "", StorageDrafter: editing.UserID, StorageBase: editing.BaseID, Layout: layout}, nil
+	return f
 }
 
 func (v boardView) PublishedPath() string { return v.Path + "?view=published" }
@@ -158,7 +123,12 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 		retry(http.StatusBadRequest, lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
 		return
 	}
-	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, communityFiles(form.Name, lang))
+	files, err := communityFiles(form.Name, lang)
+	if err != nil {
+		a.fail(w, r, u, err, newCommunityPath)
+		return
+	}
+	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, files)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		retry(http.StatusBadRequest, lang.T("A community with this name already exists.", "已有同名社区。"))
@@ -171,14 +141,14 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 }
 
-// Community metadata is rendered by Cave, not copied into the starter canvas.
-func communityFiles(name string, lang language) map[string]string {
-	return map[string]string{"index.html": `<!doctype html>
+func communityFiles(name string, lang language) (map[string]string, error) {
+	files := map[string]string{"index.html": `<!doctype html>
 <html lang="` + lang.T("en", "zh-CN") + `">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + html.EscapeString(name) + `</title></head>
 <body></body>
 </html>
 `}
+	return files, draft.UpgradeBody(files, "community")
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
@@ -229,28 +199,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		v.Page = v.Editor.Page
 	}
 	v.LiveURL = a.publishedCanvasURL(v.Page)
-	revisionID := v.Page.LiveID
-	if v.ShowPrivateDraft() {
-		revisionID = v.Editor.Draft.HeadID
-	}
-	v.Layout, err = a.store.RevisionLayout(r.Context(), p.ID, revisionID)
-	if err != nil {
-		a.fail(w, r, u, err, "/directory")
-		return
-	}
-	projects, err := a.store.Projects(r.Context(), p.ID, v.Admin)
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	for _, p := range projects {
-		if p.Hidden {
-			v.HiddenProjects = append(v.HiddenProjects, p)
-		} else {
-			v.Projects = append(v.Projects, p)
-		}
-	}
-	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != "", CommunityLayout: true})
+	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != ""})
 }
 
 // loadBoardEditor gives an approved member the page's chat and draft preview,
@@ -360,13 +309,40 @@ func validText(s string, maxRunes int) bool {
 	return s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00') && utf8.RuneCountInString(s) <= maxRunes
 }
 
+func (a *app) projectBoard(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
+	admin, err := a.pageAdmin(r, p, u)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	projects, err := a.store.Projects(r.Context(), p.ID, admin)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	a.render(w, r, http.StatusOK, "projectBoard", view{Title: requestLanguage(r).T("Project board", "项目板"), User: u,
+		Data: projectBoardView{Page: p, Projects: projects, PostAs: u, CanModerate: admin}})
+}
+
+func projectReturn(r *http.Request, back string) string {
+	if r.URL.Query().Get("from") == "projects" {
+		return back + "/projects"
+	}
+	return back
+}
+
 func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) {
 	p, err := a.sharedPage(r)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	back := sharedPath(p.Slug)
+	back := projectReturn(r, sharedPath(p.Slug))
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid project form.", back)
 		return
@@ -396,7 +372,7 @@ func (a *app) hideProject(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	back := sharedPath(p.Slug)
+	back := projectReturn(r, sharedPath(p.Slug))
 	if err := a.store.HideProject(r.Context(), p.ID, r.PathValue("projectID"), u.ID); err != nil {
 		a.fail(w, r, u, err, back)
 		return

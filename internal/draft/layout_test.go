@@ -1,33 +1,24 @@
 package draft
 
 import (
-	"slices"
+	"strings"
 	"testing"
 )
 
-func TestCommunityLayout(t *testing.T) {
-	const image = "images/ABCDEFGHIJKLMNOPQRSTUVWXYZ.png"
-	const root = "https://preview.example/p/revision/"
-	files := map[string]string{"index.html": "", LayoutPath: `{"background":"` + image + `"}`}
-	layout, err := PageLayout(files)
-	if err != nil || !slices.Equal(layout.Sections, []string{"title", "about", "canvas", "projects"}) || layout.BackgroundURL(root+"index.html") != root+image {
-		t.Fatal("bad default layout or image scope", err)
+func TestUpgradeBody(t *testing.T) {
+	const source = `<!doctype html><html><head><script>const tag = '</body>';</script></head><body><main id="original">Keep this</main></body></html>`
+	files := map[string]string{"index.html": source, "cave-starter.css": "/* existing */", LayoutPath: `{"sections":["title","about","projects","canvas"],"background":"images/ABCDEFGHIJKLMNOPQRSTUVWXYZ.png","surfaces":{"projects":"glass"}}`}
+	if err := UpgradeBody(files, "community"); err != nil {
+		t.Fatal(err)
 	}
-	if ValidateLayoutImage(files, nil) == nil || ValidateLayoutImage(files, []string{image}) != nil {
-		t.Fatal("uploaded background must be present in the revision")
-	}
-	for _, raw := range []string{
-		`{"sections":["title","about","canvas","canvas"]}`,
-		`{"sections":["title","about","canvas","posts"]}`,
-		`{"background":"javascript:alert(1)"}`,
-		`{"background":"https://user:secret@example.com/x"}`,
-		`{"background":"../../account"}`,
-		`{"surfaces":{"projects":"url(https://example.com)"}}`,
-		`{"css":"body{}"}`,
-	} {
-		files[LayoutPath] = raw
-		if Validate(files) == nil {
-			t.Errorf("accepted invalid layout %s", raw)
+	html := files["index.html"]
+	for _, want := range []string{`<script>const tag = '</body>';</script>`, `src="images/ABCDEFGHIJKLMNOPQRSTUVWXYZ.png"`, `data-surface="glass"`, `<main id="original">Keep this</main>`, `./.cave/data.js`, `./_cave-starter.css`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("converted file missing %s: %s", want, html)
 		}
+	}
+	if strings.Index(html, `data-cave-list="projects"`) >= strings.Index(html, `data-cave-canvas`) ||
+		files["cave-starter.css"] != "/* existing */" || files[LayoutPath] != "" {
+		t.Fatal("section order, existing asset, or legacy layout conversion is wrong")
 	}
 }

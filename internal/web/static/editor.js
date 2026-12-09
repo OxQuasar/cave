@@ -115,40 +115,8 @@ async function screenshotAttachment(file) {
     });
 }
 
-function updateCommunityLayout(host, layout, canvasURL) {
-    if (!host || !Array.isArray(layout?.sections)) return;
-    const parts = Array.from(host.querySelectorAll(":scope > [data-page-part]"));
-    const byName = new Map(parts.map(part => [part.dataset.pagePart, part]));
-    if (layout.sections.length !== parts.length || new Set(layout.sections).size !== parts.length ||
-        !layout.sections.every(name => byName.has(name))) return;
-    if (!layout.sections.every((name, i) => name === parts[i].dataset.pagePart)) {
-        // Move the surrounding sections, not the iframe's ancestor: moving
-        // that node would reset the sandbox even on a layout-only edit.
-        const canvas = byName.get("canvas");
-        const split = layout.sections.indexOf("canvas");
-        for (const name of layout.sections.slice(0, split)) host.insertBefore(byName.get(name), canvas);
-        for (const name of layout.sections.slice(split + 1)) host.append(byName.get(name));
-    }
-    for (const [name, part] of byName) part.dataset.surface = layout.surfaces?.[name] || "";
-    host.dataset.spacing = layout.spacing;
-    host.dataset.position = layout.position;
-    const image = host.querySelector("[data-community-background]");
-    let src = null;
-    if (typeof layout.background === "string" && layout.background) {
-        try {
-            const local = /^images\/[A-Z2-7]{26}\.(png|jpg|gif)$/.test(layout.background);
-            const url = local ? new URL(layout.background, canvasURL) : new URL(layout.background);
-            if ((local || url.protocol === "https:") && !url.username && !url.password) src = url.href;
-        } catch { /* Leave the background hidden if there is no valid URL. */ }
-    }
-    host.toggleAttribute("data-has-background", src !== null);
-    image.hidden = src === null;
-    if (src === null) image.removeAttribute("src");
-    else if (image.src !== src) image.src = src;
-}
-
 function editor() {
-    let frame, communityLayout, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
     let personalPublished, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
@@ -162,7 +130,6 @@ function editor() {
             const panel = this.$el.querySelector("[data-chat-panel]");
             this.readChatPanel(panel);
             frame = this.$el.querySelector("[data-draft-frame]");
-            communityLayout = this.$el.querySelector("[data-community-layout]");
             panel?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
             this.base = state.base;
             this.head = state.head;
@@ -431,7 +398,6 @@ function editor() {
                     this.previewURL = null;
                 }
             }
-            updateCommunityLayout(communityLayout, data.layout, this.previewURL);
         },
         async send(event) {
             const prompt = this.prompt.trim();

@@ -25,6 +25,9 @@ type settingsView struct {
 }
 
 func (v settingsView) AgentPath() string {
+	if v.BoardPath == forumPath {
+		return "/shared/" + store.ForumSlug + "/agent"
+	}
 	if v.BoardPath != "" {
 		return v.BoardPath + "/agent"
 	}
@@ -119,7 +122,6 @@ type editorView struct {
 	Messages         []store.Message
 	PreviewURL       string
 	PreviewSite      string
-	CommunityPreview *communityPreview // Full community view in the standalone editor.
 	Stale            bool
 	Notice           string
 	Surface          editorSurface
@@ -128,6 +130,7 @@ type editorView struct {
 	AISelection      string
 	AgentCursor      int64
 	AgentEventsPath  string
+	Pairing          *settingsView
 	ImagePaths       []string
 	WebSearchEnabled bool
 	Usage            store.ThreadUsage // Of the active chat.
@@ -147,7 +150,6 @@ type reviewView struct {
 	Proposal                  store.Proposal
 	Diff, BaseFiles, NewFiles string
 	PreviewURL, ImagePrefix   string
-	CommunityPreview          *communityPreview
 	ReviewURL, BackURL        string
 	PagePath                  string
 	AddedImages               []string
@@ -250,19 +252,24 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	lang := requestLanguage(r)
-	if data.Page.HasProjectBoard() {
-		var layout draft.Layout
-		layout, err = a.store.RevisionLayout(r.Context(), data.Page.ID, data.Draft.HeadID)
-		if err == nil {
-			data.CommunityPreview, err = a.reviewCommunityPreview(r.Context(), data.Page, layout, data.PreviewURL, lang.T("Current draft preview", "当前草稿预览"), data.Draft)
-		}
-		if err != nil {
-			a.fail(w, r, u, err, data.PagePath)
-			return
-		}
+	cursor, err := a.store.AgentCursor(r.Context(), pageID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, data.PagePath)
+		return
 	}
-	a.render(w, r, http.StatusOK, "editor", view{Title: lang.T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != "", CommunityLayout: data.CommunityPreview != nil})
+	agent, err := a.store.AgentConnection(r.Context(), pageID, u.ID)
+	if err != nil {
+		a.fail(w, r, u, err, data.PagePath)
+		return
+	}
+	data.Pairing = &settingsView{Origin: a.origin, Agent: agent}
+	if data.Page.Kind == "shared" {
+		data.Pairing.BoardPath = sharedPath(data.Page.Slug)
+	}
+	data.AgentCursor = cursor
+	data.AgentEventsPath = data.Pairing.AgentPath() + "/events"
+	lang := requestLanguage(r)
+	a.render(w, r, http.StatusOK, "editor", view{Title: lang.T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != ""})
 }
 
 func (a *app) selectedThread(r *http.Request, pageID string, u store.User) (store.Thread, error) {
@@ -844,18 +851,7 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,
 	}
-	if p.HasProjectBoard() {
-		var layout draft.Layout
-		layout, err = draft.PageLayout(candidate.Files)
-		if err == nil {
-			v.CommunityPreview, err = a.reviewCommunityPreview(ctx, p, layout, previewURL, requestLanguage(r).T("Pinned proposal preview", "已提交的提案预览"), store.Draft{})
-		}
-		if err != nil {
-			a.fail(w, r, u, err, back)
-			return
-		}
-	}
-	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != "", CommunityLayout: v.CommunityPreview != nil})
+	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != ""})
 }
 
 // The compact diff can truncate long lines. Provide complete, escaped source

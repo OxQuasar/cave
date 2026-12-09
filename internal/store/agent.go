@@ -6,13 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
-
-	"github.com/OxQuasar/cave/internal/draft"
 )
-
-var ErrLayoutImage = errors.New("invalid community background image")
 
 // One pairing per member's draft. Issuing a new code only revokes the
 // connection for that draft. Store only digests of codes and access tokens.
@@ -112,6 +107,7 @@ func agentPage(ctx context.Context, tx *sql.Tx, token []byte) (Page, string, err
 type AgentSnapshot struct {
 	RevisionID string            `json:"revision_id"`
 	Files      map[string]string `json:"files"`
+	PageKind   string            `json:"page_kind"`
 	ImagePaths []string          `json:"image_paths,omitempty"`
 }
 
@@ -135,7 +131,7 @@ func (s *Store) AgentMessage(ctx context.Context, token []byte, turnID, prompt s
 				return AgentSnapshot{}, err
 			}
 		}
-		var snapshot AgentSnapshot
+		snapshot := AgentSnapshot{PageKind: bodyKind(p.Kind, p.Slug)}
 		var data []byte
 		err = tx.QueryRowContext(ctx, `SELECT e.revision_id, r.files FROM agent_events e
 			JOIN revisions r ON r.id = e.revision_id WHERE e.page_id=$1 AND e.user_id=$2 AND turn_id=$3 AND kind='message' AND prompt_hash=$4`,
@@ -191,7 +187,7 @@ func (s *Store) RebaseAgentTurn(ctx context.Context, token []byte, turnID string
 		if err != nil {
 			return AgentSnapshot{}, err
 		}
-		snapshot := AgentSnapshot{RevisionID: d.HeadID}
+		snapshot := AgentSnapshot{RevisionID: d.HeadID, PageKind: bodyKind(p.Kind, p.Slug)}
 		if err := json.Unmarshal(data, &snapshot.Files); err != nil {
 			return snapshot, err
 		}
@@ -239,18 +235,6 @@ func (s *Store) FinishAgentTurn(ctx context.Context, token []byte, turnID, base 
 			}
 			if d.HeadID != base || d.BaseID != p.LiveID {
 				return "", ErrConflict
-			}
-			if _, hasLayout := files[draft.LayoutPath]; hasLayout {
-				if !p.HasProjectBoard() {
-					return "", ErrForbidden
-				}
-				images, err := revisionImagePaths(ctx, tx, p.ID, base)
-				if err != nil {
-					return "", err
-				}
-				if err := draft.ValidateLayoutImage(files, images); err != nil {
-					return "", fmt.Errorf("%w: %s", ErrLayoutImage, err)
-				}
 			}
 			if err := tx.QueryRowContext(ctx, `INSERT INTO revisions (page_id, author_id, files) VALUES ($1,$2,$3::jsonb) RETURNING id`,
 				p.ID, userID, string(body)).Scan(&result); err != nil {

@@ -22,25 +22,38 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-func requireCommunityPreview(t *testing.T, body string) string {
+func documentSource(t *testing.T, body string) string {
 	t.Helper()
 	doc, err := html.Parse(strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
+	var src string
 	for n := range doc.Descendants() {
+		if n.Data != "iframe" || n.Type != html.ElementNode {
+			continue
+		}
+		var preview bool
+		var url string
 		for _, attr := range n.Attr {
-			if attr.Key == "class" && strings.Contains(" "+attr.Val+" ", " community-preview ") {
-				var panel bytes.Buffer
-				if err := html.Render(&panel, n); err != nil {
-					t.Fatal(err)
-				}
-				return panel.String()
+			if attr.Key == "data-cave-preview" {
+				preview = true
+			}
+			if attr.Key == "src" {
+				url = attr.Val
 			}
 		}
+		if preview {
+			if src != "" {
+				t.Fatal("multiple page previews")
+			}
+			src = url
+		}
 	}
-	t.Fatal("missing full community preview")
-	return ""
+	if src == "" {
+		t.Fatal("missing document preview")
+	}
+	return src
 }
 
 func TestBoardAdminPostgreSQL(t *testing.T) {
@@ -98,9 +111,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	const key = "sk-proj-board-test-do-not-echo"
 	const publicProject, hiddenProject = "Live public project", "Hidden fixture project"
-	const wallpaper = "https://images.example.test/hacker-house.jpg"
-	const layout = `{"sections":["title","about","projects","canvas"],"background":"` + wallpaper + `","position":"top","spacing":"compact","surfaces":{"projects":"glass"}}`
-	const layoutPrompt = "Put the project board over the image and make the image the background for the whole page."
+	const layout = `<style>#layout { display: grid; grid-template-columns: 1fr 1fr }</style><main id="layout"><section id="projects"></section><section id="members"></section></main><script src="./.cave/data.js"></script><script>for(const name of ['projects','members']) cave.data.list(name).then(({items})=>{ document.getElementById(name).textContent = items.map(item=>item.title||item.alias).join(', '); });</script>`
+	const layoutPrompt = "Put live projects and members next to each other."
 	layoutRun, layoutStep := false, 0
 	defaults, overrides := 0, 0
 	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Default: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
@@ -120,7 +132,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 				layoutStep++
 				switch layoutStep {
 				case 1:
-					if !strings.Contains(req.System, "do not recreate") && !strings.Contains(req.System, "Never create a copy") {
+					if !strings.Contains(req.ProjectContext, "entire page body") {
 						t.Fatal("community layout guidance missing")
 					}
 					return ai.Turn{Calls: []ai.ToolCall{{ID: "inspect", Name: "inspect_page", Input: []byte(`{}`)}}}, nil
@@ -129,10 +141,10 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 					if !strings.Contains(result, publicProject) || strings.Contains(result, hiddenProject) || strings.Contains(result, "https://example.test/") {
 						t.Fatal("inspection lacks the live board or includes private/unnecessary project data")
 					}
-					args, _ := json.Marshal(map[string]any{"changes": []map[string]string{{"op": "write", "path": "page-layout.json", "content": layout}}})
+					args, _ := json.Marshal(map[string]any{"changes": []map[string]string{{"op": "write", "path": "index.html", "content": layout}}})
 					return ai.Turn{Calls: []ai.ToolCall{{ID: "layout-edit", Name: "apply", Input: args}}}, nil
 				default:
-					return ai.Turn{Text: "The real project board is over the image in your draft."}, nil
+					return ai.Turn{Text: "Live projects and members are side by side in your draft."}, nil
 				}
 			})
 		}})
@@ -183,10 +195,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if err := st.Seed(ctx, adminEmail); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{board, "/directory"} {
-		if body := get("", path, 200); !strings.Contains(body, "Build together &lt;b&gt;offline&lt;/b&gt;.") || strings.Contains(body, about) {
-			t.Fatalf("%s should show the same escaped community description", path)
-		}
+	if body := get("", "/directory", 200); !strings.Contains(body, "Build together &lt;b&gt;offline&lt;/b&gt;.") || strings.Contains(body, about) {
+		t.Fatal("directory should show the escaped community description")
 	}
 	get(peer, rootPath, 403) // A community admin is not a root admin.
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
@@ -297,9 +307,9 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	assertCanvas := func(body, srcPrefix string, private bool) {
 		t.Helper()
-		panel := requireCommunityPreview(t, body)
-		if strings.Count(body, `data-cave-preview`) != 1 || !strings.Contains(panel, `src="`+srcPrefix) ||
-			private != strings.Contains(panel, `<span :hidden="showPublishedPage">Your private draft</span>`) {
+		src := documentSource(t, body)
+		if strings.Count(body, `data-cave-preview`) != 1 || !strings.HasPrefix(src, srcPrefix) ||
+			private != strings.Contains(body, `<span :hidden="showPublishedPage">Your private draft</span>`) {
 			t.Fatal("community canvas does not show the expected revision and visible label")
 		}
 	}
@@ -329,48 +339,60 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	layoutRun = true
 	stream := request(admin, "POST", adminRun, "application/json", `{"prompt":"`+layoutPrompt+`"}`, selection, 200).Body.String()
 	layoutRun = false
-	if layoutStep != 3 || !strings.Contains(stream, `"background":"`+wallpaper+`"`) || !strings.Contains(stream, "event: done") {
+	if layoutStep != 3 || !strings.Contains(stream, "event: preview_updated") || !strings.Contains(stream, "event: done") {
 		t.Fatal("chat did not inspect the page and stream the layout edit")
 	}
 	d, err = st.GetDraft(ctx, p.ID, adminUser.ID)
 	if err != nil || d.HeadID == d.BaseID {
 		t.Fatalf("layout draft was not saved: %v", err)
 	}
-	assertLayout := func(body string, changed bool) {
+	assertDocument := func(body, framePrefix string, changed bool) string {
 		t.Helper()
-		panel := requireCommunityPreview(t, body)
-		if changed != strings.Contains(panel, `src="`+wallpaper+`"`) || changed != strings.Contains(panel, `data-page-part="projects" data-surface="glass"`) ||
-			changed != (strings.Index(panel, `data-page-part="projects"`) < strings.Index(panel, `data-page-part="canvas"`)) {
-			t.Fatal("preview did not render the revision's layout")
+		src := documentSource(t, body)
+		if !strings.HasPrefix(src, framePrefix) || strings.Contains(body, publicProject) || strings.Contains(body, hiddenProject) {
+			t.Fatal("page must have one isolated document and no fixed project board")
 		}
-	}
-	assertLayout(get(admin, board+query, 200), true)
-	assertLayout(get(admin, editorPath(p.ID), 200), true)
-	assertLayout(get(peer, board, 200), false)
-	publishedPath := board + "?view=published"
-	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) || !strings.Contains(body, hiddenProject) {
-		t.Fatal("draft page lost its published comparison link or hidden project moderation")
-	}
-	assertFullPreview := func(body, frameSrc string) {
-		t.Helper()
-		panel := requireCommunityPreview(t, body)
-		for _, want := range []string{p.Title, "Build together &lt;b&gt;offline&lt;/b&gt;.", `id="project-board"`, publicProject, `sandbox="allow-scripts"`, `src="` + frameSrc} {
-			if !strings.Contains(panel, want) {
-				t.Fatalf("full preview missing %q", want)
+		u, err := url.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(path string) string {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = "preview.example"
+			w := httptest.NewRecorder()
+			pv.ServeHTTP(w, r)
+			if w.Code != 200 {
+				t.Fatalf("document file status %d: %s", w.Code, w.Body.String())
 			}
+			return w.Body.String()
 		}
-		if strings.Contains(panel, hiddenProject) || strings.Count(body, `id="project-board"`) != 1 {
-			t.Fatal("full preview contains hidden posts or duplicated the board")
+		if file := read(u.Path); changed != strings.Contains(file, "grid-template-columns: 1fr 1fr") {
+			t.Fatal("unexpected layout source for this revision")
 		}
+		projects := read(strings.TrimSuffix(u.Path, "index.html") + ".cave/data/projects")
+		if !strings.Contains(projects, publicProject) || strings.Contains(projects, hiddenProject) || strings.Contains(projects, adminEmail) {
+			t.Fatal("live dataset missing a public project or exposed private data")
+		}
+		if !strings.Contains(read(strings.TrimSuffix(u.Path, "index.html")+".cave/data/page"), "offline") {
+			t.Fatal("live page description missing")
+		}
+		return src
 	}
 	draftPrefix := previewOrigin + "/p/" + p.ID + "." + d.HeadID + "."
-	assertFullPreview(get(admin, board+query, 200), draftPrefix)
-	assertFullPreview(get(admin, editorPath(p.ID), 200), draftPrefix)
+	assertDocument(get(admin, board+query, 200), draftPrefix, true)
+	assertDocument(get(admin, editorPath(p.ID), 200), draftPrefix, true)
+	assertDocument(get(peer, board, 200), liveURL, false)
+	publishedPath := board + "?view=published"
+	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) {
+		t.Fatal("draft page lost its published comparison link")
+	}
+	if !strings.Contains(get(admin, board+"/projects", 200), hiddenProject) || strings.Contains(get("", board+"/projects", 200), hiddenProject) {
+		t.Fatal("hidden project should only appear in trusted admin view")
+	}
 	for _, cookie := range []string{admin, ""} {
 		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
 		assertCanvas(body, liveURL, false)
-		assertFullPreview(body, liveURL)
-		assertLayout(body, false)
+		assertDocument(body, liveURL, false)
 		for _, unwanted := range []string{hiddenProject, prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `id="post-project"`, `class="board-edit"`, "Open shared-page editor"} {
 			if strings.Contains(body, unwanted) {
 				t.Fatalf("published view exposed %q", unwanted)
@@ -403,9 +425,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if body := get(admin, review, 200); !strings.Contains(body, `value="approve"`) {
 		t.Fatal("admins should see the decision")
 	} else {
-		assertFullPreview(body, draftPrefix)
-		assertLayout(body, true)
-		if panel := requireCommunityPreview(t, body); strings.Contains(panel, "data-draft-frame") || strings.Contains(panel, "<form") {
+		assertDocument(body, draftPrefix, true)
+		if strings.Contains(body, "data-draft-frame") || strings.Contains(body, "data-storage-page=") {
 			t.Fatal("the pinned proposal preview should be read-only")
 		}
 	}
@@ -413,8 +434,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	assertLayout(get("", publishedPath, 200), true)
-	assertFullPreview(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+d.HeadID+"/")
+	assertDocument(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+d.HeadID+"/", true)
 	before := overrides
 	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your draft is out of date") || overrides != before {
 		t.Fatal("stale draft was not blocked before invoking the provider")
@@ -499,7 +519,7 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 	if board := request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(); !strings.Contains(board, `id="board-admin"`) ||
 		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/`+p.LiveID+`/#cave-storage=`) ||
 		!strings.Contains(board, `Systems &lt;b&gt;hacking&lt;/b&gt;.`) {
-		t.Fatal("a new community should have an Admin panel, the same canvas, and public About outside the canvas")
+		t.Fatal("a new community should have an Admin panel, the same document, and admin access to About")
 	}
 	if !strings.Contains(request("", "GET", "/directory", nil, 200).Body.String(), `href="/shared/rust-club">Rust Club</a>`) {
 		t.Fatal("Communities should list the new community")
@@ -508,15 +528,15 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 	r.Host = "preview.example"
 	w := httptest.NewRecorder()
 	pv.ServeHTTP(w, r)
-	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, "<title>Rust Club</title></head>\n<body></body>") ||
-		strings.Contains(body, "Systems") || strings.Contains(body, "stylesheet") || strings.Contains(body, "<script") {
-		t.Fatalf("live starter canvas should have no content or assets: HTTP %d %q", w.Code, body)
+	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, `data-cave-canvas></section>`) || !strings.Contains(body, `data-cave-field="about"`) ||
+		strings.Contains(body, "Systems") || !strings.Contains(body, `./.cave/data.js`) {
+		t.Fatalf("community should start with a blank canvas and editable live slots: HTTP %d %q", w.Code, body)
 	}
 	r = httptest.NewRequest("GET", "/live/rust-club/style.css", nil)
 	r.Host = "preview.example"
 	w = httptest.NewRecorder()
 	if pv.ServeHTTP(w, r); w.Code != http.StatusNotFound {
-		t.Fatalf("starter page should have no stylesheet: HTTP %d", w.Code)
+		t.Fatalf("starter page should not have a custom stylesheet: HTTP %d", w.Code)
 	}
 
 	if body := create(founder, "rust club", "Again.", 400).Body.String(); !strings.Contains(body, "already exists") {

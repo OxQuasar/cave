@@ -3,7 +3,7 @@
 {{- if eq .Screen "board" "proposals" "review" -}}
   {{- $manual = ne .Data.Page.Slug "hacker-house" -}}
 {{- end -}}
-{{- $publishedHome := and (eq .Screen "memberProfile") .Data.CanvasURL -}}
+{{- $publishedHome := and (eq .Screen "memberProfile") .Data.Frame.URL -}}
 <!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
 <head>
@@ -14,8 +14,8 @@
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
   {{if $manual}}<link rel="stylesheet" href="/static/entry.css">{{end}}
-  {{if eq .Screen "board" "editor" "review"}}<link rel="stylesheet" href="/static/board.css">{{end}}
-  {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
+  {{if eq .Screen "board" "projectBoard" "editor" "review" "forum"}}<link rel="stylesheet" href="/static/board.css">{{end}}
+  {{if eq .Screen "forum" "forumDiscussions" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
   {{if .PageStorage}}<script src="/static/page-storage.js"></script>{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{else if $publishedHome}} class="member-home-body"{{end}}>
@@ -57,7 +57,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if eq .Screen "board"}} class="community-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if or (eq .Screen "board") (and (eq .Screen "forum") .Data.LiveURL)}} class="community-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>
@@ -71,6 +71,7 @@
     <section class="personal-toolbar" aria-label="{{$.Lang.T "Private page controls" "私有主页操作"}}">
       <div class="actions">
         <strong>{{$.Lang.T "Private page" "私有主页"}}</strong>
+        <a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a>
         {{if not .Data.Stale}}
           <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">{{$.Lang.T "Unsaved draft" "待保存的草稿"}}</span>
           <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">{{$.Lang.T "Saved version" "已保存版本"}}</span>
@@ -84,14 +85,6 @@
       </div>
       {{if .Data.Stale}}{{template "restartDraft" .Data}}{{end}}
       {{template "personalPublishing" .Data}}
-      <div class="personal-profile">
-        <strong><a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a></strong>
-        <details>
-          <summary>{{.Lang.T "About me" "关于我"}}</summary>
-          {{template "aboutText" (pair .Lang .User.AboutMe)}}
-          <a href="/personal/settings">{{.Lang.T "Edit profile" "编辑公开资料"}}</a>
-        </details>
-      </div>
     </section>
     <div class="personal-canvas">
       {{template "draftFrame" .Data}}

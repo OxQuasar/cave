@@ -29,12 +29,16 @@ var _ Source = (*store.Store)(nil)
 type revisionRef struct{ page, revision string }
 
 type fakeSource struct {
-	pages   map[string]store.Page
-	files   map[revisionRef]store.Revision
-	gifs    map[revisionRef]map[string][]byte
-	rosters map[string][]store.CommunityMember
-	reads   []revisionRef
-	err     error
+	pages     map[string]store.Page
+	files     map[revisionRef]store.Revision
+	gifs      map[revisionRef]map[string][]byte
+	rosters   map[string][]store.CommunityMember
+	projects  map[string][]store.Project
+	profiles  map[string]store.Profile
+	bookmarks map[string][]store.Bookmark
+	posts     map[string][]store.ForumPost
+	reads     []revisionRef
+	err       error
 }
 
 func (f *fakeSource) GetPage(_ context.Context, id string) (store.Page, error) {
@@ -50,6 +54,24 @@ func (f *fakeSource) CommunityMembers(_ context.Context, pageID string, limit, o
 	members := f.rosters[pageID]
 	start := min(offset, len(members))
 	return members[start:min(start+limit, len(members))], nil
+}
+
+func (f *fakeSource) PublicProjects(_ context.Context, id string, limit, offset int) ([]store.Project, error) {
+	rows := f.projects[id]
+	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
+}
+
+func (f *fakeSource) PublicProfile(_ context.Context, id string) (store.Profile, error) {
+	return f.profiles[id], nil
+}
+
+func (f *fakeSource) PublicBookmarks(_ context.Context, id string) ([]store.Bookmark, error) {
+	return f.bookmarks[id], nil
+}
+
+func (f *fakeSource) ForumPosts(_ context.Context, id, _ string, limit, offset int) ([]store.ForumPost, error) {
+	rows := f.posts[id]
+	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
 }
 
 func (f *fakeSource) GetPageBySlug(_ context.Context, slug string) (store.Page, error) {

@@ -7,9 +7,14 @@
 
 ## Live page data
 
-Include `<script src="./.cave/data.js"></script>` before your own script. For a community canvas, `await cave.data.list('members', {limit: 25, cursor})` returns `{items, nextCursor}`. `members` is currently the only dataset. Each item is `{alias, about, profileURL}` from the current community's public roster, not online presence. Use `textContent` for aliases and bios. The default limit is 25 (1–50 allowed); omit `cursor` on the first fetch, pass back `nextCursor` for the next page, and stop at `null`. Paging is bounded and roster changes between requests may shift page boundaries.
+Include `<script src="./.cave/data.js"></script>` before your own script. `await cave.data.list(name, {limit:25, cursor})` returns `{items, nextCursor}`. Default limit is 25 (1–50 allowed); omit `cursor` on the first fetch, pass back `nextCursor`, and stop at `null`. Paging is bounded; changes between reads may shift boundaries.
 
-The SDK uses a credentialless GET under the canvas's existing preview prefix (`.cave/data/members`). The server resolves the community from that prefix and accepts only the named dataset and pagination parameters. Data is live in drafts, proposal previews, and published pages; no private fields, database queries, or write operations are exposed. Reload a private preview if its grant expires. Fetch during page load or on user refresh; no automatic push updates.
+- `page`: `kind`, `title`, `about`, and `alias` on personal pages.
+- Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
+- Personal `bookmarks`: `title`, `url` for public links only.
+- Forum `forum-posts`: `title`, `body`, `url`, `alias`, `likes`, `comments`.
+
+The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('projects')`, `cave.open('members')`, or `cave.open('forum')` in a real click handler to navigate to a page-scoped trusted screen; `cave.openLink(url)` opens public profile and thread destinations or prompts to open an external link. Cave still checks sign-in, authorization, and any required confirmation there.
 
 ## Authoring and security limits
 

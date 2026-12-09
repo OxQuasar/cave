@@ -31,8 +31,6 @@ func ValidPath(path string) bool {
 		}
 	}
 	switch {
-	case path == LayoutPath:
-		return true
 	case strings.HasSuffix(path, ".html"), strings.HasSuffix(path, ".css"), strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".txt"):
 		return true
 	default:
@@ -70,6 +68,5 @@ func Validate(files map[string]string) error {
 			end += 1 + next
 		}
 	}
-	_, err := PageLayout(files)
-	return err
+	return nil
 }

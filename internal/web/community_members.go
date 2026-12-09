@@ -16,11 +16,18 @@ const (
 // Only a typed community slug, never a caller-supplied URL, can continue from
 // sign-in or onboarding to a community's join screen.
 func communityLoginDestination(next string) string {
-	slug, ok := strings.CutPrefix(next, communityLoginPrefix)
+	prefix, slug, ok := strings.Cut(next, ":")
 	if !ok || slug == store.ForumSlug || !dnsLabel.MatchString(slug) {
 		return ""
 	}
-	return sharedPath(slug) + "/join"
+	switch prefix {
+	case "community":
+		return sharedPath(slug) + "/join"
+	case "projects":
+		return sharedPath(slug) + "/projects#post-project"
+	default:
+		return ""
+	}
 }
 
 type communityMembersView struct {

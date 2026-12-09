@@ -74,7 +74,6 @@ type view struct {
 	PersonalTab          string
 	Unread               int  // The member's unread notifications, for the header.
 	ExternalApps         bool // The page hosts a Cave preview with app launchers.
-	CommunityLayout      bool // The full page can display a revision-scoped or HTTPS background.
 	Data                 any
 }
 
@@ -130,6 +129,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/admins/{userID}", a.route(true, a.changeCommunityAdmin))
 	mux.HandleFunc("GET /shared/{slug}/join", a.route(false, a.communityJoin))
 	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
+	mux.HandleFunc("GET /shared/{slug}/projects", a.route(false, a.projectBoard))
 	mux.HandleFunc("POST /shared/{slug}/projects", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
 	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))
@@ -364,13 +364,6 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		return
 	}
 	csp := a.csp
-	if v.CommunityLayout {
-		images := "img-src 'self' https:"
-		if a.preview != "" {
-			images += " " + a.preview
-		}
-		csp = strings.Replace(csp, "img-src 'self'", images, 1)
-	}
 	if v.ExternalApps && a.preview != "" {
 		// Only views with a Cave preview can open the external-app panel.
 		// HTTPS is added to the final, frame-src directive, not to script-src or connect-src.

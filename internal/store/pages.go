@@ -233,6 +233,15 @@ func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool)
 	return projects, lookupError(err)
 }
 
+func (s *Store) PublicProjects(ctx context.Context, pageID string, limit, offset int) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE page_id=$1 AND NOT hidden
+		AND EXISTS (SELECT 1 FROM pages WHERE id=$1 AND kind='shared') ORDER BY created_at,id LIMIT $2 OFFSET $3`, pageID, limit, offset)
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	return collect(rows, scanProject)
+}
+
 // PublicProjectTitles is the bounded public projection used by chat. Never
 // include hidden posts, contact fields, or authors' account data.
 func (s *Store) PublicProjectTitles(ctx context.Context, pageID string) ([]string, bool, error) {

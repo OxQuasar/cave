@@ -27,6 +27,10 @@ type Source interface {
 	Revision(context.Context, string, string) (store.Revision, error)
 	RevisionImage(context.Context, string, string, string) (string, []byte, error)
 	CommunityMembers(context.Context, string, int, int) ([]store.CommunityMember, error)
+	PublicProjects(context.Context, string, int, int) ([]store.Project, error)
+	PublicProfile(context.Context, string) (store.Profile, error)
+	PublicBookmarks(context.Context, string) ([]store.Bookmark, error)
+	ForumPosts(context.Context, string, string, int, int) ([]store.ForumPost, error)
 }
 
 // Server is the root handler for the dedicated preview listener.

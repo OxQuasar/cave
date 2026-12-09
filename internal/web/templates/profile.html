@@ -26,27 +26,20 @@
 {{end}}
 
 {{define "memberProfile"}}{{template "head" .}}
-  <section class="entry-auth member-summary" aria-labelledby="profile-name">
-    <div class="member-heading">
-      <h1 id="profile-name">{{.Data.DisplayAlias}}</h1>
-      {{if and .User.Approved (ne .User.ID .Data.ID)}}<a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a>{{end}}
-      {{if and .Data.CanvasURL .Data.Bookmarks}}
-        <details class="member-links">
-          <summary>{{.Lang.T "Links" "链接"}}</summary>
-          {{template "memberBookmarkList" .Data.Bookmarks}}
-        </details>
-      {{end}}
-    </div>
-    <div class="member-about">
-      <h2>{{.Lang.T "About me" "关于我"}}</h2>
-      {{template "aboutText" (pair .Lang .Data.AboutMe)}}
-    </div>
-  </section>
-  {{with .Data.CanvasURL}}
-    <section class="member-home" aria-label="{{$.Lang.T "Published homepage" "已发布的个人主页"}}">
-      <iframe class="preview" data-cave-preview data-storage-page="{{$.Data.PageID}}" title="{{$.Lang.T "Published homepage" "已发布的个人主页"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{storageURL .}}"></iframe>
+  {{if .Data.Frame.URL}}
+    {{if and .User.Approved (ne .User.ID .Data.ID)}}<nav class="member-summary"><a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a></nav>{{end}}
+    <section class="member-home" aria-label="{{.Lang.T "Published homepage" "已发布的个人主页"}}">
+      {{template "pageDocument" (pair .Lang .Data.Frame)}}
     </section>
   {{else}}
+    <section class="entry-auth member-summary" aria-labelledby="profile-name">
+      <div class="member-heading">
+        <h1 id="profile-name">{{.Data.DisplayAlias}}</h1>
+        {{if and .User.Approved (ne .User.ID .Data.ID)}}<a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a>{{end}}
+      </div>
+      <h2>{{.Lang.T "About me" "关于我"}}</h2>
+      {{template "aboutText" (pair .Lang .Data.AboutMe)}}
+    </section>
     {{with .Data.Bookmarks}}
       <section class="profile-bookmarks" aria-labelledby="public-bookmarks">
         <h2 id="public-bookmarks">{{$.Lang.T "Links" "链接"}}</h2>

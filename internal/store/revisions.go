@@ -139,19 +139,6 @@ func (s *Store) Revision(ctx context.Context, pageID, revisionID string) (Revisi
 	return r, nil
 }
 
-// RevisionLayout reads only the layout file from an authorized revision.
-func (s *Store) RevisionLayout(ctx context.Context, pageID, revisionID string) (draft.Layout, error) {
-	var body sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT files->>$3::text FROM revisions WHERE page_id = $1 AND id = $2`, pageID, revisionID, draft.LayoutPath).Scan(&body); err != nil {
-		return draft.Layout{}, lookupError(err)
-	}
-	files := map[string]string{}
-	if body.Valid {
-		files[draft.LayoutPath] = body.String
-	}
-	return draft.PageLayout(files)
-}
-
 func lockDraft(ctx context.Context, tx *sql.Tx, expected Draft) (Draft, error) {
 	d, err := scanDraft(tx.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM drafts
 		WHERE page_id = $1 AND user_id = $2 FOR UPDATE`, expected.PageID, expected.UserID))

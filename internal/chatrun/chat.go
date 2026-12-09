@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/OxQuasar/cave/internal/ai"
-	"github.com/OxQuasar/cave/internal/draft"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -154,15 +153,22 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		preflight("load page context", err)
 		return
 	}
-	var assembled *ai.CommunityPage
-	if page.HasProjectBoard() {
-		// Fetch only a bounded projection of the live, public board.
-		titles, more, err := s.Store.PublicProjectTitles(ctx, d.PageID)
-		if err != nil {
-			preflight("load project context", err)
-			return
-		}
-		assembled = &ai.CommunityPage{Title: page.Title, About: page.About, Projects: titles, MoreProjects: more}
+	pageContext := &ai.PageContext{Title: page.Title, About: page.About, Datasets: []string{"page"}}
+	switch {
+	case page.HasProjectBoard():
+		pageContext.Datasets = append(pageContext.Datasets, "projects", "members")
+		pageContext.Projects, pageContext.MoreProjects, err = s.Store.PublicProjectTitles(ctx, d.PageID)
+	case page.Kind == "personal":
+		pageContext.Datasets = append(pageContext.Datasets, "bookmarks")
+		var profile store.Profile
+		profile, err = s.Store.PublicProfile(ctx, page.OwnerID)
+		pageContext.Title, pageContext.About = profile.DisplayAlias(), profile.AboutMe
+	case page.Slug == store.ForumSlug:
+		pageContext.Datasets = append(pageContext.Datasets, "forum-posts")
+	}
+	if err != nil {
+		preflight("load public page data", err)
+		return
 	}
 	if err := s.Store.AppendMessage(ctx, t.ID, "user", prompt); err != nil {
 		preflight("save prompt", err)
@@ -187,19 +193,10 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		first = false
 		d.HeadID = next.ID
 		u := link(next.PageID, next.ID)
-		var layout *draft.Layout
-		if assembled != nil {
-			parsed, err := draft.PageLayout(next.Files)
-			if err != nil {
-				return err
-			}
-			layout = &parsed
-		}
 		return stream.send("preview_updated", struct {
-			URL        string        `json:"url"`
-			RevisionID string        `json:"revision_id"`
-			Layout     *draft.Layout `json:"layout,omitempty"`
-		}{u, next.ID, layout})
+			URL        string `json:"url"`
+			RevisionID string `json:"revision_id"`
+		}{u, next.ID})
 	}
 	var peakInput int64
 	runMeter := meter{Provider: provider, record: func(usage ai.Usage) error {
@@ -208,7 +205,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	}}
 	options := ai.RunOptions{
 		ProjectContext: projectContext, PromptCacheKey: t.ID,
-		Images: images, Page: assembled, Screenshot: screenshot,
+		Images: images, Page: pageContext, Screenshot: screenshot,
 		Activity: func(activity ai.Activity) error { return stream.send("activity", activity) },
 	}
 	if query != "" {

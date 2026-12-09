@@ -65,7 +65,7 @@ def post(config, route, payload, *, retry=True):
 
 def valid_path(name):
     parts = name.split("/")
-    return (len(name) <= 255 and (name == "page-layout.json" or name.endswith((".html", ".css", ".js", ".txt")))
+    return (len(name) <= 255 and name.endswith((".html", ".css", ".js", ".txt"))
             and all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]*", p)
                     and not p.endswith(".") for p in parts))
 
@@ -198,6 +198,13 @@ def hook(root, event):
         save_state(active, turn)
         print(f"For this request, the current Cave draft files are in ./{folder.name}/. "
               "Read and edit only that folder. Cave saves changed files as a draft when you finish.")
+        print("index.html and its CSS/JS own the entire page body. To render live Cave data, load "
+              '<script src="./.cave/data.js"></script> and call cave.data.list(dataset, {limit, cursor}); '
+              "it returns {items, nextCursor}. Render user text with textContent. Available datasets: "
+              + {"community": "page, projects, members", "personal": "page, bookmarks", "forum": "page, forum-posts"}
+              .get(snapshot.get("page_kind"), "page") + ". See /help/agent for API fields. "
+              "Use cave.open('projects'/'members'/'forum') from a real click to open trusted Cave controls. "
+              "Chat, private data and write permissions are not part of the page.")
         if snapshot.get("image_paths"):
             print("Available uploaded image paths (reference them in HTML/CSS): " + ", ".join(snapshot["image_paths"]))
     elif kind in ("Stop", "StopFailure") and old:

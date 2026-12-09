@@ -8,6 +8,8 @@
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
         <a href="{{$path}}/members">{{.Lang.T "Members" "成员"}}</a>
+        <a href="{{$path}}/projects">{{.Lang.T "Project board" "项目板"}}</a>
+        <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
       {{if $editing}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
@@ -35,7 +37,7 @@
           {{end}}
         </div>
         {{if $editing}}
-          <p{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Only you see this draft. The project board shows live posts and is not part of the draft. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。项目板显示线上帖子，不属于草稿。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
+          <p{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Only you see this draft. Project posts and membership stay live while you edit how they appear. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。编辑显示方式时，项目帖子和成员名单仍保持实时更新。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
           {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
           <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
           {{if .Data.Editor.Stale}}{{template "restartDraft" .Data.Editor}}{{end}}
@@ -49,7 +51,7 @@
           {{if $editing}}{{template "deletionActions" (deletionForm $.Lang . "board")}}{{end}}
         </section>
       {{end}}{{end}}
-      {{template "communityPreviewContent" (pair .Lang (.Data.Preview .Lang .User))}}
+      <div class="community-canvas">{{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}</div>
     </section>
     {{if $editing}}
       <script type="module" src="/static/editor.js"></script>
@@ -84,10 +86,7 @@
           <p>{{.Lang.T "This public description also appears in Communities." "这段公开简介也会显示在社区列表中。"}}</p>
           <div><button type="submit">{{.Lang.T "Save description" "保存简介"}}</button></div>
         </form>
-        {{with .Data.HiddenProjects}}
-          <h3>{{$.Lang.T "Hidden projects" "已隐藏的项目"}}</h3>
-          {{template "projectList" (pair $.Lang ($.Data.ModeratedProjects $.User))}}
-        {{end}}
+        <p><a href="{{$path}}/projects">{{.Lang.T "Manage projects" "管理项目"}}</a></p>
         <h3>{{.Lang.T "Page proposals" "页面修改提案"}}</h3>
         {{template "proposalList" (pair .Lang .Data)}}
         <h3>{{.Lang.T "Delete community" "删除社区"}}</h3>
@@ -122,61 +121,29 @@
   </div>
 {{template "foot" .}}{{end}}
 
-{{define "communityPreviewContent"}}
-  <div class="community-layout" data-community-layout data-spacing="{{.Data.Layout.Spacing}}" data-position="{{.Data.Layout.Position}}"{{if .Data.BackgroundURL}} data-has-background{{end}}>
-    <img class="community-background" data-community-background alt="" referrerpolicy="no-referrer"{{with .Data.BackgroundURL}} src="{{.}}"{{else}} hidden{{end}}>
-    {{range .Data.Sections}}
-      <div class="community-part" data-page-part="{{.}}" data-surface="{{index $.Data.Layout.Surfaces .}}">
-        {{if eq . "title"}}
-          <header class="community-mast">
-            {{if $.Data.IsPage}}<h1>{{$.Data.Page.Title}}</h1>{{else}}<h3>{{$.Data.Page.Title}}</h3>{{end}}
-            <div class="community-tools">
-              <a href="#project-board">{{$.Lang.T "Project board" "项目板"}}</a>
-              <a href="/pages/{{$.Data.Page.ID}}/proposals">{{$.Lang.T "Proposals" "提案"}}</a>
-            </div>
-          </header>
-        {{else if eq . "about"}}
-          <div class="community-about">
-            <strong>{{$.Lang.T "About" "简介"}}</strong>
-            <p class="plain">{{if $.Data.Page.About}}{{$.Data.Page.About}}{{else}}{{$.Lang.T "No description yet." "暂无简介。"}}{{end}}</p>
-          </div>
-        {{else if eq . "canvas"}}{{template "communityCanvas" $}}
-        {{else if eq . "projects"}}{{template "communityProjects" $}}{{end}}
-      </div>
-    {{end}}
-  </div>
-{{end}}
-
-{{define "communityCanvas"}}
-  <div class="community-canvas">
-    {{if and .Data.HasCanvas (or .Data.CanvasURL .Data.TracksDraft)}}
-      {{$storage := or .Data.IsPage .Data.TracksDraft}}
-      <iframe class="preview" data-cave-preview{{if .Data.IsPage}} data-community-join="{{.Data.Path}}/join"{{end}}{{if .Data.TracksDraft}} data-draft-frame{{end}}{{if $storage}} data-storage-page="{{.Data.Page.ID}}" data-storage-drafter="{{.Data.StorageDrafter}}"{{if .Data.StorageBase}} data-storage-base="{{.Data.StorageBase}}"{{end}}{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{if $storage}}{{storageURL .}}{{else}}{{.}}{{end}}"{{else}} hidden{{end}}></iframe>
-    {{end}}
-    {{if or (not .Data.CanvasURL) .Data.TracksDraft}}
-      <p class="board-empty"{{if .Data.CanvasURL}} hidden{{end}}{{if .Data.TracksDraft}} :hidden="previewAvailable"{{end}}>{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
-    {{end}}
-  </div>
-{{end}}
+{{define "projectBoard"}}{{template "head" .}}
+  <p><a href="{{.Data.Path}}">{{.Data.Page.Title}}</a></p>
+  {{template "communityProjects" .}}
+{{template "foot" .}}{{end}}
 
 {{define "communityProjects"}}
   {{$path := .Data.Path}}
   {{$user := .Data.PostAs}}
   <section class="community-board" aria-labelledby="project-board">
     <header class="board-section-heading">
-      {{if .Data.IsPage}}<h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2>{{else}}<h3 id="project-board">{{.Lang.T "Project board" "项目板"}}</h3>{{end}}
+      <h1 id="project-board">{{.Lang.T "Project board" "项目板"}}</h1>
     </header>
     {{if $user.Approved}}
       <details class="board-composer" id="post-project">
         <summary>{{.Lang.T "Post a project" "发布项目"}}</summary>
-        <form class="board-form" method="post" action="{{$path}}/projects">
+        <form class="board-form" method="post" action="{{$path}}/projects?from=projects">
           <p>{{.Lang.T "Your project and contact link will be public as soon as you publish." "项目和联系方式将在发布后立即公开。"}}</p>
           {{template "projectFields" (pair .Lang .Data.Blank)}}
           <div><button type="submit">{{.Lang.T "Publish project" "发布项目"}}</button></div>
         </form>
       </details>
-    {{else if .Data.PromptToJoin}}
-      <div id="post-project" class="board-composer">{{if $user.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=post">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a>{{end}}</div>
+    {{else}}
+      <div id="post-project" class="board-composer">{{if $user.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=projects:{{.Data.Page.Slug}}">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a>{{end}}</div>
     {{end}}
     {{template "projectList" .}}
   </section>
@@ -198,15 +165,15 @@
           {{if and $user.Approved (eq .AuthorID $user.ID)}}
             <details class="board-edit">
               <summary>{{$.Lang.T "Edit your post" "编辑帖子"}}</summary>
-              <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}">
+              <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}?from=projects">
                 <p>{{$.Lang.T "Published changes appear on the board immediately." "修改发布后会立即显示在项目板上。"}}</p>
                 {{template "projectFields" (pair $.Lang .)}}
                 <div><button type="submit">{{$.Lang.T "Publish changes" "发布修改"}}</button></div>
               </form>
             </details>
           {{end}}
-          {{if $.Data.CanModerate}}
-            <form method="post" action="{{$path}}/projects/{{.ID}}/hide"><button class="secondary" type="submit">{{$.Lang.T "Hide from public board" "从公开项目板隐藏"}}</button></form>
+          {{if .Hidden}}<p>{{$.Lang.T "Hidden from the public board" "已从公开项目板隐藏"}}</p>{{else if $.Data.CanModerate}}
+            <form method="post" action="{{$path}}/projects/{{.ID}}/hide?from=projects"><button class="secondary" type="submit">{{$.Lang.T "Hide from public board" "从公开项目板隐藏"}}</button></form>
           {{end}}
         </article>
       {{else}}<p class="board-empty">{{.Lang.T "No projects have been posted yet." "还没有人发布项目。"}}</p>{{end}}

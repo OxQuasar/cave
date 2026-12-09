@@ -68,38 +68,10 @@ func PageLayout(files map[string]string) (Layout, error) {
 	return layout, nil
 }
 
-// ValidateLayoutImage ensures a local background is available in the revision.
-func ValidateLayoutImage(files map[string]string, images []string) error {
-	layout, err := PageLayout(files)
-	if err != nil {
-		return err
-	}
-	if ValidImagePath(layout.Background) && !slices.Contains(images, layout.Background) {
-		return fmt.Errorf("%s references an image not uploaded to this revision", LayoutPath)
-	}
-	return nil
-}
-
 func httpsImage(raw string) bool {
 	if len(raw) > 2048 || strings.ContainsAny(raw, "\\ \t\r\n") {
 		return false
 	}
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.Opaque == "" && u.User == nil
-}
-
-// BackgroundURL resolves local images only under the already-authorized
-// revision URL. Never use a user-supplied base or send a grant as referrer.
-func (l Layout) BackgroundURL(canvasURL string) string {
-	if httpsImage(l.Background) {
-		return l.Background
-	}
-	if !ValidImagePath(l.Background) || canvasURL == "" {
-		return ""
-	}
-	u, err := url.Parse(canvasURL)
-	if err != nil || !u.IsAbs() {
-		return ""
-	}
-	return u.ResolveReference(&url.URL{Path: l.Background}).String()
 }

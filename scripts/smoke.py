@@ -233,26 +233,27 @@ def project_flow(guest, admin, author, other, label):
               "needs": f"{label} help", "contact": f"https://example.test/{label.split()[-1]}"}
     guest.post(PROJECTS, fields, 401)
     author.post(PROJECTS, fields, location=BOARD)
-    public = guest.page(BOARD).text
-    check(all(value in public for value in fields.values()), "new project was not public immediately")
-    edit = one([attrs["action"] for attrs in author.page(BOARD).attrs("form", method="post")
-                if re.fullmatch(f"{PROJECTS}/{UUID}", attrs.get("action", ""))], "author project edit form")
+    public = guest.page(PROJECTS).text
+    check(all(fields[key] in public for key in ("title", "description", "needs")), "new project was not public immediately")
+    edit = one([attrs["action"] for attrs in author.page(PROJECTS).attrs("form", method="post")
+                if re.fullmatch(rf"{PROJECTS}/{UUID}\?from=projects", attrs.get("action", ""))], "author project edit form")
+    edit = edit.split("?", 1)[0]
     check(fields["title"] not in guest.page("/directory").text,
           "project posts belong on the board, not in Communities")
     updated = dict(fields, title=f"{label} edited")
     author.post(edit, updated, location=BOARD)
-    public = guest.page(BOARD).text
+    public = guest.page(PROJECTS).text
     check(updated["title"] in public and fields["title"] not in public, "project edit was not public immediately")
     denied = dict(fields, title=f"{label} unauthorized edit")
     other.post(edit, denied, 403)
     # Moderation is not ownership: even the admin cannot edit someone else's post.
     admin.post(edit, denied, 403)
     other.post(edit + "/hide", {}, 403)
-    public = guest.page(BOARD).text
+    public = guest.page(PROJECTS).text
     check(updated["title"] in public and denied["title"] not in public, "denied mutation changed the project")
     admin.post(edit + "/hide", {}, location=BOARD)
-    check(updated["title"] not in guest.page(BOARD).text, "hidden project is still public")
-    check(updated["title"] in admin.page(BOARD).text, "hidden project disappeared from moderation view")
+    check(updated["title"] not in guest.page(PROJECTS).text, "hidden project is still public")
+    check(updated["title"] in admin.page(PROJECTS).text, "hidden project disappeared from moderation view")
 
 
 def new_thread(app, editor):
@@ -525,8 +526,7 @@ def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
     profile = home.link("Smoke member")
     check(re.fullmatch(rf"/members/{UUID}", profile), "My Home is missing the member profile link")
     body = public.page(profile)
-    for page in (home, body):
-        check("About me" in page.text and "&lt;b&gt;plain text&lt;/b&gt;" in page.text, "About me is missing or not escaped")
+    check("About me" in body.text and "&lt;b&gt;plain text&lt;/b&gt;" in body.text, "Public About me is missing or not escaped")
     check("Smoke member" in body.text and email not in body.text and not body.attrs("iframe"),
           "public profile is missing the alias or exposing private data")
 
@@ -592,7 +592,7 @@ def run_chat(app, preview, thread, page_id, prompt):
 
 
 def revision_form(markup, action):
-    state = one(markup.attrs("div", **{"x-data": "caveEditor"}), "editor state")
+    state = one([attrs for attrs in markup.attrs("div", **{"x-data": "caveEditor"}) if "data-head" in attrs], "editor state")
     form = one(markup.form_fields.get(action, []), f"form for {action}")
     check(all(re.fullmatch(UUID, form.get(name, "")) for name in ("base_id", "head_id"))
           and (form["base_id"], form["head_id"]) == (state.get("data-base"), state.get("data-head")),
@@ -602,7 +602,7 @@ def revision_form(markup, action):
 
 def restart_draft(app, editor, page, *, live=None):
     markup = app.page(editor)
-    state = one(markup.attrs("div", **{"x-data": "caveEditor"}), "editor state")
+    state = one([attrs for attrs in markup.attrs("div", **{"x-data": "caveEditor"}) if "data-head" in attrs], "editor state")
     if state.get("data-stale") != "true":
         check(live is None, "expected the draft to be stale after publication")
         return
@@ -697,8 +697,8 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     forum = "/forum"
     settings = "/personal/settings"
     fields = {"title": f"{label} discussion", "body": "A <b>plain-text</b> forum post."}
-    check(preview.local_path(guest.page(forum).attr("iframe", "src")) == "/live/forum/",
-          "forum is missing its shared introduction")
+    check(re.fullmatch(f"/live/forum/{UUID}/", preview.local_path(guest.page(forum).attr("iframe", "src"))),
+          "forum is missing its shared document")
     preview.get("/live/forum/")
     assert_login_redirect(guest, settings)
     guest.post(settings, {"alias": "Guest"}, 401)
@@ -707,7 +707,7 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     author.post(forum + "/posts", dict(fields, title=" "), 400)
     thread = author.post(forum + "/posts", fields)
     check(re.fullmatch(f"{forum}/{UUID}", thread), "expected a public thread URL")
-    check(guest.page(forum).link(fields["title"]) == thread, "new thread not visible in the public index")
+    check(guest.page(forum + "/discussions").link(fields["title"]) == thread, "new thread not visible in the public index")
     public = guest.page(thread)
     check("member-" in public.text and author_email not in public.text and "&lt;b&gt;plain-text&lt;/b&gt;" in public.text,
           "forum must use a generated alias and show post bodies as text")
@@ -755,7 +755,7 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     other.post(thread + "/hide", {}, 403)
     admin.post(thread + "/hide", {}, location=forum)
     guest.get(thread, 404)
-    check(fields["title"] not in guest.page(forum).text, "hidden post is still listed")
+    check(fields["title"] not in guest.page(forum + "/discussions").text, "hidden post is still listed")
     author.post(thread + "/comments", reply, 404)
     author.post(thread + "/like", {"like": "yes"}, 404)
 
@@ -781,7 +781,7 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     guest.get(thread)
     author.post(delete, confirmed, location=forum)
     guest.get(thread, 404)
-    check(fields["title"] not in guest.page(forum).text, "deleted post is still listed")
+    check(fields["title"] not in guest.page(forum + "/discussions").text, "deleted post is still listed")
     author.post(delete, confirmed, 404)
 
 

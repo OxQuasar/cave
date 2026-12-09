@@ -17,27 +17,12 @@
 .board-dialog h3 { margin-block: .65rem .35rem; }
 .board-dialog .key-removal { margin-top: .5rem; }
 .community-main { width: 100%; margin: 0; padding: 0 0 3rem; }
-.community-nav, .community-preview > .deletion-banner, .community-part:not([data-page-part="canvas"]) {
+.community-nav, .community-preview > .deletion-banner {
   width: min(calc(100% - 2 * var(--gutter)), 74rem);
   margin-inline: auto;
 }
 .community-nav { margin-top: .8rem; }
 .community-preview { border: 1px solid var(--border); padding-bottom: 1rem; }
-.community-preview-compact { --gutter: .7rem; margin-block: .8rem; }
-.community-layout { display: grid; position: relative; isolation: isolate; gap: .8rem; padding-block: .6rem; }
-.community-layout[data-spacing="compact"] { gap: .3rem; }
-.community-layout[data-spacing="roomy"] { gap: 2rem; }
-.community-background { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.community-layout[data-position="top"] .community-background { object-position: center top; }
-.community-layout[data-position="bottom"] .community-background { object-position: center bottom; }
-.community-layout[data-has-background]::before { content: ""; position: absolute; z-index: -1; inset: 0; background: #0005; }
-.community-layout[data-has-background] { --text: #fff; --muted: #edf0ef; --surface: #191d1bdf; --panel: #202623; --bg: #202623; --accent: #b6e2c7; --rule: #ffffff83; --border: #ffffff65; color: var(--text); }
-.community-part { min-width: 0; }
-.community-part[data-surface="solid"] { background: var(--surface); }
-.community-part[data-surface="glass"], .community-layout[data-has-background] .community-part[data-page-part="projects"]:is([data-surface=""], [data-surface="default"]) { background: #172019b3; color: #fff; }
-.community-part:is([data-surface="solid"], [data-surface="glass"]) > :not(.community-canvas), .community-layout[data-has-background] .community-board { padding: .6rem; }
-.community-part[data-surface="transparent"] .board-section-heading { background: transparent; }
-.community-layout[data-has-background] .community-canvas .preview, .community-part[data-surface="transparent"] .preview { background: transparent; }
 .community-canvas-toolbar { padding: .55rem var(--gutter); border-bottom: 1px solid var(--border); background: var(--surface); }
 .community-canvas-toolbar h2 { font-size: 1rem; }
 .community-canvas-toolbar :is(p, a) { font-size: .9rem; }
@@ -45,28 +30,12 @@
 .community-canvas-toolbar .image-upload { margin: 0; }
 .community-canvas-toolbar .image-upload[open] { flex-basis: 100%; }
 .community-canvas .preview { height: max(24rem, 80dvh); border: 0; }
-.community-preview-compact .preview { height: clamp(19rem, 55dvh, 36rem); }
 .community-canvas .board-empty { padding-inline: var(--gutter); }
 @media (min-width: 68rem) {
   .community-editing:has(.chat-dock[open]) { padding-inline-end: 25rem; }
 }
 @media (width < 68rem) { .community-editing .chat-dock[open] { inset-block-start: 11rem; } }
 @media (max-width: 33rem) { .community-editing .chat-dock[open] { inset-block-start: 13rem; } }
-.community-mast {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: .9rem 1.15rem;
-  border-bottom: 4px double var(--rule);
-}
-.community-mast > div { min-width: 0; overflow-wrap: anywhere; }
-.community-mast h1 { font: 700 clamp(2.35rem, 4.7vw, 3.65rem)/1.05 var(--serif); letter-spacing: -.055em; margin: 0; }
-.community-mast h3 { margin: 0; }
-.community-about { margin-top: .65rem; }
-.community-about strong { font-size: .9rem; line-height: 1.4; }
-.community-about p { margin-top: .2rem; color: var(--muted); }
-.community-tools { display: flex; flex-wrap: wrap; gap: .45rem 1rem; font-size: .9rem; }
 .board-section-heading {
   padding: .55rem .7rem;
   background: var(--surface);
@@ -89,8 +58,3 @@
 .board-contact { display: inline-block; padding-block: .28rem; font-size: .94rem; }
 .board-edit, .board-project > form { margin-top: .65rem; }
 .board-edit summary { font-size: .92rem; }
-:lang(zh) .community-mast h1 { letter-spacing: -.015em; }
-
-@media (max-width: 48rem) {
-  .community-mast { align-items: start; flex-direction: column; }
-}

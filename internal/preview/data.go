@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/OxQuasar/cave/internal/store"
 )
@@ -28,6 +29,14 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 	switch dataset {
 	case "members":
 		list = s.listMembers
+	case "page":
+		list = s.listPage
+	case "projects":
+		list = s.listProjects
+	case "bookmarks":
+		list = s.listBookmarks
+	case "forum-posts":
+		list = s.listForumPosts
 	default:
 		respondError(w, r, http.StatusNotFound)
 		return
@@ -45,7 +54,9 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 			return
 		}
 	}
-	if page.ID != pageID || page.PublicRevisionID() == "" {
+	// The grant has already authorized this draft. Personal profile data is
+	// public even before a homepage has been published.
+	if page.ID != pageID || (page.Kind != "personal" && page.Kind != "shared") {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
@@ -89,6 +100,108 @@ func (s *Server) listMembers(ctx context.Context, page store.Page, limit, offset
 		items = append(items, member{m.DisplayAlias(), m.AboutMe, s.appOrigin + "/members/" + url.PathEscape(m.ID)})
 	}
 	return items, len(members) > limit, nil
+}
+
+func (s *Server) listPage(ctx context.Context, page store.Page, _, offset int) (any, bool, error) {
+	type metadata struct {
+		Kind  string `json:"kind"`
+		Title string `json:"title"`
+		About string `json:"about"`
+		Alias string `json:"alias,omitempty"`
+	}
+	if offset != 0 {
+		return []metadata{}, false, nil
+	}
+	m := metadata{Kind: page.Kind, Title: page.Title, About: page.About}
+	if page.Kind == "personal" {
+		p, err := s.source.PublicProfile(ctx, page.OwnerID)
+		if err != nil {
+			return nil, false, err
+		}
+		m.Title, m.Alias, m.About = p.DisplayAlias(), p.DisplayAlias(), p.AboutMe
+	}
+	return []metadata{m}, false, nil
+}
+
+func publicLink(raw string, email bool) string {
+	if len(raw) > 2048 || strings.ContainsAny(raw, "\\ \t\r\n") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil {
+		return ""
+	}
+	if (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" || email && u.Scheme == "mailto" && u.Opaque != "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "#%") {
+		return u.String()
+	}
+	return ""
+}
+
+func (s *Server) listProjects(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
+	if !page.HasProjectBoard() {
+		return nil, false, store.ErrNotFound
+	}
+	projects, err := s.source.PublicProjects(ctx, page.ID, limit+1, offset)
+	if err != nil {
+		return nil, false, err
+	}
+	type project struct {
+		ID          string `json:"id"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Needs       string `json:"needs"`
+		ContactURL  string `json:"contactURL"`
+	}
+	items := make([]project, 0, min(len(projects), limit))
+	for _, p := range projects[:min(len(projects), limit)] {
+		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, publicLink(p.Contact, true)})
+	}
+	return items, len(projects) > limit, nil
+}
+
+func (s *Server) listBookmarks(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
+	if page.Kind != "personal" {
+		return nil, false, store.ErrNotFound
+	}
+	links, err := s.source.PublicBookmarks(ctx, page.OwnerID)
+	if err != nil {
+		return nil, false, err
+	}
+	type bookmark struct {
+		Title string `json:"title"`
+		URL   string `json:"url"`
+	}
+	start, end := min(offset, len(links)), min(offset+limit, len(links))
+	items := make([]bookmark, 0, end-start)
+	for _, b := range links[start:end] {
+		if u := publicLink(b.URL, false); u != "" {
+			items = append(items, bookmark{b.Title, u})
+		}
+	}
+	return items, end < len(links), nil
+}
+
+func (s *Server) listForumPosts(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
+	if page.Kind != "shared" || page.Slug != store.ForumSlug {
+		return nil, false, store.ErrNotFound
+	}
+	posts, err := s.source.ForumPosts(ctx, page.ID, "", limit+1, offset)
+	if err != nil {
+		return nil, false, err
+	}
+	type post struct {
+		Title    string `json:"title"`
+		Body     string `json:"body"`
+		URL      string `json:"url"`
+		Alias    string `json:"alias"`
+		Likes    int64  `json:"likes"`
+		Comments int64  `json:"comments"`
+	}
+	items := make([]post, 0, min(len(posts), limit))
+	for _, p := range posts[:min(len(posts), limit)] {
+		items = append(items, post{p.Title, p.Body, s.appOrigin + "/forum/" + url.PathEscape(p.ID), p.Author.DisplayAlias(), p.Likes, p.Comments})
+	}
+	return items, len(posts) > limit, nil
 }
 
 func dataPagination(raw string) (limit, offset int, ok bool) {

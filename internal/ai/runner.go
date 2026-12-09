@@ -50,7 +50,7 @@ type RunOptions struct {
 	ProjectContext string
 	PromptCacheKey string
 	Images         []string
-	Page           *CommunityPage // Public components, never the viewer's private controls.
+	Page           *PageContext // Public components, never the viewer's private controls.
 	Screenshot     *Screenshot
 	// Bound to public keywords supplied by the user, not to model arguments.
 	WebSearch func(context.Context) ([]WebResult, error)
@@ -59,7 +59,7 @@ type RunOptions struct {
 
 type runTools struct {
 	images       []string
-	page         *CommunityPage
+	page         *PageContext
 	searchImages imageSearch
 	searchWeb    func(context.Context) ([]WebResult, error)
 	activity     func(Activity) error
@@ -108,7 +108,6 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 	}
 	if opts.Page != nil {
 		defs = append(append([]ToolDef(nil), defs...), inspectPageTool)
-		system += layoutInstructions
 	}
 	var searched bool
 	if opts.WebSearch != nil {
