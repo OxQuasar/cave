@@ -19,18 +19,21 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-// Source supplies page metadata and immutable, page-scoped snapshots.
-// Only Server decides which snapshots it may read for an HTTP request.
+// Source supplies page metadata, immutable snapshots and public page data.
+// Only Server decides which page and snapshot to read for an HTTP request.
 type Source interface {
+	GetPage(context.Context, string) (store.Page, error)
 	GetPageBySlug(context.Context, string) (store.Page, error)
 	Revision(context.Context, string, string) (store.Revision, error)
 	RevisionImage(context.Context, string, string, string) (string, []byte, error)
+	CommunityMembers(context.Context, string, int, int) ([]store.CommunityMember, error)
 }
 
 // Server is the root handler for the dedicated preview listener.
 type Server struct {
 	source        Source
 	origin, host  string
+	appOrigin     string
 	policy        string
 	storageScript string
 	key           []byte
@@ -61,7 +64,7 @@ func New(source Source, appURL, previewURL string, key []byte) (*Server, error) 
 		return nil, errors.New("an HTTPS app requires an HTTPS preview origin")
 	}
 	return &Server{
-		source: source, origin: preview.String(), host: preview.Host, policy: basePolicy + app.String(),
+		source: source, origin: preview.String(), host: preview.Host, appOrigin: app.String(), policy: basePolicy + app.String(),
 		storageScript: "((appOrigin) => {\n" + storageClient + "\n})(" + strconv.Quote(app.String()) + ");\n",
 		key:           append([]byte(nil), key...), now: time.Now,
 	}, nil
@@ -150,13 +153,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if file == "" {
 		file = "index.html"
 	}
-	isImage, isStorage := store.ValidImagePath(file), file == draft.StorageScriptPath
-	if !isImage && !isStorage && !draft.ValidPath(file) {
+	isImage := store.ValidImagePath(file)
+	isHelper := file == draft.StorageScriptPath || file == draft.DataScriptPath
+	dataset, isData := strings.CutPrefix(file, dataPath)
+	if !isImage && !isHelper && !isData && !draft.ValidPath(file) {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
 
 	var pageID, revisionID string
+	var page store.Page
 	if route == "p" {
 		var ok bool
 		pageID, revisionID, ok = s.verifyGrant(scope)
@@ -179,12 +185,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respondError(w, r, http.StatusNotFound)
 			return
 		}
-		pageID, revisionID = p.ID, publishedID
+		page, pageID, revisionID = p, p.ID, publishedID
 	}
 
-	if isStorage {
+	if isData {
+		s.serveData(w, r, page, pageID, dataset)
+		return
+	}
+	if isHelper {
+		body := s.storageScript
+		if file == draft.DataScriptPath {
+			body = dataClient
+		}
 		h.Set("Access-Control-Allow-Origin", "*")
-		respond(w, r, http.StatusOK, contentType(".js"), s.storageScript)
+		respond(w, r, http.StatusOK, contentType(".js"), body)
 		return
 	}
 	if isImage {

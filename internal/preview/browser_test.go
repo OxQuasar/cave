@@ -25,8 +25,8 @@ func TestBrowserScripts(t *testing.T) {
 		t.Skip("set CAVE_PREVIEW_BROWSER to a Chromium executable for the browser smoke test")
 	}
 
-	// A plain generated page exercises inline JS, external classic JS, CSS,
-	// relative ES module imports, and the serialization of the sandbox origin.
+	// A generated page exercises browser assets, the opaque sandbox origin,
+	// and a credentialless request for live data under its preview prefix.
 	const asset = "images/AAAAAAAAAAAAAAAAAAAAAAAAAA.gif"
 	const pixel = "R0lGODlhAQABAAAAACwAAAAAAQABAAA="
 	gif, err := base64.StdEncoding.DecodeString(pixel)
@@ -57,16 +57,23 @@ func TestBrowserScripts(t *testing.T) {
 <script src="` + cdn.URL + `/blocked.js"></script>
 <script>window.inline = 'inline';</script>
 <script src="./classic.js"></script>
+<script src="./.cave/data.js"></script>
 <script type="module" src="./lib/main.js"></script>`
 	const module = `import { marker } from './marker.js';
 const node = document.getElementById('result');
-addEventListener('load', () => {
+addEventListener('load', async () => {
   const widths = Array.from(document.images, img => img.naturalWidth).join(',');
-  const result = [window.inline, window.classic, marker, window.origin, getComputedStyle(node).color, widths].join('|');
+  let roster;
+  try {
+    const first = await cave.data.list('members', {limit: 1});
+    const second = await cave.data.list('members', {limit: 1, cursor: first.nextCursor});
+    roster = [first.items[0].alias, second.items[0].alias, second.nextCursor === null].join(',');
+  } catch (err) { roster = String(err); }
+  const result = [window.inline, window.classic, marker, window.origin, getComputedStyle(node).color, widths, roster].join('|');
   node.textContent = result;
   if (parent !== window) parent.postMessage(result, '*');
 });`
-	const result = "inline|classic|module|null|rgb(0, 128, 128)|1,0,0,1"
+	const result = "inline|classic|module|null|rgb(0, 128, 128)|1,0,0,1|Alice,Bob,true"
 	files := map[string]string{
 		"index.html":    index,
 		"site.css":      "p { color: teal; }",
@@ -74,10 +81,18 @@ addEventListener('load', () => {
 		"lib/main.js":   module,
 		"lib/marker.js": "export const marker = 'module';",
 	}
-	ref := revisionRef{personalID, personalLive}
+	private, published := revisionRef{sharedID, draftID}, revisionRef{sharedID, liveID}
 	source := &fakeSource{
-		files: map[revisionRef]store.Revision{ref: {ID: personalLive, PageID: personalID, Files: files}},
-		gifs:  map[revisionRef]map[string][]byte{ref: {asset: gif}},
+		pages: map[string]store.Page{"hacker-house": {ID: sharedID, Slug: "hacker-house", Kind: "shared", LiveID: liveID}},
+		files: map[revisionRef]store.Revision{
+			private:   {ID: draftID, PageID: sharedID, Files: files},
+			published: {ID: liveID, PageID: sharedID, Files: files},
+		},
+		gifs: map[revisionRef]map[string][]byte{private: {asset: gif}, published: {asset: gif}},
+		rosters: map[string][]store.CommunityMember{sharedID: {
+			{Profile: store.Profile{ID: sharedID, Alias: "Alice"}},
+			{Profile: store.Profile{ID: personalID, Alias: "Bob"}},
+		}},
 	}
 	var link string
 	var grantPage http.Handler
@@ -117,10 +132,10 @@ addEventListener('load', () => {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	grantPage, link = s, s.Link(personalID, personalLive)
+	grantPage, link = s, s.Link(sharedID, draftID)
 	mu.Unlock()
 
-	for name, target := range map[string]string{"direct": link, "iframe": appURL} {
+	for name, target := range map[string]string{"published": preview.URL + "/live/hacker-house/" + liveID + "/", "draft": link, "iframe": appURL} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()

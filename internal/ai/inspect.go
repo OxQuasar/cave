@@ -128,8 +128,8 @@ func checkPreview(files map[string]string, images []string) toolResult {
 		if rootLink {
 			resolved = "index.html"
 		}
-		if kind == "script" && resolved == draft.StorageScriptPath && u.RawPath == "" && !strings.HasSuffix(u.Path, "/") {
-			return // Cave serves this helper inside each authorized preview.
+		if kind == "script" && (resolved == draft.StorageScriptPath || resolved == draft.DataScriptPath) && u.RawPath == "" && !strings.HasSuffix(u.Path, "/") {
+			return // Cave serves these helpers inside each authorized preview.
 		}
 		_, exists := files[resolved]
 		switch kind {

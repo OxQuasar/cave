@@ -29,11 +29,27 @@ var _ Source = (*store.Store)(nil)
 type revisionRef struct{ page, revision string }
 
 type fakeSource struct {
-	pages map[string]store.Page
-	files map[revisionRef]store.Revision
-	gifs  map[revisionRef]map[string][]byte
-	reads []revisionRef
-	err   error
+	pages   map[string]store.Page
+	files   map[revisionRef]store.Revision
+	gifs    map[revisionRef]map[string][]byte
+	rosters map[string][]store.CommunityMember
+	reads   []revisionRef
+	err     error
+}
+
+func (f *fakeSource) GetPage(_ context.Context, id string) (store.Page, error) {
+	for _, p := range f.pages {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return store.Page{}, store.ErrNotFound
+}
+
+func (f *fakeSource) CommunityMembers(_ context.Context, pageID string, limit, offset int) ([]store.CommunityMember, error) {
+	members := f.rosters[pageID]
+	start := min(offset, len(members))
+	return members[start:min(start+limit, len(members))], nil
 }
 
 func (f *fakeSource) GetPageBySlug(_ context.Context, slug string) (store.Page, error) {

@@ -1,11 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/OxQuasar/cave/internal/preview"
 )
 
 func TestCommunityMembershipPostgreSQL(t *testing.T) {
@@ -32,6 +35,20 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 		mailLink = lines[len(lines)-1]
 		return nil
 	}})
+	pv, err := preview.New(st, origin, "https://preview.example", bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rosterData := func(slug string, want string, present bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/live/"+slug+"/.cave/data/members", nil)
+		r.Host = "preview.example"
+		pv.ServeHTTP(w, r)
+		if w.Code != 200 || strings.Contains(w.Body.String(), want) != present || strings.Contains(w.Body.String(), "@cave.test") {
+			t.Fatalf("unexpected public roster data for %s: %d %s", slug, w.Code, w.Body)
+		}
+	}
 	request := func(path string, cookie *http.Cookie, form url.Values, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		method := http.MethodGet
@@ -105,6 +122,7 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	redirect(request(join, member, nil, http.StatusSeeOther), anchor)
 	checkBody(request(roster, member, nil, http.StatusOK), true, `name="action" value="join"`)
 	checkBody(request(roster, nil, nil, http.StatusOK), false, "Roster Visitor")
+	rosterData("hacker-house", "Roster Visitor", false)
 
 	foreign := httptest.NewRequest(http.MethodPost, origin+roster, strings.NewReader("action=join"))
 	foreign.Header.Set("Origin", "https://preview.example")
@@ -124,6 +142,8 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 		t.Fatal("duplicate join added multiple entries")
 	}
 	checkBody(request("/shared/other-community/members", nil, nil, http.StatusOK), false, "Roster Visitor")
+	rosterData("hacker-house", "Roster Visitor", true)
+	rosterData("other-community", "Roster Visitor", false)
 	request(path+"/about", member, url.Values{"about": {"Not an admin"}}, http.StatusForbidden)
 	checkBody(request(roster, member, nil, http.StatusOK), true, `name="action" value="leave"`)
 	for range 2 {
@@ -133,4 +153,6 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	public = request(roster, nil, nil, http.StatusOK)
 	checkBody(public, false, "Roster Visitor")
 	checkBody(public, true, "Roster Owner", `class="index-role">Creator admin</span>`)
+	rosterData("hacker-house", "Roster Visitor", false)
+	rosterData("hacker-house", "Roster Owner", true)
 }
