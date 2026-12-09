@@ -25,13 +25,14 @@ type AnthropicProvider struct {
 	MaxTokens       int
 	Effort          string // output_config.effort; empty uses the model default.
 	Thinking        string // "enabled" or "disabled"; empty uses the model default.
+	cacheTTL        string // Empty omits the duration for compatible endpoints.
 }
 
 var _ Provider = AnthropicProvider{}
 
 // Anthropic uses an API key from the Claude Console.
 func Anthropic(key string) AnthropicProvider {
-	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, MaxTokens: 32000}.With(AnthropicModels[0])
+	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, MaxTokens: 32000, cacheTTL: "1h"}.With(AnthropicModels[0])
 }
 
 // AnthropicCompatible targets another vendor's Messages endpoint by base URL,
@@ -60,9 +61,11 @@ func (p AnthropicProvider) Turn(ctx context.Context, req Request) (Turn, error) 
 	return turn, err
 }
 
-var ephemeral = map[string]string{"type": "ephemeral"}
-
 func (p AnthropicProvider) params(req Request) map[string]any {
+	cache := map[string]string{"type": "ephemeral"}
+	if p.cacheTTL != "" {
+		cache["ttl"] = p.cacheTTL
+	}
 	type message struct {
 		Role    string `json:"role"`
 		Content []any  `json:"content"`
@@ -105,7 +108,7 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 	if n := len(messages); n > 0 {
 		last := messages[n-1].Content
 		if block, ok := last[len(last)-1].(map[string]any); ok {
-			block["cache_control"] = ephemeral
+			block["cache_control"] = cache
 		}
 	}
 	params := map[string]any{"model": p.Model, "max_tokens": outputLimit(p.MaxTokens, req.MaxOutput), "stream": true, "messages": messages}
@@ -117,7 +120,7 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 	// the instructions after it can still reuse it when the tool set is stable.
 	for _, text := range []string{req.ProjectContext, req.System} {
 		if text != "" {
-			system = append(system, map[string]any{"type": "text", "text": text, "cache_control": ephemeral})
+			system = append(system, map[string]any{"type": "text", "text": text, "cache_control": cache})
 		}
 	}
 	if len(system) > 0 {

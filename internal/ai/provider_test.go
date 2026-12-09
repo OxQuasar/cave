@@ -95,8 +95,8 @@ func TestAnthropicFullRun(t *testing.T) {
 			return
 		}
 		file, editor := system[0].(map[string]any), system[1].(map[string]any)
-		if file["text"] != fixtureProjectContext || file["cache_control"] == nil ||
-			!strings.Contains(editor["text"].(string), "Cave webpage draft") || editor["cache_control"] == nil ||
+		if file["text"] != fixtureProjectContext ||
+			!strings.Contains(editor["text"].(string), "Cave webpage draft") ||
 			data["output_config"].(map[string]any)["effort"] != "medium" || data["thinking"] != nil || len(data["tools"].([]any)) != len(draftTools) {
 			t.Error("system prompt, cache marker, effort or tools missing")
 		}
@@ -105,8 +105,11 @@ func TestAnthropicFullRun(t *testing.T) {
 			t.Error("project guidance leaked into messages")
 		}
 		last := messages[len(messages)-1].(map[string]any)["content"].([]any)
-		if last[len(last)-1].(map[string]any)["cache_control"] == nil {
-			t.Error("conversation is not cached through its newest block")
+		for _, block := range []map[string]any{file, editor, last[len(last)-1].(map[string]any)} {
+			cache, _ := block["cache_control"].(map[string]any)
+			if cache["type"] != "ephemeral" || cache["ttl"] != "1h" {
+				t.Errorf("expected one-hour Anthropic cache breakpoint, got %v", cache)
+			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if requests.Add(1) == 1 {
@@ -369,6 +372,14 @@ func TestAnthropicCompatibleDeepSeek(t *testing.T) {
 		system, _ := data["system"].([]any)
 		if len(system) != 2 || system[0].(map[string]any)["text"] != fixtureProjectContext {
 			t.Errorf("missing DeepSeek project context: %v", system)
+			return
+		}
+		message := data["messages"].([]any)[0].(map[string]any)["content"].([]any)[0]
+		for _, block := range append(system, message) {
+			cache, _ := block.(map[string]any)["cache_control"].(map[string]any)
+			if cache["type"] != "ephemeral" || len(cache) != 1 {
+				t.Errorf("compatible endpoint must still omit TTL: %v", cache)
+			}
 		}
 		sendFrames(w, `{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}}}`,
 			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hi"}}`, antStop0,
