@@ -152,17 +152,18 @@ function editor() {
     let personalPublished, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
+        threadID: "", loadingChat: false, chatError: "",
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
-            const [calls, input, cached, output, threadInput, threadOutput] = (state.usage || "").split(" ").map(count);
-            if (calls) this.usage = { input, cached, output, threadInput, threadOutput };
+            this.threadID = state.thread || "";
+            const panel = this.$el.querySelector("[data-chat-panel]");
+            this.readChatPanel(panel);
             frame = this.$el.querySelector("[data-draft-frame]");
             communityLayout = this.$el.querySelector("[data-community-layout]");
-            transcript = this.$el.querySelector("[data-chat-transcript]");
-            transcript?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
+            panel?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
             this.base = state.base;
             this.head = state.head;
             this.stale = state.stale === "true";
@@ -181,6 +182,101 @@ function editor() {
             this.scrollTranscript();
             this.watchAgent();
         },
+        readChatPanel(panel) {
+            const [calls, input, cached, output, threadInput, threadOutput] = (panel?.dataset.usage || "").split(" ").map(count);
+            this.usage = calls ? { input, cached, output, threadInput, threadOutput } : null;
+            transcript = panel?.querySelector("[data-chat-transcript]");
+        },
+        get chatLocked() { return this.busy || this.loadingChat; },
+        openChat(event) {
+            const link = event.target.closest("[data-chat-open]");
+            if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (!link.hasAttribute("aria-current")) return this.loadChat(link.dataset.chatOpen, "GET", true);
+        },
+        chatAction(event) {
+            const form = event.target;
+            if (!form.matches("[data-new-chat], [data-delete-chat]")) return;
+            event.preventDefault();
+            if (this.chatLocked || (form.dataset.deleteChat && !window.confirm(form.dataset.deleteChat))) return;
+            return this.loadChat(form.action, "POST", form.hasAttribute("data-new-chat"));
+        },
+        async loadChat(path, method, focusComposer) {
+            if (this.chatLocked) return;
+            this.loadingChat = true;
+            this.chatError = "";
+            const oldPanel = this.$root.querySelector("[data-chat-panel]");
+            try {
+                const response = await fetch(path, {
+                    method, mode: "same-origin", redirect: "error",
+                    headers: { "X-Cave-Chat-Panel": "1" },
+                });
+                if (response.status === 401 || response.status === 403) {
+                    this.chatError = uiText("Sign in to Cave to manage chats.", "请登录 Cave 后管理对话。");
+                    return;
+                }
+                if (response.status === 409) {
+                    this.chatError = uiText("This chat is still running. Try again once it finishes.", "此对话仍在运行，请等待结束后重试。");
+                    return;
+                }
+                if (!response.ok) throw new Error("Chat request failed");
+                const fragment = document.createElement("template");
+                fragment.innerHTML = (await response.text()).trim();
+                const panel = fragment.content.firstElementChild;
+                if (fragment.content.children.length !== 1 || !panel?.matches("[data-chat-panel]") ||
+                    panel.dataset.chatUser !== oldPanel.dataset.chatUser) throw new Error("Invalid chat panel");
+                const destination = new URL(panel.dataset.chatUrl, location.origin);
+                if (destination.origin !== location.origin) throw new Error("Invalid chat destination");
+                const { thread } = panel.dataset;
+                const historyPanel = panel.querySelector("[data-chat-history]");
+                if (historyPanel) historyPanel.open = oldPanel.querySelector("[data-chat-history]")?.open || false;
+                if (this.threadID !== thread) this.prompt = "";
+                this.threadID = thread;
+                this.messages = [];
+                this.error = "";
+                this.signInRequired = false;
+                this.activity = "";
+                this.activityPending = false;
+                this.sources = [];
+                this.readChatPanel(panel);
+                window.Alpine.mutateDom(() => {
+                    window.Alpine.destroyTree(oldPanel);
+                    oldPanel.replaceWith(panel);
+                    window.Alpine.initTree(panel);
+                });
+                this.syncChatLinks(destination);
+                this.scrollTranscript();
+                await this.$nextTick(); // The composer starts cloaked until Alpine initializes it.
+                if (focusComposer) panel.querySelector(".chat-compose textarea")?.focus({ preventScroll: true });
+                else if (method === "POST") (historyPanel?.querySelector("[aria-current]") || panel.querySelector("[data-new-chat] button"))?.focus({ preventScroll: true });
+            } catch {
+                this.chatError = uiText("Could not update chat. Reload the page to see the current history.", "无法更新对话，请刷新页面查看最新记录。");
+            } finally {
+                this.loadingChat = false;
+            }
+        },
+        syncChatLinks(destination) {
+            // Keep the selected chat on refresh, language changes and board form redirects.
+            const page = new URL(location.href);
+            const current = destination.searchParams.get("thread");
+            const follow = url => {
+                url.pathname = destination.pathname;
+                if (current) url.searchParams.set("thread", current);
+                else url.searchParams.delete("thread");
+                return url;
+            };
+            for (const link of document.querySelectorAll(".language-switch a")) {
+                link.href = follow(new URL(link.href)).href;
+            }
+            for (const el of this.$root.querySelectorAll("[data-chat-return]")) {
+                const attr = el.matches("form") ? "action" : "href";
+                const url = new URL(el.getAttribute(attr), page);
+                if (this.threadID) url.searchParams.set("thread", this.threadID);
+                else url.searchParams.delete("thread");
+                el.setAttribute(attr, url.pathname + url.search);
+            }
+            history.replaceState(history.state, "", follow(page));
+        },
         scrollTranscript() {
             if (!transcript || scrollFrame) return;
             // Run after Alpine has rendered the latest message text.
@@ -194,7 +290,7 @@ function editor() {
             event.preventDefault();
             const form = event.currentTarget.form;
             const button = form.querySelector("button[type=submit]");
-            if (!event.repeat && !this.busy && !button.disabled) form.requestSubmit(button);
+            if (!event.repeat && !this.chatLocked && !button.disabled) form.requestSubmit(button);
         },
         destroy() {
             agentStream?.close();
@@ -339,7 +435,7 @@ function editor() {
         },
         async send(event) {
             const prompt = this.prompt.trim();
-            if (!prompt || this.busy) return;
+            if (!prompt || this.chatLocked) return;
             const form = event.currentTarget;
             if (form.querySelector("button[type=submit]").disabled) return;
             const search = form.querySelector("details[data-web-search][open]");
@@ -462,12 +558,12 @@ function editor() {
     };
 }
 
-for (const button of document.querySelectorAll("[data-open-dialog]")) {
-    button.addEventListener("click", () => {
-        const dialog = document.getElementById(button.dataset.openDialog);
-        if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
-    });
-}
+document.addEventListener("click", event => {
+    const button = event.target.closest("[data-open-dialog]");
+    if (!button) return;
+    const dialog = document.getElementById(button.dataset.openDialog);
+    if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
+});
 for (const dialog of document.querySelectorAll("dialog[data-auto-open]")) {
     dialog.showModal();
 }

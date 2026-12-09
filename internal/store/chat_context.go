@@ -12,7 +12,7 @@ type ChatContext struct {
 func (s *Store) ChatContext(ctx context.Context, threadID, userID string) (ChatContext, error) {
 	var state ChatContext
 	err := s.db.QueryRowContext(ctx, `SELECT context_summary, summarized_through, context_input
-		FROM threads WHERE id=$1 AND user_id=$2`, threadID, userID).
+		FROM threads WHERE id=$1 AND user_id=$2 AND NOT deleted`, threadID, userID).
 		Scan(&state.Summary, &state.SummarizedThrough, &state.Input)
 	return state, lookupError(err)
 }
@@ -43,7 +43,7 @@ func (s *Store) ContextMessages(ctx context.Context, threadID string, after int6
 // transcript row is changed. The compare-and-swap rejects an obsolete result.
 func (s *Store) SetChatSummary(ctx context.Context, threadID, userID string, before, through int64, summary string) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE threads SET context_summary=$5,
-		summarized_through=$4, context_input=0 WHERE id=$1 AND user_id=$2 AND summarized_through=$3
+		summarized_through=$4, context_input=0 WHERE id=$1 AND user_id=$2 AND NOT deleted AND summarized_through=$3
 		AND $4>$3 AND EXISTS (SELECT 1 FROM messages WHERE thread_id=$1 AND id=$4)`,
 		threadID, userID, before, through, summary)
 	return changed(result, err, ErrConflict)
@@ -53,6 +53,6 @@ func (s *Store) SetChatSummary(ctx context.Context, threadID, userID string, bef
 // the next preflight. A summary call must not set this estimate.
 func (s *Store) RecordContextInput(ctx context.Context, threadID, userID string, through, tokens int64) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE threads SET context_input=$4
-		WHERE id=$1 AND user_id=$2 AND summarized_through=$3`, threadID, userID, through, tokens)
+		WHERE id=$1 AND user_id=$2 AND NOT deleted AND summarized_through=$3`, threadID, userID, through, tokens)
 	return changed(result, err, ErrConflict)
 }

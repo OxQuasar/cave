@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"mime"
@@ -390,6 +391,37 @@ func (v editorView) ThreadPath(id string) string {
 	return chatPath(v.Page, id, v.Surface)
 }
 
+func (v editorView) ThreadPanelPath(id string) string {
+	query := url.Values{}
+	if v.Surface != fullEditor {
+		query.Set("from", string(v.Surface))
+	}
+	if id != "" {
+		query.Set("thread", id)
+	}
+	path := "/pages/" + v.Page.ID + "/threads"
+	if len(query) != 0 {
+		path += "?" + query.Encode()
+	}
+	return path
+}
+
+func (v editorView) DeleteQuery() string {
+	query := url.Values{}
+	if v.Surface != fullEditor {
+		query.Set("from", string(v.Surface))
+	}
+	if v.Active.ID != "" {
+		query.Set("thread", v.Active.ID)
+	}
+	if len(query) == 0 {
+		return ""
+	}
+	return "?" + query.Encode()
+}
+
+func chatTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") }
+
 func (v editorView) RunPath() string {
 	if v.Board() {
 		return v.PagePath + threadPath(v.Active.ID) + "/run"
@@ -425,6 +457,43 @@ func (a *app) actionSurface(r *http.Request, p store.Page, u store.User) (editor
 	return fullEditor, nil
 }
 
+func (a *app) chatPanel(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.participant(r, r.PathValue("pageID"), u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	surface, err := a.actionSurface(r, p, u)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	t, err := a.selectedThread(r, p.ID, u)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	a.renderChatPanel(w, r, u, p, t, surface)
+}
+
+func (a *app) renderChatPanel(w http.ResponseWriter, r *http.Request, u store.User, p store.Page, t store.Thread, surface editorSurface) {
+	back := chatPath(p, "", surface)
+	data, err := a.loadEditor(r, u, p.ID, t, surface)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	var buf bytes.Buffer
+	if err := templates.ExecuteTemplate(&buf, "chatPanel", data); err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = buf.WriteTo(w)
+}
+
+func wantsChatPanel(r *http.Request) bool { return r.Header.Get("X-Cave-Chat-Panel") == "1" }
+
 func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	p, err := a.participant(r, r.PathValue("pageID"), u)
 	if err != nil {
@@ -441,7 +510,50 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 		a.fail(w, r, u, err, chatPath(p, "", surface))
 		return
 	}
+	if wantsChatPanel(r) {
+		a.renderChatPanel(w, r, u, p, t, surface)
+		return
+	}
 	http.Redirect(w, r, chatPath(p, t.ID, surface), http.StatusSeeOther)
+}
+
+func (a *app) deleteThread(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.participant(r, r.PathValue("pageID"), u)
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	surface, err := a.actionSurface(r, p, u)
+	if err != nil {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	active, err := a.selectedThread(r, p.ID, u)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, r, u, err, pagePath(p))
+		return
+	}
+	id := r.PathValue("id")
+	if err := a.store.DeleteThread(r.Context(), p.ID, id, u.ID); err != nil {
+		a.fail(w, r, u, err, chatPath(p, active.ID, surface))
+		return
+	}
+	if active.ID == id || active.ID == "" {
+		threads, err := a.store.Threads(r.Context(), p.ID, u.ID)
+		if err != nil {
+			a.fail(w, r, u, err, pagePath(p))
+			return
+		}
+		active = store.Thread{}
+		if len(threads) > 0 {
+			active = threads[0]
+		}
+	}
+	if wantsChatPanel(r) {
+		a.renderChatPanel(w, r, u, p, active, surface)
+		return
+	}
+	http.Redirect(w, r, chatPath(p, active.ID, surface), http.StatusSeeOther)
 }
 
 func (v aiStatus) OwnOpenAI() bool           { return v.AIKind == string(openAIKey) }

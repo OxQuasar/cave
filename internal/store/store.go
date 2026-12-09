@@ -68,7 +68,10 @@ type Proposal struct {
 	Author                                            Profile   // Set by public reads.
 	CreatedAt                                         time.Time // Set by public reads.
 }
-type Thread struct{ ID, UserID, PageID string }
+type Thread struct {
+	ID, UserID, PageID string
+	CreatedAt          time.Time
+}
 type Message struct {
 	ID            int64
 	Role, Content string

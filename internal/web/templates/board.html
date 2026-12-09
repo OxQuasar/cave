@@ -68,7 +68,7 @@
               {{if eq .ID $.Data.Page.CreatorID}}
                 <span>{{$.Lang.T "Creator admin" "创建者兼管理员"}}</span>
               {{else if and (ne .ID $.User.ID) (not $.Data.Deletion)}}
-                <form method="post" action="{{$path}}/admins/{{.ID}}?thread={{$.Data.Editor.Active.ID}}">
+                <form data-chat-return method="post" action="{{$path}}/admins/{{.ID}}?thread={{$.Data.Editor.Active.ID}}">
                   <button class="secondary" type="submit" name="action" value="remove" aria-label="{{printf ($.Lang.T "Remove %s as admin" "取消 %s 的管理员权限") .DisplayAlias}}">{{$.Lang.T "Remove admin" "移除管理员"}}</button>
                 </form>
               {{end}}
@@ -77,7 +77,7 @@
         </ul>
         {{if .Data.Deletion}}<p class="notice">{{.Lang.T "Admin changes are paused during community deletion." "社区删除流程进行期间，暂停更改管理员。"}}</p>{{else}}<p><a href="{{$path}}/members">{{.Lang.T "Add an admin from the Members roster" "从成员名单添加管理员"}}</a></p>{{end}}
         {{if .Data.AboutSaved}}<p role="status" class="notice">{{.Lang.T "Description saved." "简介已保存。"}}</p>{{end}}
-        <form class="board-form" method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}">
+        <form class="board-form" data-chat-return method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}">
           <label>{{.Lang.T "About" "简介"}}
             <textarea name="about" maxlength="280" rows="3" required>{{.Data.Page.About}}</textarea>
           </label>

@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-const threadColumns = `id::text, user_id::text, page_id::text`
+const threadColumns = `id::text, user_id::text, page_id::text, created_at`
 
 func scanThread(row scanner) (Thread, error) {
 	var t Thread
-	err := row.Scan(&t.ID, &t.UserID, &t.PageID)
+	err := row.Scan(&t.ID, &t.UserID, &t.PageID, &t.CreatedAt)
 	return t, lookupError(err)
 }
 
@@ -24,8 +24,8 @@ func (s *Store) NewThread(ctx context.Context, pageID, userID string) (Thread, e
 	return scanThread(s.db.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
 }
 
-// DefaultThread returns an existing chat or initializes the first chat. Lock
-// the user/page pair and then recheck so two tabs cannot both initialize it.
+// DefaultThread returns the newest remaining chat or initializes the first
+// chat. Once a member deletes their last chat, only NewThread starts another.
 func (s *Store) DefaultThread(ctx context.Context, pageID, userID string) (Thread, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Thread, error) {
 		if _, err := participantPage(ctx, tx, pageID, userID, pageRead); err != nil {
@@ -34,9 +34,13 @@ func (s *Store) DefaultThread(ctx context.Context, pageID, userID string) (Threa
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cave:default-chat:' || $1::text || ':' || $2::text, 0))`, pageID, userID); err != nil {
 			return Thread{}, err
 		}
-		t, err := scanThread(tx.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE page_id = $1 AND user_id = $2 ORDER BY created_at DESC, id LIMIT 1`, pageID, userID))
+		t, err := scanThread(tx.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE page_id = $1 AND user_id = $2 AND NOT deleted ORDER BY created_at DESC, id LIMIT 1`, pageID, userID))
 		if !errors.Is(err, ErrNotFound) {
 			return t, err
+		}
+		var started bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM threads WHERE page_id = $1 AND user_id = $2)`, pageID, userID).Scan(&started); err != nil || started {
+			return Thread{}, err
 		}
 		return scanThread(tx.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
 	})
@@ -46,7 +50,7 @@ func (s *Store) Threads(ctx context.Context, pageID, userID string) ([]Thread, e
 	if _, err := participantPage(ctx, s.db, pageID, userID, pageRead); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE page_id = $1 AND user_id = $2 ORDER BY created_at DESC, id`, pageID, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE page_id = $1 AND user_id = $2 AND NOT deleted ORDER BY created_at DESC, id`, pageID, userID)
 	if err != nil {
 		return nil, lookupError(err)
 	}
@@ -54,7 +58,29 @@ func (s *Store) Threads(ctx context.Context, pageID, userID string) ([]Thread, e
 }
 
 func (s *Store) Thread(ctx context.Context, id, userID string) (Thread, error) {
-	return scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE id = $1 AND user_id = $2`, id, userID))
+	return scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE id = $1 AND user_id = $2 AND NOT deleted`, id, userID))
+}
+
+// DeleteThread removes private content while retaining the key for billed usage.
+func (s *Store) DeleteThread(ctx context.Context, pageID, threadID, userID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var locked bool
+		err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('cave:thread:' || id::text, 0))
+			FROM threads WHERE id=$1 AND page_id=$2 AND user_id=$3 AND NOT deleted`, threadID, pageID, userID).Scan(&locked)
+		if err != nil {
+			return lookupError(err)
+		}
+		if !locked {
+			return ErrConflict
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE threads SET deleted=true, context_summary='', summarized_through=0, context_input=0
+			WHERE id=$1 AND page_id=$2 AND user_id=$3 AND NOT deleted`, threadID, pageID, userID)
+		if err := changed(result, err, ErrNotFound); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE thread_id=$1`, threadID)
+		return err
+	})
 }
 
 // HoldThread locks a PostgreSQL session without leaving a transaction open.
@@ -78,7 +104,7 @@ func (s *Store) HoldThread(ctx context.Context, threadID, userID string) (releas
 	var key int64
 	var acquired bool
 	err = conn.QueryRowContext(ctx, `SELECT key, pg_try_advisory_lock(key) FROM (
-		SELECT hashtextextended('cave:thread:' || id::text, 0) AS key FROM threads WHERE id = $1 AND user_id = $2
+		SELECT hashtextextended('cave:thread:' || id::text, 0) AS key FROM threads WHERE id = $1 AND user_id = $2 AND NOT deleted
 	) owned`, threadID, userID).Scan(&key, &acquired)
 	if err != nil || !acquired {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -140,9 +166,7 @@ func (s *Store) RecentMessages(ctx context.Context, threadID string, limit int) 
 }
 
 func (s *Store) AppendMessage(ctx context.Context, threadID, role, content string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (thread_id, role, content) VALUES ($1,$2,$3)`, threadID, role, content)
-	if hasSQLState(err, "23503") {
-		return ErrNotFound
-	}
-	return lookupError(err)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO messages (thread_id, role, content)
+		SELECT id, $2, $3 FROM threads WHERE id=$1 AND NOT deleted FOR SHARE`, threadID, role, content)
+	return changed(result, err, ErrNotFound)
 }

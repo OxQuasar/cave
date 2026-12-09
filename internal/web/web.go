@@ -40,7 +40,7 @@ type Config struct {
 //go:embed templates/*.html static
 var assets embed.FS
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "storageURL": storageFrameURL}).ParseFS(assets, "templates/*.html"))
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL}).ParseFS(assets, "templates/*.html"))
 
 // tokens formats a token count compactly, like the chat status line.
 func tokens(n int64) string {
@@ -168,7 +168,9 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)
 	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
 	mux.HandleFunc("POST /pages/{pageID}/images", a.route(true, a.uploadImage))
+	mux.HandleFunc("GET /pages/{pageID}/threads", a.route(true, a.chatPanel))
 	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
+	mux.HandleFunc("POST /pages/{pageID}/threads/{id}/delete", a.route(true, a.deleteThread))
 	mux.HandleFunc("GET /threads/{id}", a.route(true, a.thread))
 	mux.HandleFunc("POST /threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("POST /pages/{pageID}/draft/{action}", a.route(true, a.draftAction))

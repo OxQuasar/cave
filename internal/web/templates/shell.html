@@ -131,7 +131,7 @@
       <p role="status">{{$.Lang.T "Using Cave’s default AI provider." "正在使用 Cave 的默认 AI 服务。"}}</p>
     {{end}}
     {{if .Data.ModelOptions}}
-      <form class="stack model-choice" method="post" action="{{.Data.CredentialAction "/ai-model"}}">
+      <form class="stack model-choice" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/ai-model"}}">
         <label>{{$.Lang.T "Model" "模型"}}
           <select name="model">
             {{range $i, $m := .Data.ModelOptions}}<option value="{{$m.ID}}"{{if eq $m.ID $.Data.Model}} selected{{end}}>{{$m.ID}}{{if eq $i 0}} ({{$.Lang.T "default" "默认"}}){{end}}</option>{{end}}
@@ -147,13 +147,13 @@
     <details name="ai-provider" {{if or .Data.CodexActive .Data.CodexExpired}}open{{end}}>
     <summary>{{$.Lang.T "Codex access token" "Codex 访问令牌"}}</summary>
     <p id="codex-token-help">{{if eq $.Lang "zh-CN"}}从本机的 Codex 登录文件复制 <code>tokens.access_token</code>。请勿粘贴整个文件或刷新令牌。保存不会延长令牌有效期，Cave 也不会刷新令牌。{{else}}Paste only <code>tokens.access_token</code> from your local Codex login file, not the whole file or a refresh token. Remembering the token does not extend its expiry. Cave does not refresh it.{{end}}</p>
-    <form class="stack" method="post" action="{{.Data.CredentialAction "/codex-token"}}" autocomplete="off">
+    <form class="stack" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/codex-token"}}" autocomplete="off">
       <label>{{$.Lang.T "Codex OAuth access token" "Codex OAuth 访问令牌"}} <input type="password" name="codex_token" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="codex-token-help" required></label>
       {{template "rememberCredential" .}}
       <div><button type="submit">{{$.Lang.T "Use Codex token" "使用 Codex 令牌"}}</button></div>
     </form>
     {{if or .Data.CodexActive .Data.CodexExpired (.Data.RememberedIs "codex")}}
-      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/codex-token/remove"}}">
+      <form class="key-removal" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/codex-token/remove"}}">
         {{if .Data.RememberedIs "codex"}}<input type="hidden" name="saved_version" value="{{.Data.RememberedVersion}}">{{end}}
         <button type="submit" class="secondary">{{$.Lang.T "Remove token" "移除令牌"}}</button>
       </form>
@@ -162,13 +162,13 @@
     <details name="ai-provider" {{if .Data.OwnOpenAI}}open{{end}}>
     <summary>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}}</summary>
     <p id="api-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to OpenAI. Usage goes to your OpenAI API account. Use a key from the OpenAI API dashboard, not a ChatGPT or Codex sign-in token." "连接后，编辑所需的聊天上下文和草稿内容会发送至 OpenAI，费用计入你的 OpenAI API 账户。请使用 OpenAI API 控制台生成的密钥，不要使用 ChatGPT 或 Codex 登录令牌。"}}</p>
-    <form class="stack" method="post" action="{{.Data.CredentialAction "/openai-key"}}" autocomplete="off">
+    <form class="stack" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/openai-key"}}" autocomplete="off">
       <label>{{$.Lang.T "OpenAI API key" "OpenAI API 密钥"}} <input type="password" name="api_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="api-key-help" required></label>
       {{template "rememberCredential" .}}
       <div><button type="submit">{{if or .Data.OwnOpenAI (.Data.RememberedIs "openai-key")}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if or .Data.OwnOpenAI (.Data.RememberedIs "openai-key")}}
-      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/openai-key/remove"}}">
+      <form class="key-removal" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/openai-key/remove"}}">
         {{if .Data.RememberedIs "openai-key"}}<input type="hidden" name="saved_version" value="{{.Data.RememberedVersion}}">{{end}}
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
@@ -177,13 +177,13 @@
     <details name="ai-provider" {{if .Data.OwnAnthropic}}open{{end}}>
     <summary>{{$.Lang.T "Anthropic API key" "Anthropic API 密钥"}}</summary>
     <p id="anthropic-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to Anthropic, and usage goes to your Anthropic API account. Use a key from the Claude Console, not a Claude sign-in token." "编辑所需的聊天上下文和草稿内容会发送至 Anthropic，费用计入你的 Anthropic API 账户。请使用 Claude Console 生成的密钥，不要使用 Claude 登录令牌。"}}</p>
-    <form class="stack" method="post" action="{{.Data.CredentialAction "/anthropic-key"}}" autocomplete="off">
+    <form class="stack" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/anthropic-key"}}" autocomplete="off">
       <label>{{$.Lang.T "Anthropic API key" "Anthropic API 密钥"}} <input type="password" name="anthropic_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="anthropic-key-help" required></label>
       {{template "rememberCredential" .}}
       <div><button type="submit">{{if or .Data.OwnAnthropic (.Data.RememberedIs "anthropic-key")}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if or .Data.OwnAnthropic (.Data.RememberedIs "anthropic-key")}}
-      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/anthropic-key/remove"}}">
+      <form class="key-removal" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/anthropic-key/remove"}}">
         {{if .Data.RememberedIs "anthropic-key"}}<input type="hidden" name="saved_version" value="{{.Data.RememberedVersion}}">{{end}}
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>
@@ -192,13 +192,13 @@
     <details name="ai-provider" {{if .Data.OwnDeepSeek}}open{{end}}>
     <summary>{{$.Lang.T "DeepSeek API key" "DeepSeek API 密钥"}}</summary>
     <p id="deepseek-key-help">{{$.Lang.T "Chat context and draft content needed for edits are sent to DeepSeek, and usage is billed to your account." "编辑所需的聊天上下文和草稿内容会发送至 DeepSeek，费用计入你的账户。"}}</p>
-    <form class="stack" method="post" action="{{.Data.CredentialAction "/deepseek-key"}}" autocomplete="off">
+    <form class="stack" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/deepseek-key"}}" autocomplete="off">
       <label>{{$.Lang.T "DeepSeek API key" "DeepSeek API 密钥"}} <input type="password" name="deepseek_key" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="deepseek-key-help" required></label>
       {{template "rememberCredential" .}}
       <div><button type="submit">{{if or .Data.OwnDeepSeek (.Data.RememberedIs "deepseek-key")}}{{$.Lang.T "Replace key" "替换密钥"}}{{else}}{{$.Lang.T "Use my key" "使用我的密钥"}}{{end}}</button></div>
     </form>
     {{if or .Data.OwnDeepSeek (.Data.RememberedIs "deepseek-key")}}
-      <form class="key-removal" method="post" action="{{.Data.CredentialAction "/deepseek-key/remove"}}">
+      <form class="key-removal" method="post" {{if .Data.BoardPath}}data-chat-return {{end}}action="{{.Data.CredentialAction "/deepseek-key/remove"}}">
         {{if .Data.RememberedIs "deepseek-key"}}<input type="hidden" name="saved_version" value="{{.Data.RememberedVersion}}">{{end}}
         <button type="submit" class="secondary">{{$.Lang.T "Remove key" "移除密钥"}}</button>
       </form>

@@ -190,8 +190,16 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .chat-compose { margin: .45rem 0 0; gap: .45rem; }
 .chat-compose textarea { min-height: 3.25rem; }
 .chat-compose details input { margin-top: .25rem; }
-.thread-list { max-height: 10rem; overflow-y: auto; margin: .55rem 0; }
-.thread-list a { display: block; padding: .3rem 0; overflow-wrap: anywhere; }
+.chat-panel { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
+.chat-panel > :is(p, details), .chat-navigation { margin-top: .5rem; }
+.chat-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .75rem; }
+.active-chat-name { color: var(--muted); font: .76rem/1.4 var(--mono); }
+.thread-list { max-height: 10rem; overflow-y: auto; margin: .35rem 0; }
+.thread-list li { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+.thread-list a { display: block; padding: .35rem .3rem; overflow-wrap: anywhere; }
+.thread-list a[aria-current] { background: var(--surface); text-decoration: none; }
+.chat-dock .chat-delete { display: block; min-height: 1.8rem; min-width: 1.8rem; padding: 0; border-color: transparent; color: var(--muted); background: transparent; font-size: 1.1rem; }
+.chat-dock .chat-delete:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
 .transcript { display: grid; gap: .3rem; max-height: clamp(10rem, 36vh, 28rem); overflow: auto; }
 .message { padding: .55rem .65rem; border-left: 2px solid var(--border); background: var(--bg); }
 .message strong { font-size: .8rem; color: var(--accent); }

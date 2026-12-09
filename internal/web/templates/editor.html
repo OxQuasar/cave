@@ -18,7 +18,10 @@
         <button type="button" data-dock-ai aria-pressed="true">{{$.Lang.T "AI Chat" "AI 对话"}}</button>
         <button type="button" data-dock-dm aria-pressed="false">{{$.Lang.T "Messages" "私信"}} <span data-dm-badge class="badge" hidden></span></button>
       </div>
-      <section class="chat-pane" data-ai-pane aria-labelledby="chat-heading">{{template "editorChat" .}}</section>
+      <section class="chat-pane" data-ai-pane aria-labelledby="chat-heading" @click="openChat" @submit="chatAction">
+        <p class="warning" role="alert" x-cloak x-show="chatError" x-text="chatError"></p>
+        {{template "chatPanel" .}}
+      </section>
       {{template "directMessages" .Lang}}
     </div>
   </details>
@@ -30,7 +33,15 @@
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
        {{if eq .Page.Kind "personal"}}data-personal-published="{{.Page.PublishedID}}"{{end}}
        {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
-       data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
+       data-thread="{{.Active.ID}}"{{end}}
+
+{{define "chatPanel"}}
+  <div class="chat-panel" data-chat-panel data-thread="{{.Active.ID}}" data-chat-user="{{.UserID}}"
+       data-chat-url="{{.ThreadPath .Active.ID}}" data-chat-panel-url="{{.ThreadPanelPath .Active.ID}}"
+       data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}">
+    {{template "editorChat" .}}
+  </div>
+{{end}}
 
 {{define "editorChat"}}
   {{$data := .}}
@@ -42,19 +53,27 @@
       {{if .Stale}}<p class="warning">{{$.Lang.T "Restart the draft from the latest live version before sending." "请先从最新线上版本重新创建草稿，再发送消息。"}}</p>{{end}}
       {{if and .SharedActive .SharedCapReached}}<p class="warning">{{$.Lang.T "You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings." "你本周的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"}}</p>{{end}}
       {{if .CodexExpired}}<p class="warning">{{$.Lang.T "Replace your expired Codex token in AI settings to resume chat." "请到 AI 设置中更新已过期的 Codex 令牌，然后继续对话。"}}</p>{{end}}
-      <details>
-      <summary>{{$.Lang.T "Chat history" "对话记录"}}</summary>
-      <form method="post" action="/pages/{{$page.ID}}/threads{{.SurfaceQuery}}">
-        <button type="submit" class="secondary">{{$.Lang.T "New chat" "新建对话"}}</button>
-      </form>
+      <div class="chat-navigation">
+        <form data-new-chat method="post" action="{{.ThreadPanelPath ""}}">
+          <button type="submit" class="secondary" :disabled="chatLocked">{{$.Lang.T "New chat" "新建对话"}}</button>
+        </form>
+        {{with .Active.CreatedAt}}{{if not .IsZero}}<time class="active-chat-name" datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{chatTime .}}</time>{{end}}{{end}}
+      </div>
       {{if .Threads}}
+      <details data-chat-history>
+        <summary>{{$.Lang.T "Chat history" "对话记录"}}</summary>
         <ul class="thread-list">
         {{range .Threads}}
-          <li><a href="{{$data.ThreadPath .ID}}" {{if eq .ID $data.Active.ID}}aria-current="page"{{end}}>{{$.Lang.T "Chat" "对话"}} <code>{{.ID}}</code></a></li>
+          <li>
+            <a href="{{$data.ThreadPath .ID}}" data-chat-open="{{$data.ThreadPanelPath .ID}}"{{if eq .ID $data.Active.ID}} aria-current="page"{{end}}><time datetime="{{.CreatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{chatTime .CreatedAt}}</time></a>
+            <form method="post" action="/pages/{{$page.ID}}/threads/{{.ID}}/delete{{$data.DeleteQuery}}" data-delete-chat="{{$.Lang.T "Delete this chat and its messages? Page edits will be kept." "删除此对话及其消息？页面编辑会保留。"}}">
+              <button type="submit" class="chat-delete" :disabled="chatLocked" aria-label="{{printf ($.Lang.T "Delete chat %s" "删除对话 %s") (chatTime .CreatedAt)}}" title="{{$.Lang.T "Delete chat" "删除对话"}}">×</button>
+            </form>
+          </li>
         {{end}}
         </ul>
-      {{end}}
       </details>
+      {{end}}
       {{if .Active.ID}}
         <div class="transcript" data-chat-transcript aria-live="polite">
         {{range .Messages}}
@@ -100,7 +119,7 @@
             {{end}}
             <label>{{$.Lang.T "Message" "消息"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
             <div class="actions">
-              <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential .SharedCapReached}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
+              <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential .SharedCapReached}}disabled{{else}}:disabled="chatLocked"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
               <small id="chat-keyboard-help">{{$.Lang.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small>
             </div>
           </form>
@@ -167,7 +186,7 @@
     {{if .Page.PublishedID}}
       <form method="post" action="/pages/{{.Page.ID}}/draft/unpublish{{.SurfaceQuery}}">
         <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
-        {{with .Active.ID}}<input type="hidden" name="thread_id" value="{{.}}">{{end}}
+        <input type="hidden" name="thread_id" value="{{.Active.ID}}" :value="threadID">
         <button type="submit" class="secondary">{{$.Lang.T "Unpublish" "取消发布"}}</button>
       </form>
       <a href="/members/{{.Page.OwnerID}}">{{$.Lang.T "View public homepage" "查看公开主页"}}</a>
@@ -199,7 +218,7 @@
     <form class="stack" method="post" enctype="multipart/form-data" action="/pages/{{.Page.ID}}/images{{.SurfaceQuery}}">
       <input type="hidden" name="expected_base" value="{{.Draft.BaseID}}" :value="base">
       <input type="hidden" name="expected_head" value="{{.Draft.HeadID}}" :value="head">
-      {{with .Active.ID}}<input type="hidden" name="return_thread" value="{{.}}">{{end}}
+      <input type="hidden" name="return_thread" value="{{.Active.ID}}" :value="threadID">
       <label>{{$.Lang.T "PNG, JPEG or GIF (up to 2 MiB)" "PNG、JPEG 或 GIF（最大 2 MiB）"}} <input type="file" name="image" accept="image/png,image/jpeg,image/gif" required></label>
       <div><button type="submit" :disabled="busy">{{$.Lang.T "Upload to draft" "上传至草稿"}}</button></div>
     </form>
@@ -211,7 +230,7 @@
 {{define "editorRevision"}}
   <input type="hidden" name="base_id" value="{{.Draft.BaseID}}" :value="base">
   <input type="hidden" name="head_id" value="{{.Draft.HeadID}}" :value="head">
-  {{with .Active.ID}}<input type="hidden" name="thread_id" value="{{.}}">{{end}}
+  <input type="hidden" name="thread_id" value="{{.Active.ID}}" :value="threadID">
 {{end}}
 
 {{define "proposals"}}{{template "head" .}}
@@ -227,7 +246,7 @@
   {{$query := .Data.ReviewQuery}}
   <ul class="plain-list proposal-list">
     {{range .Data.Proposals}}
-      <li class="panel"><a href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
+      <li class="panel"><a {{if $query}}data-chat-return {{end}}href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
         <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}</span></li>
     {{else}}<li>{{$.Lang.T "No proposals yet." "暂无提案。"}}</li>{{end}}
   </ul>
