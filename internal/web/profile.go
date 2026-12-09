@@ -17,7 +17,7 @@ const (
 )
 
 type usersView struct {
-	Profiles   []store.Profile
+	Profiles   []store.DirectoryProfile
 	Prev, Next string
 }
 
@@ -47,7 +47,7 @@ func profilePage(path string, offset int, more bool) (prev, next string) {
 
 func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
 	offset := profileOffset(r)
-	profiles, err := a.store.PublicProfiles(r.Context(), usersPerPage+1, offset)
+	profiles, err := a.store.DirectoryProfiles(r.Context(), usersPerPage+1, offset)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
@@ -55,6 +55,26 @@ func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
 	data := usersView{Profiles: profiles[:min(len(profiles), usersPerPage)]}
 	data.Prev, data.Next = profilePage(usersPath, offset, len(profiles) > usersPerPage)
 	a.render(w, r, http.StatusOK, "users", view{Title: requestLanguage(r).T("Users", "用户"), User: u, Data: data})
+}
+
+func (a *app) revealMemberEmail(w http.ResponseWriter, r *http.Request, _ store.User) {
+	id := r.PathValue("userID")
+	if !revisionID(id) {
+		http.NotFound(w, r)
+		return
+	}
+	email, err := a.store.MemberEmail(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		a.config.Log.Error("look up directory email", "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte(email))
 }
 
 func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User) {

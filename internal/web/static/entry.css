@@ -84,6 +84,11 @@
 .index-list a { flex: none; max-width: 55%; color: var(--signal); }
 .index-list a, .index-about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .index-about { min-width: 0; color: var(--muted); }
+.user-index li { flex-wrap: wrap; row-gap: .25rem; }
+.user-index li > .index-about { flex: 1 1 4ch; }
+.manual-page .index-email-button { margin-inline-start: auto; min-height: 1.8rem; padding: .15rem .45rem; font-size: .8rem; }
+.index-email { flex-basis: 100%; overflow-wrap: anywhere; }
+.index-email:empty { position: absolute; }
 .users-nav { margin-top: 1rem; }
 #community-membership { margin-block: 1rem; }
 #community-membership button { margin-top: .5rem; }

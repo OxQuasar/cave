@@ -1,8 +1,16 @@
 {{define "users"}}{{template "head" .}}
   <h1 class="bilingual-title"><span lang="zh-CN">用户</span><span lang="en">Users</span></h1>
-  <ul class="plain-list index-list" role="list">
+  {{if .User.Approved}}<script type="module" src="/static/users.js"></script>{{end}}
+  <ul class="plain-list index-list user-index" role="list">
     {{range .Data.Profiles}}
-      <li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a><span aria-hidden="true">|</span><span class="index-about">{{if .AboutMe}}{{.AboutMe}}{{else}}—{{end}}</span></li>
+      <li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a><span aria-hidden="true">|</span><span class="index-about">{{if .AboutMe}}{{.AboutMe}}{{else}}—{{end}}</span>
+        {{if and $.User.Approved .EmailAvailable}}
+          <button type="button" class="index-email-button" data-email-path="/users/{{.ID}}/email"
+            data-email-error="{{$.Lang.T "Couldn’t load email. Reload or try again." "无法加载邮箱。请刷新页面或重试。"}}"
+            data-email-hide="{{$.Lang.T "Hide email" "隐藏邮箱"}}" aria-expanded="false" aria-controls="email-{{.ID}}">{{$.Lang.T "Show email" "显示邮箱"}}</button>
+          <span id="email-{{.ID}}" class="index-email" role="status"></span>
+        {{end}}
+      </li>
     {{else}}<li>{{.Lang.T "No users on this page." "本页暂无用户。"}}</li>{{end}}
   </ul>
   {{template "profilePageNav" .}}
@@ -60,7 +68,7 @@
 
 {{define "accountSettings"}}{{template "head" .}}
   <h1>{{.Lang.T "Settings" "设置"}}</h1>
-  <p>{{.Lang.T "Your alias and About me are public. Your alias also appears on your forum posts and comments. Your sign-in email stays private." "你的昵称和自我介绍是公开的。昵称也会显示在论坛帖子和评论上。登录邮箱不会公开。"}}</p>
+  <p>{{.Lang.T "Your alias and About me are public. Your alias also appears on your forum posts and comments. Signed-in Cave members can view your sign-in email in the Users directory." "你的昵称和自我介绍是公开的。昵称也会显示在论坛帖子和评论上。已登录的 Cave 成员可以在用户目录中查看你的登录邮箱。"}}</p>
   <p><a href="/members/{{.User.ID}}">{{.Lang.T "View public profile" "查看公开资料"}}</a></p>
   {{if .Data}}<p role="status" class="notice">{{.Lang.T "Profile saved." "公开资料已保存。"}}</p>{{end}}
   <form class="stack narrow" method="post" action="/personal/settings">
