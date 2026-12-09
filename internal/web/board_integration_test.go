@@ -237,9 +237,23 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if err != nil || live.LiveID != p.LiveID {
 		t.Fatalf("chat changed the live page: %v", err)
 	}
-	if !strings.Contains(get(admin, board+query, 200), prompt) || strings.Contains(get(peer, board, 200), prompt) {
+	assertCanvas := func(body, srcPrefix string, private bool) {
+		t.Helper()
+		_, canvas, ok := strings.Cut(body, `<section class="community-canvas"`)
+		canvas, _, _ = strings.Cut(canvas, `</section>`)
+		if !ok || strings.Count(body, `data-cave-preview`) != 1 || !strings.Contains(canvas, `src="`+srcPrefix) ||
+			private != strings.Contains(canvas, `<span :hidden="showPublishedPage">Your private draft</span>`) {
+			t.Fatal("community canvas does not show the expected revision and visible label")
+		}
+	}
+	privateBoard, otherBoard := get(admin, board+query, 200), get(peer, board, 200)
+	if !strings.Contains(privateBoard, prompt) || strings.Contains(otherBoard, prompt) {
 		t.Fatal("chat transcript was not private to the editing admin")
 	}
+	const liveURL = previewOrigin + "/live/hacker-house/"
+	assertCanvas(privateBoard, previewOrigin+"/p/"+p.ID+"."+d.HeadID+".", true)
+	assertCanvas(otherBoard, liveURL, false)
+	assertCanvas(get("", board, 200), liveURL, false)
 	form := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "thread_id": {thread.ID}}
 	if got := post(admin, "/pages/"+p.ID+"/draft/submit?from=board", form, 303); got != board+query+"&notice=submitted" {
 		t.Fatalf("submit redirect = %q", got)
@@ -351,8 +365,10 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 	if admin, err := st.IsAdmin(ctx, p.ID, founderUser.ID); err != nil || !admin {
 		t.Fatalf("creator is not the page admin: %v", err)
 	}
-	if !strings.Contains(request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(), `id="board-admin"`) {
-		t.Fatal("creator should see the Admin panel")
+	if board := request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(); !strings.Contains(board, `id="board-admin"`) ||
+		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/"`) ||
+		!strings.Contains(board, `Systems &lt;b&gt;hacking&lt;/b&gt;.`) {
+		t.Fatal("a new community should have an Admin panel, the same canvas, and public About outside the canvas")
 	}
 	if !strings.Contains(request("", "GET", "/directory", nil, 200).Body.String(), `href="/shared/rust-club">Rust Club</a>`) {
 		t.Fatal("Communities should list the new community")
@@ -361,9 +377,9 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 	r.Host = "preview.example"
 	w := httptest.NewRecorder()
 	pv.ServeHTTP(w, r)
-	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, "<h1>Rust Club</h1>\n<p>Systems &lt;b&gt;hacking&lt;/b&gt;.</p>") ||
-		strings.Contains(body, "stylesheet") || strings.Contains(body, "<script") {
-		t.Fatalf("live starter page should be blank but for name and About: HTTP %d %q", w.Code, body)
+	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, "<title>Rust Club</title></head>\n<body></body>") ||
+		strings.Contains(body, "Systems") || strings.Contains(body, "stylesheet") || strings.Contains(body, "<script") {
+		t.Fatalf("live starter canvas should have no content or assets: HTTP %d %q", w.Code, body)
 	}
 	r = httptest.NewRequest("GET", "/live/rust-club/style.css", nil)
 	r.Host = "preview.example"

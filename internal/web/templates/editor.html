@@ -26,7 +26,7 @@
 {{end}}
 
 {{define "editorState"}}x-data="caveEditor"
-       data-preview="{{.PreviewURL}}" data-preview-origin="{{.PreviewSite}}"
+       data-preview-origin="{{.PreviewSite}}"
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
        {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
        data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
@@ -114,10 +114,7 @@
         {{template "imageUpload" .}}
         {{if eq $page.Kind "shared"}}
           <p>{{$.Lang.T "Submit this exact revision as a public proposal. Anyone can view it; an admin decides whether to publish it. It won’t change the live page now." "将此版本提交为公开提案。所有人都可以查看，由管理员决定是否发布。提交不会立即改变线上页面。"}}</p>
-          <form method="post" action="/pages/{{$page.ID}}/draft/submit{{.SurfaceQuery}}">
-            {{template "editorRevision" .}}
-            <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Submit for review" "提交审核"}}</button>
-          </form>
+          {{template "submitSharedDraft" .}}
         {{else}}
           <p>{{$.Lang.T "Apply this exact revision to your personal page. It will still be private." "应用此版本即可更新自己的私人主页。"}}</p>
           {{template "applyPersonal" .}}
@@ -133,6 +130,13 @@
             {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
     <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>
   {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
+{{end}}
+
+{{define "submitSharedDraft"}}
+  <form method="post" action="/pages/{{.Page.ID}}/draft/submit{{.SurfaceQuery}}">
+    {{template "editorRevision" .}}
+    <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Submit for review" "提交审核"}}</button>
+  </form>
 {{end}}
 
 {{define "applyPersonal"}}

@@ -3,7 +3,8 @@
   {{$user := .User}}
   {{$admin := .Data.Admin}}
   {{$editing := .Data.Editing}}
-  <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}{{end}}>
+  <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}
+       data-published-preview="{{.Data.LiveURL}}" data-published-revision="{{.Data.Editor.Page.LiveID}}"{{end}}>
     <div class="community-nav">
       <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
       {{if $editing}}
@@ -30,13 +31,43 @@
         </section>
       </div>
       <div class="community-tools">
+        <a href="#project-board">{{.Lang.T "Project board" "项目板"}}</a>
         {{if .User.Approved}}<a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>{{end}}
         <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
     </header>
 
-    <div class="community-layout">
-      <section class="community-board" aria-labelledby="project-board">
+    <section class="community-canvas" aria-labelledby="community-page-heading">
+      <header class="community-canvas-toolbar">
+        <div class="actions">
+          <h2 id="community-page-heading">
+            <span{{if .Data.ShowPrivateDraft}} hidden{{end}}{{if $editing}} :hidden="showPrivateDraft"{{end}}>{{.Lang.T "Published page" "已发布页面"}}</span>
+            {{if $editing}}<span{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Your private draft" "你的私有草稿"}}</span>{{end}}
+          </h2>
+          {{if $editing}}
+            {{with .Data.LiveURL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer"{{if not $.Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{$.Lang.T "View published page" "查看已发布页面"}}</a>{{end}}
+            {{if not .Data.Editor.Stale}}
+              {{template "submitSharedDraft" .Data.Editor}}
+              {{template "imageUpload" .Data.Editor}}
+            {{end}}
+          {{end}}
+        </div>
+        {{if $editing}}
+          <p{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Only you see this draft. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
+          {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
+          <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
+          {{if .Data.Editor.Stale}}{{template "restartDraft" .Data.Editor}}{{end}}
+        {{end}}
+      </header>
+      {{if .Data.LiveURL}}
+        <iframe class="preview" data-cave-preview{{if $editing}} data-draft-frame{{end}} aria-labelledby="community-page-heading" title="{{.Lang.T "Community page preview" "社区页面预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{.}}"{{else}} hidden{{end}}></iframe>
+        {{if $editing}}<p class="board-empty"{{if .Data.CanvasURL}} hidden{{end}} :hidden="previewAvailable">{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>{{end}}
+      {{else}}
+        <p class="board-empty">{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
+      {{end}}
+    </section>
+
+    <section class="community-board" aria-labelledby="project-board">
         <header class="board-section-heading"><h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2></header>
         {{if .User.Approved}}
           <details class="board-composer">
@@ -76,24 +107,9 @@
             </article>
           {{else}}<p class="board-empty">{{.Lang.T "No projects have been posted yet." "还没有人发布项目。"}}</p>{{end}}
         </div>
-      </section>
-      <section class="community-live" aria-labelledby="shared-live">
-        <header class="board-section-heading"><h2 id="shared-live">{{.Lang.T "Live community page" "社区主页"}}</h2></header>
-        {{with .Data.LiveURL}}
-          <iframe class="preview" data-cave-preview title="{{$.Lang.T "Live" "已发布的"}} {{$.Data.Page.Title}} {{$.Lang.T "page" "页面"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
-        {{else}}
-          <p class="board-empty">{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
-        {{end}}
-      </section>
-    </div>
+    </section>
     {{if $editing}}
       <script type="module" src="/static/editor.js"></script>
-      <div class="community-draft">
-        {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
-        <p>{{.Lang.T "Only you can see this draft. The live community page above won’t change until an admin approves a proposal." "只有你能看到此草稿。管理员批准提案后，才会更新上方的线上社区主页。"}}</p>
-        <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
-        {{template "editorPreview" .Data.Editor}}
-      </div>
       {{template "editorDock" .Data.Editor}}
       {{if $admin}}
       <dialog id="board-admin" class="board-dialog" aria-labelledby="board-admin-title" {{if eq .Data.OpenPanel "admin"}}data-auto-open{{end}}>

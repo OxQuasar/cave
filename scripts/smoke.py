@@ -684,7 +684,7 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     preview.get(live + img, 404)
     admin.post(image_review, approve, location=image_review)
     check(preview.get(live + img) == PNG, "shared image did not go live with approval")
-    check(guest.page(BOARD).attr("iframe", "src", title="Live Hacker House page") == live_url,
+    check(guest.page(BOARD).attr("iframe", "src", **{"data-cave-preview": None}) == live_url,
           "public board lost its live page after publication")
 
 
@@ -817,7 +817,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     assert_login_redirect(guest, "/personal")
     board = guest.page(BOARD)
     check("Project board" in board.text, "public board is missing projects section")
-    live_url = board.attr("iframe", "src", title="Live Hacker House page")
+    live_url = board.attr("iframe", "src", **{"data-cave-preview": None})
     check(preview.local_path(live_url) == "/live/hacker-house/", "wrong public preview route")
     preview.get("/live/hacker-house/")
 

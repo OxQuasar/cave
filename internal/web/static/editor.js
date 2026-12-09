@@ -99,7 +99,7 @@ function count(value) {
 }
 
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
     let scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
@@ -118,7 +118,9 @@ function editor() {
             this.stale = state.stale === "true";
             this.canUndo = state.canUndo === "true";
             this.previewOrigin = state.previewOrigin;
-            this.previewURL = state.preview || null;
+            this.previewURL = frame?.getAttribute("src") || null;
+            publishedPreview = state.publishedPreview;
+            publishedRevision = state.publishedRevision;
             agentCursor = state.agentCursor;
             agentEvents = state.agentEvents;
             agentOrigin = state.agentOrigin;
@@ -154,9 +156,10 @@ function editor() {
                 const data = JSON.parse(event.data);
                 if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
                 agentCursor = event.lastEventId;
-                if (this.head !== data.revision_id) this.updatePreview(data);
-                this.canUndo = data.can_undo === true;
+                const changed = this.head !== data.revision_id || this.base !== data.base_id;
                 this.base = data.base_id;
+                if (changed) this.updatePreview(data);
+                this.canUndo = data.can_undo === true;
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
                 if (data.kind === "failed") this.agentStatus = uiText("Local agent edit interrupted. Check the agent window for details.", "本地 Agent 的编辑已中断，请到 Agent 窗口查看详情。");
                 if (data.kind === "complete") this.agentStatus = uiText("Local agent finished with no page changes.", "本地 Agent 已完成，本次没有页面修改。");
@@ -244,18 +247,23 @@ function editor() {
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
+        get showPrivateDraft() { return this.hasDraftChanges && this.head !== publishedRevision; },
+        get showPublishedPage() { return !this.showPrivateDraft; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {
             if (typeof data.revision_id !== "string" || !revisionID.test(data.revision_id)) {
                 throw new Error(uiText("Chat returned an invalid draft revision. Reload to see the current draft.", "返回的草稿版本无效。请重新载入页面以查看当前草稿。"));
             }
-            if (this.previewOrigin) {
+            // The toolbar and hidden form head follow the same revision.
+            this.head = data.revision_id;
+            if (frame && this.previewOrigin) {
+                const nextURL = publishedPreview && this.showPublishedPage ? publishedPreview : data.url;
                 let url;
-                try { url = new URL(data.url); } catch { /* Report a bad grant below. */ }
+                try { url = new URL(nextURL); } catch { /* Report a bad grant below. */ }
                 // The Alpine CSP build does not evaluate directives on iframes.
                 if (url && `${url.protocol}//${url.host}` === this.previewOrigin && !url.username && !url.password) {
-                    frame.src = url.href;
+                    if (frame.src !== url.href) frame.src = url.href;
                     frame.hidden = false;
                     this.previewURL = url.href;
                 } else {
@@ -266,8 +274,6 @@ function editor() {
                     this.previewURL = null;
                 }
             }
-            // The hidden form head follows the preview; the captured base does not.
-            this.head = data.revision_id;
         },
         async send(event) {
             const prompt = this.prompt.trim();

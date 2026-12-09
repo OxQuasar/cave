@@ -41,6 +41,20 @@ type boardView struct {
 
 type communityLink struct{ Title, Path, About string }
 
+// ShowPrivateDraft drives the first render; the chat and pairing streams can
+// then switch the same canvas to a newer revision without a page reload.
+func (v boardView) ShowPrivateDraft() bool {
+	d := v.Editor.Draft
+	return v.Editing && d.HeadID != d.BaseID && d.HeadID != v.Editor.Page.LiveID
+}
+
+func (v boardView) CanvasURL() string {
+	if v.ShowPrivateDraft() {
+		return v.Editor.PreviewURL
+	}
+	return v.LiveURL
+}
+
 func (v boardView) ReviewQuery() string {
 	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
 }
@@ -88,7 +102,7 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 		retry(http.StatusBadRequest, lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
 		return
 	}
-	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, communityFiles(form, lang))
+	p, err := a.store.CreateCommunity(r.Context(), u.ID, form.Name, form.About, communityFiles(form.Name, lang))
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		retry(http.StatusBadRequest, lang.T("A community with this name already exists.", "已有同名社区。"))
@@ -101,14 +115,12 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 }
 
-// communityFiles is a new community's blank page: its name and About, nothing else.
-func communityFiles(f communityForm, lang language) map[string]string {
-	name := html.EscapeString(f.Name)
-	about := strings.ReplaceAll(html.EscapeString(strings.ReplaceAll(f.About, "\r\n", "\n")), "\n", "<br>\n")
+// Community metadata is rendered by Cave, not copied into the starter canvas.
+func communityFiles(name string, lang language) map[string]string {
 	return map[string]string{"index.html": `<!doctype html>
-<html lang="` + lang.T("en", "zh-CN") + `"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + name + `</title>
-<h1>` + name + `</h1>
-<p>` + about + `</p>
+<html lang="` + lang.T("en", "zh-CN") + `">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + html.EscapeString(name) + `</title></head>
+<body></body>
 </html>
 `}
 }

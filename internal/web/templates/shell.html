@@ -54,7 +54,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if eq .Screen "editor"}} class="editor-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if eq .Screen "board"}} class="community-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>
