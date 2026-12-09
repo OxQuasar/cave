@@ -147,7 +147,7 @@ function updateCommunityLayout(host, layout, canvasURL) {
 
 function editor() {
     let frame, communityLayout, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
-    let scrollFrame = 0;
+    let personalPublished, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
@@ -169,6 +169,7 @@ function editor() {
             this.previewURL = frame?.getAttribute("src") || null;
             publishedPreview = state.publishedPreview;
             publishedRevision = state.publishedRevision;
+            personalPublished = state.personalPublished;
             agentCursor = state.agentCursor;
             agentEvents = state.agentEvents;
             agentOrigin = state.agentOrigin;
@@ -304,6 +305,7 @@ function editor() {
         get showPrivateDraft() { return this.hasDraftChanges && this.head !== publishedRevision; },
         get showPublishedPage() { return !this.showPrivateDraft; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
+        get publishDisabled() { return this.busy || this.stale || this.head === personalPublished; },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {
             if (typeof data.revision_id !== "string" || !revisionID.test(data.revision_id)) {

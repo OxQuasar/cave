@@ -1,7 +1,7 @@
 {{define "editor"}}{{template "head" .}}
   {{$page := .Data.Page}}
   <script type="module" src="/static/editor.js"></script>
-  <p class="kicker">{{if eq $page.Kind "shared"}}{{$.Lang.T "Shared page · edits are private until approved" "共享页面 · 修改通过审核后公开"}}{{else}}{{$.Lang.T "Private page · only you can view or apply changes" "私人主页 · 仅你可查看或应用修改"}}{{end}}</p>
+  <p class="kicker">{{if eq $page.Kind "shared"}}{{$.Lang.T "Shared page · edits are private until approved" "共享页面 · 修改通过审核后公开"}}{{else}}{{$.Lang.T "Private page editor · only published versions are public" "私人主页编辑器 · 只有已发布的版本可公开查看"}}{{end}}</p>
   <h1>{{printf ($.Lang.T "Edit %s" "编辑%s") $page.Title}}</h1>
   {{if .Data.Notice}}<p role="status" class="notice">{{$.Lang.Message .Data.Notice}}</p>{{end}}
   <div class="page-workspace" {{template "editorState" .Data}}>
@@ -28,6 +28,7 @@
 {{define "editorState"}}x-data="caveEditor"
        data-preview-origin="{{.PreviewSite}}"
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
+       {{if eq .Page.Kind "personal"}}data-personal-published="{{.Page.PublishedID}}"{{end}}
        {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
        data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{.Usage.LastOutput}} {{.Usage.Input}} {{.Usage.Output}}"{{end}}
 
@@ -127,10 +128,10 @@
           <p>{{$.Lang.T "Submit this exact revision as a public proposal. Anyone can view it; an admin decides whether to publish it. It won’t change the live page now." "将此版本提交为公开提案。所有人都可以查看，由管理员决定是否发布。提交不会立即改变线上页面。"}}</p>
           {{template "submitSharedDraft" .}}
         {{else}}
-          <p>{{$.Lang.T "Apply this exact revision to your personal page. It will still be private." "应用此版本即可更新自己的私人主页。"}}</p>
-          {{template "applyPersonal" .}}
+          {{template "savePersonal" .}}
         {{end}}
       {{end}}
+      {{if eq $page.Kind "personal"}}{{template "personalPublishing" .}}{{end}}
       {{if and (not .Home) (not .Board)}}<p><a href="{{.PagePath}}">{{$.Lang.T "Back to page" "返回页面"}}</a></p>{{end}}
     </section>
 {{end}}
@@ -150,11 +151,32 @@
   </form>
 {{end}}
 
-{{define "applyPersonal"}}
+{{define "savePersonal"}}
   <form method="post" action="/pages/{{.Page.ID}}/draft/apply{{.SurfaceQuery}}">
     {{template "editorRevision" .}}
-    <button type="submit" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Apply to my page" "应用到我的主页"}}</button>
+    <button type="submit" class="secondary" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Save privately" "私下保存"}}</button>
   </form>
+{{end}}
+
+{{define "personalPublishing"}}
+  <div class="actions personal-publishing" role="group" aria-label="{{$.Lang.T "Homepage publishing" "主页发布"}}">
+    <form method="post" action="/pages/{{.Page.ID}}/draft/publish{{.SurfaceQuery}}">
+      {{template "editorRevision" .}}
+      <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
+      <button type="submit" :disabled="publishDisabled" {{if or .Stale (eq .Draft.HeadID .Page.PublishedID)}}disabled{{end}}>{{if .Page.PublishedID}}{{$.Lang.T "Publish update" "发布更新"}}{{else}}{{$.Lang.T "Publish this version" "发布此版本"}}{{end}}</button>
+    </form>
+    {{if .Page.PublishedID}}
+      <form method="post" action="/pages/{{.Page.ID}}/draft/unpublish{{.SurfaceQuery}}">
+        <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
+        {{with .Active.ID}}<input type="hidden" name="thread_id" value="{{.}}">{{end}}
+        <button type="submit" class="secondary">{{$.Lang.T "Unpublish" "取消发布"}}</button>
+      </form>
+      <a href="/members/{{.Page.OwnerID}}">{{$.Lang.T "View public homepage" "查看公开主页"}}</a>
+    {{else}}
+      <a href="/members/{{.Page.OwnerID}}">{{$.Lang.T "View public profile" "查看公开资料"}}</a>
+    {{end}}
+    <small>{{$.Lang.T "Only the version you publish is public." "只有你发布的版本才会公开。"}}</small>
+  </div>
 {{end}}
 
 {{define "restartDraft"}}

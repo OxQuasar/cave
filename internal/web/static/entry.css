@@ -15,6 +15,9 @@
 }
 .manual-page .site-header { border: 0; }
 .manual-page main:not(.personal-main, .editor-main, .community-main) { max-width: 51rem; }
+.manual-page main:has(.member-home) { max-width: 74rem; }
+.member-home { margin-block: 1rem; }
+.member-home .preview { height: max(24rem, 65svh); }
 .manual-page .site-header nav { border-bottom: 1px solid var(--border); }
 .manual-page .brand { font: 700 1rem/1.4 var(--mono); letter-spacing: 0; }
 .manual-page .brand-mark { width: 1.25rem; }

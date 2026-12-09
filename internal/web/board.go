@@ -189,10 +189,11 @@ func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 }
 
 func (a *app) publishedCanvasURL(p store.Page) string {
-	if a.preview == "" {
+	id := p.PublicRevisionID()
+	if a.preview == "" || id == "" {
 		return ""
 	}
-	return a.preview + "/live/" + url.PathEscape(p.Slug) + "/" + p.LiveID + "/"
+	return a.preview + "/live/" + url.PathEscape(p.Slug) + "/" + id + "/"
 }
 
 func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {

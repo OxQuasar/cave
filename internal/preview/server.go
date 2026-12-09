@@ -135,8 +135,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
-	// The assembled community view can pin its public canvas and its assets
-	// to the same live revision as the layout. The slug-only URL remains usable.
+	// Pin the public document and its assets to the same published revision.
+	// The slug-only URL follows the current publication.
 	prefixPath := "/" + route + "/" + scope + "/"
 	var livePin string
 	if route == "live" {
@@ -172,11 +172,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respondSourceError(w, r, err)
 			return
 		}
-		if p.Kind != "shared" || !uuid.MatchString(p.ID) || !uuid.MatchString(p.LiveID) || (livePin != "" && livePin != p.LiveID) {
+		publishedID := p.PublicRevisionID()
+		if !uuid.MatchString(p.ID) || !uuid.MatchString(publishedID) || (livePin != "" && livePin != publishedID) {
 			respondError(w, r, http.StatusNotFound)
 			return
 		}
-		pageID, revisionID = p.ID, p.LiveID
+		pageID, revisionID = p.ID, publishedID
 	}
 
 	if isImage {

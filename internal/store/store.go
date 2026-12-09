@@ -33,9 +33,21 @@ func (p Profile) DisplayAlias() string {
 	return "member-" + p.ID[:min(len(p.ID), 12)]
 }
 
-type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID string }
+type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string }
 
 func (p Page) HasProjectBoard() bool { return p.Kind == "shared" && p.Slug != ForumSlug }
+
+// PublicRevisionID never exposes the private saved revision of a personal page.
+func (p Page) PublicRevisionID() string {
+	switch p.Kind {
+	case "shared":
+		return p.LiveID
+	case "personal":
+		return p.PublishedID
+	default:
+		return ""
+	}
+}
 
 type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string

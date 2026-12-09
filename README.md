@@ -24,7 +24,9 @@ Each member can create up to five communities per week, starting with creations 
 
 Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to **My Home → Entry queue** for root admins, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.
 
-The public **Users** directory (`/users`), linked from the landing page, lists each approved member’s alias and **About me** on one line. The alias links to the full public profile (`/members/{id}`), also linked from forum bylines. Both fields appear on My Home. Members can edit both in **My Home → Settings**. The editable workspace, chats, and sign-in email stay private. Intros submitted under the earlier private wording aren’t published.
+The public **Users** directory (`/users`), linked from the landing page, lists each approved member’s alias and **About me** on one line. The alias links to the public profile and published homepage (`/members/{id}`), also linked from forum bylines. Members can edit their alias and intro in **My Home → Settings**. The editable workspace, chats, and sign-in email stay private. Intros submitted under the earlier private wording aren’t published.
+
+On **My Home**, **Save privately** updates your private saved version. **Publish this version** (or **Publish update**) shares the exact revision you’re previewing at your public profile link. Subsequent saves and edits stay private until you publish again. **Unpublish** removes the public canvas and its Cave-hosted assets without deleting edits or hiding your public profile and links. Existing private saves are not published automatically.
 
 `admin@cave.test` is the local default for both root and shared-page admin. Root admins come from `CAVE_ROOT_ADMIN_EMAILS` and review membership; `CAVE_ADMIN_EMAIL` seeds separate shared-page grants. Use **Communities → Hacker House** to reach the shared board. **My Home → Links** saves bookmarks for Cave pages and outside sites, with optional titles. Bookmarks are private unless you choose to show them on your public profile; you can edit, unshare, or remove them at any time. After connecting an AI credential, try `Add an introduction` in your homepage chat, or start a chat in the Hacker House editor to edit a shared draft. To try the workflow without a key, explicitly start Compose with `CAVE_AI_PROVIDER=fake`. Demo mode returns canned replies and adds the prompt to the draft HTML; it is not a real model.
 
@@ -61,7 +63,7 @@ CAVE_APP_PORT=8180 CAVE_PREVIEW_PORT=8181 CAVE_MAILPIT_PORT=8125 \
 
 Open **AI settings** on **My Home** or on a community page. Choose **Authorize and copy** and paste the instructions into a trusted agent chat that can make HTTP requests. The instructions include a ten-minute one-time code and the [HTTP protocol guide](internal/web/static/cave-agent.md). For a localhost site, the agent must run somewhere it can reach the local service.
 
-Browser chat and the paired agent edit the same private draft, with a 5 MiB limit for source files and their paths. The browser chat reads source in chunks; its model context does not grow to 5 MiB. The page shows the updated draft preview. Use **Apply to my page** on My Home, or **Submit for review** on a community page. Only a community admin can approve and publish the exact proposal. Pairing cannot edit other members’ drafts or the live page.
+Browser chat and the paired agent edit the same private draft, with a 5 MiB limit for source files and their paths. The browser chat reads source in chunks; its model context does not grow to 5 MiB. The page shows the updated draft preview. Use the publishing controls on **My Home**, or **Submit for review** on a community page. Only a community admin can approve and publish the exact proposal. Pairing cannot edit other members’ drafts or publish their content.
 
 ### Start a dedicated Codex CLI or Claude Code session
 
@@ -80,7 +82,7 @@ Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI setti
 
 ## Page images
 
-Ask chat to find an image and place it on the page; it searches Wikimedia Commons for public-domain or CC0 photos. You can also give it a direct HTTPS image URL. The browser loads linked images from their original host; Cave does not store a copy. For a revision-pinned copy, use **Upload images** in either editor (PNG, JPEG, or GIF up to 2 MiB). Both methods still require Apply on personal pages or approval on shared pages. Data URLs remain blocked.
+Ask chat to find an image and place it on the page; it searches Wikimedia Commons for public-domain or CC0 photos. You can also give it a direct HTTPS image URL. The browser loads linked images from their original host; Cave does not store a copy. For a revision-pinned copy, use **Upload images** in either editor (PNG, JPEG, or GIF up to 2 MiB). Neither method makes the change public until the member publishes their personal page or a community admin approves the shared revision. Data URLs remain blocked.
 
 ## Verify
 

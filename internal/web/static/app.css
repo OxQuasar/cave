@@ -147,6 +147,8 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .personal-toolbar .image-upload { margin: 0; }
 .personal-toolbar .image-upload[open] { flex-basis: 100%; }
 .personal-toolbar .actions { gap: .45rem .9rem; }
+.personal-publishing { margin-top: .55rem; }
+.personal-publishing small { color: var(--muted); }
 .personal-profile { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; margin-top: .45rem; }
 .personal-profile details[open] { flex-basis: 100%; }
 .personal-profile details p { max-width: 65ch; margin: .45rem 0; }

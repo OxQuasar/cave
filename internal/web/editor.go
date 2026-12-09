@@ -331,7 +331,11 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	case "submitted":
 		notice = "The selected revision was submitted. The live page did not change."
 	case "applied":
-		notice = "Saved to your private page."
+		notice = "Saved privately. Your public homepage did not change."
+	case "published":
+		notice = "Published to your public homepage."
+	case "unpublished":
+		notice = "Unpublished. Your profile is still public."
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	case "uploaded":
@@ -603,18 +607,33 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	// Do not fetch the latest draft or rewrite these IDs. The store atomically
 	// compares the revision shown to the participant with the current draft.
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
-	if !revisionID(d.BaseID) || !revisionID(d.HeadID) {
+	action := r.PathValue("action")
+	if action != "unpublish" && (!revisionID(d.BaseID) || !revisionID(d.HeadID)) {
 		a.problem(w, r, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
 		return
 	}
 	var notice string
-	switch r.PathValue("action") {
+	switch action {
 	case "submit":
 		_, err = a.store.Submit(ctx, d)
 		notice = "submitted"
 	case "apply":
 		err = a.store.ApplyPersonal(ctx, d)
 		notice = "applied"
+	case "publish", "unpublish":
+		expected := r.PostForm.Get("published_id")
+		if len(r.PostForm["published_id"]) != 1 || (!revisionID(expected) && !(expected == "" && action == "publish")) {
+			a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
+			return
+		}
+		var selected *store.Draft
+		notice = "unpublished"
+		if action == "publish" {
+			selected, notice = &d, "published"
+		}
+		err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
+			return a.store.SetPersonalPublication(ctx, p.ID, u.ID, expected, selected)
+		})
 	case "undo":
 		err = a.store.UndoAIEdit(ctx, d)
 		notice = "undone"

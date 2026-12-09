@@ -24,6 +24,11 @@
     <h2>{{.Lang.T "About me" "关于我"}}</h2>
     {{template "aboutText" (pair .Lang .Data.AboutMe)}}
   </section>
+  {{with .Data.CanvasURL}}
+    <section class="member-home" aria-label="{{$.Lang.T "Published homepage" "已发布的个人主页"}}">
+      <iframe class="preview" data-cave-preview title="{{$.Lang.T "Published homepage" "已发布的个人主页"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+    </section>
+  {{end}}
   {{with .Data.Bookmarks}}
     <section class="profile-bookmarks" aria-labelledby="public-bookmarks">
       <h2 id="public-bookmarks">{{$.Lang.T "Links" "链接"}}</h2>

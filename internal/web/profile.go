@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -23,6 +24,7 @@ type usersView struct {
 type memberProfileView struct {
 	store.Profile
 	Bookmarks []store.Bookmark
+	CanvasURL string
 }
 
 func profileOffset(r *http.Request) int {
@@ -71,8 +73,14 @@ func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, "/users")
 		return
 	}
-	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u,
-		Data: memberProfileView{Profile: p, Bookmarks: links}})
+	page, err := a.store.PersonalPage(r.Context(), p.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, r, u, err, "/users")
+		return
+	}
+	canvas := a.publishedCanvasURL(page)
+	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u, ExternalApps: canvas != "",
+		Data: memberProfileView{Profile: p, Bookmarks: links, CanvasURL: canvas}})
 }
 
 func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {

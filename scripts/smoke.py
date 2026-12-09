@@ -346,7 +346,7 @@ def private_flow(guest, admin, author, other, preview, label):
     check(urlsplit(after).path == "/personal" and parse_qs(urlsplit(after).query).get("notice") == ["applied"],
           "applying personal draft did not return to homepage")
     applied = author.page(after)
-    check(revision_form(applied, action)["base_id"] == head and "Saved to your private page." in applied.text,
+    check(revision_form(applied, action)["base_id"] == head and "Saved privately. Your public homepage did not change." in applied.text,
           "applied private draft is not live or the save notice is missing")
     check(preview_bytes(preview, applied.attr("iframe", "src", title="Your private page preview"), page.split("/")[2], head) == body,
           "personal apply did not preserve the reviewed draft")

@@ -1,0 +1,184 @@
+package web
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/preview"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+func TestPersonalPublicationPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const appOrigin, previewOrigin = "https://cave.example", "https://preview.example"
+	pv, err := preview.New(st, appOrigin, previewOrigin, bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, Config{AppURL: appOrigin, PreviewURL: previewOrigin, PreviewLink: pv.Link})
+	member := func(alias string) (string, string) {
+		t.Helper()
+		now := time.Now().UTC()
+		email := alias + "@cave.test"
+		token, hash, err := newToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SubmitEntry(ctx, u.ID, alias, "Public introduction", "en", false); err != nil {
+			t.Fatal(err)
+		}
+		return u.ID, token
+	}
+	owner, ownerToken := member("Owner")
+	_, otherToken := member("Visitor")
+	p, err := st.PersonalPage(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profilePath := "/members/" + owner
+	actionPath := "/pages/" + p.ID + "/draft/"
+	publicPath := "/live/" + p.Slug + "/"
+	if err := st.AddBookmark(ctx, owner, store.Bookmark{Title: "Public bookmark", URL: "https://cave.test/", Public: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	request := func(token, path string, form url.Values, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if form != nil {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, appOrigin+path, strings.NewReader(form.Encode()))
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: token})
+		}
+		r.Header.Set("Origin", appOrigin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	previewFile := func(path string, status int, wantBody string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "preview.example"
+		pv.ServeHTTP(w, r)
+		if w.Code != status || (status == 200 && w.Body.String() != wantBody) || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("preview %s: status %d, body %q, cache %q", path, w.Code, w.Body, w.Header().Get("Cache-Control"))
+		}
+	}
+	profile := func(pin string) {
+		t.Helper()
+		body := request("", profilePath, nil, 200).Body.String()
+		if !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") || strings.Contains(body, "@cave.test") || strings.Contains(body, "data-draft-frame") || strings.Contains(body, "Private edit") {
+			t.Fatal("public profile lost public fields or exposed private content")
+		}
+		if pin == "" {
+			if strings.Contains(body, "<iframe") {
+				t.Fatal("a profile without a publication should have no canvas")
+			}
+		} else if !strings.Contains(body, `sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+previewOrigin+pin+`"`) {
+			t.Fatal("profile is missing the exact sandboxed publication")
+		}
+	}
+	getDraft := func() store.Draft {
+		t.Helper()
+		d, err := st.GetDraft(ctx, p.ID, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	commit := func(d store.Draft, body, css string) store.Draft {
+		t.Helper()
+		if _, err := st.CommitAIEdit(ctx, d, map[string]string{"index.html": body, "style.css": css}, true); err != nil {
+			t.Fatal(err)
+		}
+		return getDraft()
+	}
+	fields := func(d store.Draft, expected string) url.Values {
+		return url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "published_id": {expected}}
+	}
+
+	if body := request("", "/users", nil, 200).Body.String(); !strings.Contains(body, `href="`+profilePath+`">Owner</a>`) {
+		t.Fatal("Users does not link to the member's homepage")
+	}
+	profile("")
+	d := getDraft()
+	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(body, "Publish this version") || !strings.Contains(body, "Save privately") {
+		t.Fatal("owner is missing My Home publishing controls")
+	}
+	firstHTML := `<p>First version</p>`
+	d = commit(d, firstHTML, "body { color: green }")
+	const imageBytes = "assigned image data"
+	if err := st.UploadDraftImage(ctx, d, "image/png", []byte(imageBytes)); err != nil {
+		t.Fatal(err)
+	}
+	d = getDraft()
+	images, err := st.RevisionImagePaths(ctx, p.ID, d.HeadID)
+	if err != nil || len(images) != 1 {
+		t.Fatalf("missing fixture image: %v, %v", images, err)
+	}
+	firstPin := publicPath + d.HeadID + "/"
+	request(ownerToken, actionPath+"apply?from=home", fields(d, ""), 303)
+	d = getDraft()
+	if d.BaseID != d.HeadID {
+		t.Fatal("private save did not advance the private base")
+	}
+	profile("")
+	previewFile(publicPath, 404, "")
+	previewFile(firstPin+"style.css", 404, "")
+	previewFile(firstPin+images[0], 404, "")
+	request(otherToken, actionPath+"publish?from=home", fields(d, ""), 404)
+	if after := request(ownerToken, actionPath+"publish?from=home", fields(d, ""), 303).Header().Get("Location"); !strings.Contains(after, "notice=published") {
+		t.Fatalf("missing successful publication redirect: %s", after)
+	}
+	profile(firstPin)
+	previewFile(firstPin, 200, firstHTML)
+	previewFile(firstPin+"style.css", 200, "body { color: green }")
+	previewFile(firstPin+images[0], 200, imageBytes)
+
+	second := commit(d, `<p>Private edit</p>`, "body { color: blue }")
+	secondPin := publicPath + second.HeadID + "/"
+	request(ownerToken, actionPath+"apply?from=home", fields(second, d.HeadID), 303)
+	second = getDraft()
+	profile(firstPin)
+	previewFile(publicPath, 200, firstHTML)
+	previewFile(secondPin, 404, "")
+	thirdHTML := `<p>Third version</p>`
+	third := commit(second, thirdHTML, "body { color: black }")
+	thirdPin := publicPath + third.HeadID + "/"
+	request(ownerToken, actionPath+"publish?from=home", fields(second, d.HeadID), 409)
+	request(ownerToken, actionPath+"publish?from=home", fields(third, d.HeadID), 303)
+	profile(thirdPin)
+	previewFile(thirdPin, 200, thirdHTML)
+	previewFile(firstPin, 404, "")
+	previewFile(firstPin+images[0], 404, "")
+	request(ownerToken, actionPath+"unpublish?from=home", url.Values{"published_id": {d.HeadID}}, 409)
+	request(otherToken, actionPath+"unpublish?from=home", url.Values{"published_id": {third.HeadID}}, 404)
+	request(ownerToken, actionPath+"unpublish?from=home", url.Values{"published_id": {third.HeadID}}, 303)
+	profile("")
+	previewFile(publicPath, 404, "")
+	previewFile(thirdPin+"style.css", 404, "")
+	previewFile(thirdPin+images[0], 404, "")
+	request(ownerToken, actionPath+"publish?from=home", fields(third, d.HeadID), 409)
+	if kept := getDraft(); kept.HeadID != third.HeadID || kept.BaseID != second.HeadID || !kept.CanUndoAI {
+		t.Fatalf("publication changed the private draft, saved version, or undo point: %+v", kept)
+	}
+}

@@ -276,6 +276,37 @@ func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
 	})
 }
 
+// SetPersonalPublication pins the exact owner-visible draft, or clears the
+// public pin when no draft is supplied. It never advances the private save.
+func (s *Store) SetPersonalPublication(ctx context.Context, pageID, userID, expectedPublished string, draft *Draft) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		page, err := permittedPage(ctx, tx, pageID, userID, pagePublish, `p.kind = 'personal' AND p.owner_id = $2 AND EXISTS (
+			SELECT 1 FROM users u WHERE u.id = $2 AND u.approved AND NOT u.suspended)`)
+		if err != nil {
+			return err
+		}
+		if page.PublishedID != expectedPublished {
+			return ErrConflict
+		}
+		next := ""
+		if draft != nil {
+			d, err := lockDraft(ctx, tx, Draft{PageID: pageID, UserID: userID, BaseID: draft.BaseID, HeadID: draft.HeadID})
+			if err != nil {
+				return err
+			}
+			if d.BaseID != page.LiveID {
+				return ErrConflict
+			}
+			next = d.HeadID
+		}
+		if next == page.PublishedID {
+			return ErrConflict
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET published_id = NULLIF($2, '')::uuid WHERE id = $1`, pageID, next)
+		return err
+	})
+}
+
 func publish(ctx context.Context, tx *sql.Tx, pageID, baseID, candidateID string) error {
 	result, err := tx.ExecContext(ctx, `UPDATE pages SET live_id = $3 WHERE id = $1 AND live_id = $2`, pageID, baseID, candidateID)
 	return changed(result, err, ErrConflict)
