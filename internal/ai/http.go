@@ -22,7 +22,7 @@ func (e *HTTPStatusError) Error() string { return fmt.Sprintf("AI provider retur
 const (
 	maxEventBytes  = 256 << 10
 	maxStreamBytes = 4 << 20
-	maxRequest     = 1 << 20
+	maxRequest     = 4 << 20
 )
 
 // checkRequest validates what every provider sends before any network call.

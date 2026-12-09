@@ -108,7 +108,10 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 			block["cache_control"] = ephemeral
 		}
 	}
-	params := map[string]any{"model": p.Model, "max_tokens": p.MaxTokens, "stream": true, "messages": messages, "tools": req.Tools}
+	params := map[string]any{"model": p.Model, "max_tokens": outputLimit(p.MaxTokens, req.MaxOutput), "stream": true, "messages": messages}
+	if len(req.Tools) > 0 {
+		params["tools"] = req.Tools
+	}
 	if req.System != "" {
 		// Tools precede the system prompt in the cached prefix.
 		params["system"] = []map[string]any{{"type": "text", "text": req.System, "cache_control": ephemeral}}
@@ -346,7 +349,9 @@ func streamAnthropic(sse *sseReader, state *streamState) (Turn, error) {
 					replay = append(replay, raw)
 				}
 			}
-			return state.finish(usage.usage(), calls, replay, stop == "tool_use", stop == "end_turn" || stop == "stop_sequence")
+			turn, err := state.finish(usage.usage(), calls, replay, stop == "tool_use", stop == "end_turn" || stop == "stop_sequence")
+			turn.Refused = stop == "refusal"
+			return turn, err
 		default:
 			return Turn{}, malformed
 		}

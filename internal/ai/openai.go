@@ -102,7 +102,7 @@ func (p OpenAIProvider) params(req Request) map[string]any {
 		params["instructions"] = codexInstructions
 		params["include"] = []string{"reasoning.encrypted_content"}
 	} else {
-		params["max_output_tokens"] = p.MaxTokens
+		params["max_output_tokens"] = outputLimit(p.MaxTokens, req.MaxOutput)
 	}
 	if p.Effort != "" {
 		params["reasoning"] = map[string]string{"effort": p.Effort}
@@ -226,5 +226,7 @@ func finishResponses(s *streamState, e responsesEvent) (Turn, error) {
 	if len(calls) == 0 && text.Len() == 0 {
 		return failed, invalid
 	}
-	return s.finish(usage, calls, replay, !refused, len(calls) == 0)
+	turn, err := s.finish(usage, calls, replay, !refused, len(calls) == 0)
+	turn.Refused = refused
+	return turn, err
 }

@@ -211,7 +211,7 @@ func TestRunBoundsAndCommitIsolation(t *testing.T) {
 		t.Fatalf("rounds %d, commits %d, err %v", rounds, commits, err)
 	}
 	rounds = 0
-	_, err = Run(context.Background(), p, userHistory(strings.Repeat("x", maxContext)), nil, noCommit(t), nil, RunOptions{})
+	_, err = Run(context.Background(), p, userHistory(strings.Repeat("x", MaxContextBytes)), nil, noCommit(t), nil, RunOptions{})
 	if err == nil || rounds != 0 {
 		t.Fatalf("oversized history dispatched %d calls, err %v", rounds, err)
 	}

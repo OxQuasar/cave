@@ -68,7 +68,10 @@ type Proposal struct {
 	CreatedAt                                         time.Time // Set by public reads.
 }
 type Thread struct{ ID, UserID, PageID string }
-type Message struct{ Role, Content string }
+type Message struct {
+	ID            int64
+	Role, Content string
+}
 
 type Store struct {
 	db          *sql.DB

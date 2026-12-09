@@ -83,7 +83,6 @@
               <ul><template x-for="source in sources" :key="source.url"><li><a :href="source.url" x-text="source.title" target="_blank" rel="noopener noreferrer"></a></li></template></ul>
             </details>
           </div>
-          <small x-cloak x-show="omittedNote" x-text="omittedNote"></small>
           <form x-cloak @submit.prevent="send" class="stack chat-compose" method="post" action="{{.RunPath}}" data-ai-selection="{{.AISelection}}">
             {{if and .WebSearchEnabled (not (or .CodexExpired .Stale .NeedsCredential .SharedCapReached)) (or .HasCredential (ne .AIProfile "fake"))}}
               <details data-web-search>

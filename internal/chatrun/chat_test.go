@@ -7,28 +7,30 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
-func TestModelHistoryIncludesGuidanceAsReference(t *testing.T) {
-	messages, omitted := modelHistory([]store.Message{{Role: "user", Content: "Earlier request"}}, "New request")
-	if len(messages) != 3 || omitted != 0 || messages[0].Role != "user" ||
+func TestModelHistoryIncludesGuidanceAndSummary(t *testing.T) {
+	messages := modelHistory(store.ChatContext{Summary: "Prior decisions"}, []store.Message{{Role: "user", Content: "Earlier request"}}, "New request")
+	if len(messages) != 4 || messages[0].Role != "user" ||
 		!strings.HasPrefix(messages[0].Content, "Reference file: guidance.md\n\n") ||
-		!strings.Contains(messages[0].Content, "CSS gradients") ||
-		messages[1].Content != "Earlier request" || messages[2].Content != "New request" {
+		!strings.Contains(messages[0].Content, "cave.storage") || !strings.Contains(messages[1].Content, "Prior decisions") ||
+		messages[2].Content != "Earlier request" || messages[3].Content != "New request" {
 		t.Fatalf("unexpected model context: %+v", messages)
 	}
 }
 
-func TestModelHistoryCountsOmittedMessages(t *testing.T) {
-	var history []store.Message
-	for range 30 {
-		history = append(history, store.Message{Role: "user", Content: "ask"}, store.Message{Role: "assistant", Content: "reply"})
+func TestCompactionThreshold(t *testing.T) {
+	history := make([]store.Message, 80)
+	for i := range history {
+		history[i] = store.Message{Role: "user", Content: "short"}
 	}
-	messages, omitted := modelHistory(history, "next")
-	// 40 newest messages, then the guidance reference and the prompt.
-	if omitted != 20 || len(messages) != 42 || messages[1].Role != "user" {
-		t.Fatalf("omitted %d, kept %d messages", omitted, len(messages))
+	messages := modelHistory(store.ChatContext{}, history, "next")
+	if len(messages) != 82 || shouldCompact(store.ChatContext{Input: compactAt - 1}, messages) {
+		t.Fatal("small chats must keep all live messages, even past the old 40-message cap")
 	}
-	big := []store.Message{{Role: "user", Content: strings.Repeat("x", 70<<10)}, {Role: "assistant", Content: "ok"}, {Role: "user", Content: "small"}}
-	if messages, omitted := modelHistory(big, "next"); omitted != 2 || len(messages) != 3 {
-		t.Fatalf("byte limit: omitted %d, kept %d", omitted, len(messages))
+	if !shouldCompact(store.ChatContext{Input: compactAt}, messages) {
+		t.Fatal("reported context did not trigger compaction")
+	}
+	history = []store.Message{{Role: "user", Content: strings.Repeat("x", 4*compactAt)}}
+	if !shouldCompact(store.ChatContext{}, modelHistory(store.ChatContext{}, history, "next")) {
+		t.Fatal("estimated large context did not trigger compaction")
 	}
 }

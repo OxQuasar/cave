@@ -11,6 +11,8 @@ const chatErrorsZh = new Map([
     ["A run is active or the draft changed. Reload the editor and try again.", "已有任务正在运行，或草稿已变更。请重新载入编辑器后再试。"],
     ["The run timed out. Any saved changes are still in your draft.", "任务已超时。已保存的修改仍保留在草稿中。"],
     ["Chat could not finish. Any saved changes are still in your draft.", "对话意外中断。已保存的修改仍保留在草稿中。"],
+    ["Could not compact this chat. Your transcript and previous context are unchanged.", "无法压缩此对话。聊天记录和原有上下文均未改变。"],
+    ["Send /fullcompact without search or a screenshot.", "请勿在发送 /fullcompact 时附带搜索或截图。"],
     ["Your saved AI credential could not be read. Replace or remove it in AI settings.", "无法读取已保存的 AI 凭据。请在 AI 设置中更换或移除。"],
     ["Your AI credential changed or expired. Reload and check AI settings on your homepage.", "AI 凭据已变更或过期。请重新载入页面并检查主页的 AI 设置。"],
     ["The AI provider rejected your API key or token. Check AI settings on your homepage.", "AI 服务拒绝了当前 API 密钥或令牌。请检查主页的 AI 设置。"],
@@ -152,7 +154,7 @@ function editor() {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
-        usage: null, omitted: 0, activity: "", activityPending: false, sources: [], canUndo: false,
+        usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
             const [calls, input, cached, output, threadInput, threadOutput] = (state.usage || "").split(" ").map(count);
@@ -278,10 +280,6 @@ function editor() {
             return uiText(`${i} in [${c} cached] · ${o} out · chat ${ti} in / ${to} out`,
                 `输入 ${i} [缓存 ${c}] · 输出 ${o} · 本对话 输入 ${ti} / 输出 ${to}`);
         },
-        get omittedNote() {
-            if (!this.omitted) return "";
-            return uiText(`${this.omitted} older messages aren’t in the AI’s context.`, `较早的 ${this.omitted} 条消息不在 AI 的上下文中。`);
-        },
         get activityLine() {
             return this.activity || (this.busy ? uiText("Thinking…", "思考中…") : uiText("Idle", "空闲"));
         },
@@ -381,20 +379,30 @@ function editor() {
                 if (!response.ok || !response.body || contentType.split(";")[0].trim() !== "text/event-stream") {
                     throw new Error(uiText("Chat could not start. Try again or reload the editor.", "无法开始对话。请重试或重新载入编辑器。"));
                 }
-                started = true;
-                if (screenshotInput) screenshotInput.value = "";
-                const publicSearch = form.querySelector("details[data-web-search]");
-                if (publicSearch) {
-                    publicSearch.querySelector("input").value = "";
-                    publicSearch.open = false;
-                }
-                this.messages.push({ id: replyIndex - 1, role: uiText("You", "你"), text: prompt });
-                this.scrollTranscript();
+                let compacted = false;
                 for await (const [name, json] of readEvents(response.body)) {
                     switch (name) {
-                        case "ready":
-                            this.omitted = count(JSON.parse(json).omitted);
+                        case "ready": {
+                            started = true;
+                            if (screenshotInput) screenshotInput.value = "";
+                            const searchPanel = form.querySelector("details[data-web-search]");
+                            if (searchPanel) {
+                                searchPanel.querySelector("input").value = "";
+                                searchPanel.open = false;
+                            }
+                            this.messages.push({ id: replyIndex - 1, role: uiText("You", "你"), text: prompt });
+                            this.scrollTranscript();
                             break;
+                        }
+                        case "compaction": {
+                            const { state } = JSON.parse(json);
+                            this.activityPending = state === "start";
+                            if (state === "start") this.activity = uiText("Compacting chat…", "正在压缩对话…");
+                            if (state === "done") this.activity = uiText("Chat compacted", "对话已压缩");
+                            if (state === "empty") this.activity = uiText("No new messages to compact", "没有新的消息需要压缩");
+                            compacted = state === "done" || state === "empty";
+                            break;
+                        }
                         case "usage": {
                             const u = JSON.parse(json);
                             const previous = this.usage || { threadInput: 0, threadOutput: 0 };
@@ -430,7 +438,7 @@ function editor() {
                             break;
                         case "done":
                             if (!this.activity || this.activityPending) this.activity = uiText("Finished", "已完成");
-                            if (!this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
+                            if (!(compacted && !started) && !this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
                             return;
                         case "error": {
                             const { message } = JSON.parse(json);

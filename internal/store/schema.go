@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -454,4 +454,10 @@ var schemaV25 = []string{
 	`ALTER TABLE pages ADD COLUMN published_id uuid,
 		ADD FOREIGN KEY (id, published_id) REFERENCES revisions(page_id, id),
 		ADD CHECK (published_id IS NULL OR kind = 'personal')`,
+}
+
+var schemaV26 = []string{
+	`ALTER TABLE threads ADD COLUMN context_summary text NOT NULL DEFAULT '',
+		ADD COLUMN summarized_through bigint NOT NULL DEFAULT 0,
+		ADD COLUMN context_input bigint NOT NULL DEFAULT 0`,
 }

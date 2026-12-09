@@ -20,6 +20,9 @@ func (Fake) Turn(ctx context.Context, req Request) (Turn, error) {
 	if err := ctx.Err(); err != nil {
 		return Turn{}, err
 	}
+	if len(req.Tools) == 0 && req.MaxOutput > 0 {
+		return Turn{}, errors.New("demo mode cannot summarize conversations")
+	}
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if req.Messages[i].Role == "user" {
 			turn, err := fakeTurn(ctx, req.Messages[i].Content, req.Messages[i+1:], req.OnText)

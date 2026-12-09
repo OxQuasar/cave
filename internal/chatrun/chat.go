@@ -70,24 +70,85 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		return
 	}
 	defer release()
+	focus, manual := compactCommand(prompt)
+	if manual && (query != "" || screenshot != nil) {
+		http.Error(w, "Send /fullcompact without search or a screenshot.", http.StatusBadRequest)
+		return
+	}
+	state, err := s.Store.ChatContext(ctx, t.ID, u.ID)
+	if err != nil {
+		s.preflightError(w, "load chat context", err)
+		return
+	}
+	history, more, err := s.Store.ContextMessages(ctx, t.ID, state.SummarizedThrough, ai.MaxContextMessages, ai.MaxContextBytes-chatHeadroom)
+	if err != nil {
+		s.preflightError(w, "load live chat history", err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("X-Accel-Buffering", "no")
+	stream := eventStream{w: w, controller: http.NewResponseController(w)}
+	metered := meter{Provider: provider, record: func(usage ai.Usage) error {
+		return s.recordUsage(ctx, stream, t, u.ID, source, usage)
+	}}
+	compacted := false
+	if manual || more || shouldCompact(state, modelHistory(state, history, prompt)) {
+		if len(history) > 0 {
+			if err := stream.compaction("start"); err != nil {
+				return
+			}
+			state, err = s.compactHistory(ctx, t, u, state, history, more, focus, metered)
+			if err != nil {
+				s.logger().Warn("chat compaction failed", "thread", t.ID, "source", source, "kind", fmt.Sprintf("%T", err))
+				message := "Could not compact this chat. Your transcript and previous context are unchanged."
+				if errors.Is(err, errCompactIncomplete) {
+					message = errCompactIncomplete.Error()
+				} else if detail := credentialRunError(err); detail != runError(nil) {
+					message += " " + detail
+				}
+				_ = stream.send("error", map[string]string{"message": message})
+				return
+			}
+			history, compacted = nil, true
+			if err := stream.compaction("done"); err != nil {
+				return
+			}
+		} else if manual {
+			if err := stream.compaction("empty"); err != nil {
+				return
+			}
+		}
+		if manual {
+			_ = stream.send("done", struct{}{})
+			return
+		}
+	}
+	preflight := func(step string, err error) {
+		if compacted {
+			s.logger().Warn("chat could not start after compaction", "step", step, "kind", fmt.Sprintf("%T", err))
+			_ = stream.send("error", map[string]string{"message": "Chat could not start. Try again."})
+		} else {
+			s.preflightError(w, step, err)
+		}
+	}
 	d, err := s.Store.GetDraft(ctx, t.PageID, u.ID)
 	if err != nil {
-		s.preflightError(w, "load draft", err)
+		preflight("load draft", err)
 		return
 	}
 	rev, err := s.Store.Revision(ctx, d.PageID, d.HeadID)
 	if err != nil {
-		s.preflightError(w, "load draft revision", err)
+		preflight("load draft revision", err)
 		return
 	}
 	images, err := s.Store.RevisionImagePaths(ctx, d.PageID, d.HeadID)
 	if err != nil {
-		s.preflightError(w, "load draft images", err)
+		preflight("load draft images", err)
 		return
 	}
 	page, err := s.Store.GetPage(ctx, d.PageID)
 	if err != nil {
-		s.preflightError(w, "load page context", err)
+		preflight("load page context", err)
 		return
 	}
 	var assembled *ai.CommunityPage
@@ -95,28 +156,17 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		// Fetch only a bounded projection of the live, public board.
 		titles, more, err := s.Store.PublicProjectTitles(ctx, d.PageID)
 		if err != nil {
-			s.preflightError(w, "load project context", err)
+			preflight("load project context", err)
 			return
 		}
 		assembled = &ai.CommunityPage{Title: page.Title, About: page.About, Projects: titles, MoreProjects: more}
 	}
-	history, err := s.Store.Messages(ctx, t.ID)
-	if err != nil {
-		s.preflightError(w, "load transcript", err)
-		return
-	}
 	if err := s.Store.AppendMessage(ctx, t.ID, "user", prompt); err != nil {
-		s.preflightError(w, "save prompt", err)
+		preflight("save prompt", err)
 		return
 	}
-
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("X-Accel-Buffering", "no")
-	stream := eventStream{w: w, controller: http.NewResponseController(w)}
-	messages, omitted := modelHistory(history, prompt, images...)
-	if err := stream.send("ready", struct {
-		Omitted int `json:"omitted"` // Older messages the model won't see.
-	}{omitted}); err != nil {
+	messages := modelHistory(state, history, prompt, images...)
+	if err := stream.send("ready", struct{}{}); err != nil {
 		return
 	}
 	link := func(pageID, revisionID string) string {
@@ -148,8 +198,10 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 			Layout     *draft.Layout `json:"layout,omitempty"`
 		}{u, next.ID, layout})
 	}
-	metered := meter{Provider: provider, record: func(usage ai.Usage) {
-		s.recordUsage(ctx, stream, t, u.ID, source, usage)
+	var peakInput int64
+	runMeter := meter{Provider: provider, record: func(usage ai.Usage) error {
+		peakInput = max(peakInput, usage.Input)
+		return s.recordUsage(ctx, stream, t, u.ID, source, usage)
 	}}
 	options := ai.RunOptions{Images: images, Page: assembled, Screenshot: screenshot, Activity: func(activity ai.Activity) error {
 		return stream.send("activity", activity)
@@ -167,7 +219,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		}
 	}
 	var visible strings.Builder
-	_, err = ai.Run(ctx, metered, messages, rev.Files, commit, func(text string) error {
+	_, err = ai.Run(ctx, runMeter, messages, rev.Files, commit, func(text string) error {
 		if err := stream.send("text_delta", struct {
 			Text string `json:"text"`
 		}{text}); err != nil {
@@ -176,6 +228,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		visible.WriteString(text)
 		return nil
 	}, options)
+	if peakInput > 0 && ctx.Err() == nil {
+		if saveErr := s.Store.RecordContextInput(ctx, t.ID, u.ID, state.SummarizedThrough, peakInput); saveErr != nil {
+			s.logger().Warn("chat context usage was not recorded", "thread", t.ID, "kind", fmt.Sprintf("%T", saveErr))
+		}
+	}
 	if text := visible.String(); ctx.Err() == nil && strings.TrimSpace(text) != "" {
 		if err != nil {
 			text += "\n\n[Run interrupted.]"
@@ -207,13 +264,13 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 // still consumed tokens.
 type meter struct {
 	ai.Provider
-	record func(ai.Usage)
+	record func(ai.Usage) error
 }
 
 func (m meter) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
 	turn, err := m.Provider.Turn(ctx, req)
 	if turn.Usage != nil {
-		m.record(*turn.Usage)
+		err = errors.Join(err, m.record(*turn.Usage))
 	}
 	return turn, err
 }
@@ -227,24 +284,23 @@ type usageEvent struct {
 }
 
 // recordUsage logs a call even if the client left; tokens were spent either way.
-func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage) {
+func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage) error {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, Output: usage.Output}
 	err := s.Store.RecordUsage(save, t.ID, userID, store.AIUsage{Source: source, Model: usage.Model,
 		Input: usage.Input, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output})
-	if err == nil {
-		var totals store.ThreadUsage
-		if totals, err = s.Store.ThreadUsage(save, t.ID); err == nil {
-			event.ThreadInput, event.ThreadOutput = totals.Input, totals.Output
-		}
-	}
 	if err != nil {
 		s.logger().Warn("AI usage was not recorded", "thread", t.ID, "source", source, "error", err)
+		return err
+	}
+	if totals, err := s.Store.ThreadUsage(save, t.ID); err == nil {
+		event.ThreadInput, event.ThreadOutput = totals.Input, totals.Output
 	}
 	if ctx.Err() == nil {
 		_ = stream.send("usage", event)
 	}
+	return nil
 }
 
 func readPrompt(w http.ResponseWriter, r *http.Request) (string, string, *ai.Screenshot, error) {
@@ -271,31 +327,6 @@ func readPrompt(w http.ResponseWriter, r *http.Request) (string, string, *ai.Scr
 	}
 	screenshot, err := ai.ParseScreenshot(body.Screenshot)
 	return p, query, screenshot, err
-}
-
-// modelHistory keeps the newest transcript entries, up to 40 messages and
-// 64 KiB, below the runner's per-turn context limit so older entries can't
-// prevent new turns. It also returns how many older messages it left out.
-func modelHistory(history []store.Message, prompt string, images ...string) ([]ai.Message, int) {
-	const bytes, count = 64 << 10, 40
-	i, total := len(history), len(prompt)
-	for i > 0 && len(history)-i < count && total+len(history[i-1].Content)+16 <= bytes {
-		i--
-		total += len(history[i].Content) + 16
-	}
-	for i < len(history) && history[i].Role != "user" {
-		i++
-	}
-	messages := make([]ai.Message, 0, len(history)-i+2)
-	ref := "Reference file: guidance.md\n\n" + guidance
-	if len(images) > 0 {
-		ref += "\nUploaded image paths in this draft:\n" + strings.Join(images, "\n")
-	}
-	messages = append(messages, ai.Message{Role: "user", Content: ref})
-	for _, m := range history[i:] {
-		messages = append(messages, ai.Message{Role: m.Role, Content: m.Content})
-	}
-	return append(messages, ai.Message{Role: "user", Content: prompt}), i
 }
 
 func (s Service) logger() *slog.Logger {
@@ -356,6 +387,10 @@ func credentialRunError(err error) string {
 type eventStream struct {
 	w          http.ResponseWriter
 	controller *http.ResponseController
+}
+
+func (s eventStream) compaction(state string) error {
+	return s.send("compaction", map[string]string{"state": state})
 }
 
 func (s eventStream) send(name string, body any) error {

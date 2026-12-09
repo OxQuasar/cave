@@ -34,10 +34,11 @@ type Usage struct {
 }
 
 type Turn struct {
-	Text   string
-	Calls  []ToolCall
-	Usage  *Usage // nil if the provider reported no counts
-	replay []json.RawMessage
+	Text    string
+	Refused bool
+	Calls   []ToolCall
+	Usage   *Usage // nil if the provider reported no counts
+	replay  []json.RawMessage
 }
 
 // Request is one model call: the system prompt, the conversation so far and
@@ -46,6 +47,7 @@ type Request struct {
 	System          string
 	Messages        []Message
 	Tools           []ToolDef
+	MaxOutput       int // Optional lower output limit; Codex does not accept it.
 	OnText          func(string) error
 	Screenshot      *Screenshot // Attached to the originating user prompt for this run only.
 	screenshotIndex int
@@ -57,4 +59,11 @@ type Request struct {
 // must not retain the request or its messages after Turn returns.
 type Provider interface {
 	Turn(ctx context.Context, req Request) (Turn, error)
+}
+
+func outputLimit(defaultLimit, requested int) int {
+	if requested > 0 {
+		return min(defaultLimit, requested)
+	}
+	return defaultLimit
 }
