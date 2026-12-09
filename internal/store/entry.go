@@ -33,7 +33,15 @@ func (s *Store) SetRootAdmins(ctx context.Context, emails []string) error {
 			if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 {
 				return errors.New("invalid address in CAVE_ROOT_ADMIN_EMAILS")
 			}
+			if err := lockEmail(ctx, tx, email); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO root_admin_emails (email) VALUES ($1) ON CONFLICT DO NOTHING`, email); err != nil {
+				return err
+			}
+			// Only server configuration can appoint root admins. Do not let an
+			// older suspension lock out a newly configured root administrator.
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET suspended = false WHERE email = $1 AND suspended`, email); err != nil {
 				return err
 			}
 		}
@@ -73,8 +81,12 @@ func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias, aboutMe 
 	if err := recordHackerHouseCreator(ctx, tx, email); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO page_admins (page_id, user_id)
-		SELECT page_id, $1 FROM seed_admins WHERE email = $2 ON CONFLICT DO NOTHING`, userID, email)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO page_admins (page_id, user_id)
+		SELECT page_id, $1 FROM seed_admins WHERE email = $2 ON CONFLICT DO NOTHING`, userID, email); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO shared_ai_members (user_id)
+		SELECT $1 FROM site_settings WHERE key = $2 AND value = 'yes' ON CONFLICT DO NOTHING`, userID, sharedAutoGrantSetting)
 	return err
 }
 
@@ -144,13 +156,8 @@ func scanEntry(row scanner) (Entry, error) {
 
 func (s *Store) DecideEntry(ctx context.Context, rootID, userID string, approve bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var isRoot bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN root_admin_emails r ON r.email = u.email
-			WHERE u.id = $1 AND u.approved)`, rootID).Scan(&isRoot); err != nil {
+		if err := checkRoot(ctx, tx, rootID); err != nil {
 			return err
-		}
-		if !isRoot {
-			return ErrForbidden
 		}
 		var email, alias, aboutMe string
 		if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {

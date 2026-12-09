@@ -17,15 +17,26 @@ var ErrLayoutImage = errors.New("invalid community background image")
 // One pairing per member's draft. Issuing a new code only revokes the
 // connection for that draft. Store only digests of codes and access tokens.
 func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byte) error {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at)
-		SELECT p.id, u.id, $3, now() + interval '10 minutes' FROM pages p, users u
-		WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`
-		ON CONFLICT (page_id, user_id) DO UPDATE SET pair_hash = EXCLUDED.pair_hash, token_hash = NULL, expires_at = EXCLUDED.expires_at`, pageID, userID, hash)
-	return changed(result, err, ErrForbidden)
+	return s.write(ctx, func(tx *sql.Tx) error {
+		// Do not let a request authorized before suspension leave a code that
+		// would become usable again when the account is unsuspended.
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT approved AND NOT suspended FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&active); err != nil {
+			return lookupError(err)
+		}
+		if !active {
+			return ErrForbidden
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at)
+			SELECT p.id, u.id, $3, now() + interval '10 minutes' FROM pages p, users u
+			WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`
+			ON CONFLICT (page_id, user_id) DO UPDATE SET pair_hash = EXCLUDED.pair_hash, token_hash = NULL, expires_at = EXCLUDED.expires_at`, pageID, userID, hash)
+		return changed(result, err, ErrForbidden)
+	})
 }
 
 // Every bearer request must still have access, even after a code was issued.
-const agentPermission = `u.approved AND (p.kind='shared' OR (p.kind='personal' AND p.owner_id=u.id))`
+const agentPermission = `u.approved AND NOT u.suspended AND (p.kind='shared' OR (p.kind='personal' AND p.owner_id=u.id))`
 
 const agentScope = ` FROM agent_connections c JOIN pages p ON p.id=c.page_id JOIN users u ON u.id=c.user_id
 	WHERE c.token_hash=$1 AND c.expires_at > clock_timestamp() AND ` + agentPermission

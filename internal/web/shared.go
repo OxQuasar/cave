@@ -2,11 +2,13 @@ package web
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/store"
@@ -52,10 +54,18 @@ func (a *app) chatSelection(ctx context.Context, s sessionInfo, u store.User) (a
 type sharedRun struct {
 	store    *store.Store
 	userID   string
+	session  sessionInfo
 	provider ai.Provider
 }
 
 func (p sharedRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
+	u, _, err := p.store.SessionUser(ctx, p.session.hash[:], time.Now().UTC())
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (!u.Approved || u.ID != p.userID)) {
+		return ai.Turn{}, ai.ErrCredentialChanged
+	}
+	if err != nil {
+		return ai.Turn{}, err
+	}
 	allowance, err := p.store.SharedAllowance(ctx, p.userID)
 	if err != nil {
 		return ai.Turn{}, err
@@ -94,6 +104,7 @@ type adminView struct {
 	Shared      *SharedAI
 	SharedModel string
 	DefaultCap  int64
+	AutoGrant   bool
 	Members     []store.MemberUsage
 	RootAdmins  []store.RootAdmin
 	Notice      string
@@ -104,6 +115,8 @@ func (a *app) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPath+"/shared/{userID}", a.rootRoute(a.setSharedAI))
 	mux.HandleFunc("POST "+adminPath+"/shared-model", a.rootRoute(a.setSharedModel))
 	mux.HandleFunc("POST "+adminPath+"/shared-cap", a.rootRoute(a.setSharedDefaultCap))
+	mux.HandleFunc("POST "+adminPath+"/shared-auto-grant", a.rootRoute(a.setSharedAutoGrant))
+	mux.HandleFunc("POST "+adminPath+"/members/{userID}", a.rootRoute(a.setMemberSuspension))
 }
 
 func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -114,6 +127,9 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	if err == nil {
 		v.DefaultCap, err = a.store.SharedDefaultCap(r.Context())
+	}
+	if err == nil {
+		v.AutoGrant, err = a.store.SharedAutoGrant(r.Context())
 	}
 	if err == nil && v.Shared != nil {
 		var m ai.Model

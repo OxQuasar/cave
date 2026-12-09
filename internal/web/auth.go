@@ -203,6 +203,11 @@ func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 		_, hash := loginTokenHash(token)
 		err = a.store.CreateLogin(r.Context(), email, hash, time.Now().UTC().Add(loginTTL))
 	}
+	if errors.Is(err, store.ErrSuspended) {
+		// Do not disclose an account's status based only on a submitted email.
+		a.loginSent(w, r, u)
+		return
+	}
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
@@ -258,7 +263,7 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 	if err == nil {
 		signedIn, err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
 	}
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrSuspended) {
 		a.invalidLogin(w, r, u)
 		return
 	}
@@ -300,6 +305,21 @@ func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {
 	}
 	a.credentials.remove(s.hash)
 	return nil
+}
+
+// Check the initiating browser session under the same lock used for local
+// revocation. Parse request bodies before taking it.
+func (a *app) withActiveSession(ctx context.Context, s sessionInfo, userID string, run func() error) error {
+	a.keyChanges.Lock()
+	defer a.keyChanges.Unlock()
+	u, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if !u.Approved || u.ID != userID {
+		return store.ErrForbidden
+	}
+	return run()
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request, u store.User) {

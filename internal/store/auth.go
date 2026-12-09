@@ -140,8 +140,14 @@ func (s *Store) CreateLogin(ctx context.Context, email string, tokenHash []byte,
 	if email == "" || len(tokenHash) == 0 {
 		return ErrForbidden
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ($1,$2,$3)`, tokenHash, email, expires.UTC())
-	return err
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := lockEmail(ctx, tx, email); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO login_tokens (token_hash, email, expires_at)
+			SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = $2 AND suspended)`, tokenHash, email, expires.UTC())
+		return changed(result, err, ErrSuspended)
+	})
 }
 
 func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previousSessionHash []byte, now, sessionExpiry time.Time) (User, error) {
@@ -150,20 +156,28 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 	}
 	return transact(ctx, s.db, func(tx *sql.Tx) (User, error) {
 		var email string
-		if err := tx.QueryRowContext(ctx, `
-			DELETE FROM login_tokens WHERE token_hash = $1 AND expires_at > $2 RETURNING email`, tokenHash, now.UTC()).Scan(&email); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT email FROM login_tokens WHERE token_hash = $1 AND expires_at > $2`, tokenHash, now.UTC()).Scan(&email); err != nil {
 			return User{}, lookupError(err)
 		}
+		// Take the email lock before deleting tokens, in the same order as suspension.
 		if err := lockEmail(ctx, tx, email); err != nil {
 			return User{}, err
 		}
+		result, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE token_hash = $1 AND email = $2 AND expires_at > GREATEST($3, clock_timestamp())`, tokenHash, email, now.UTC())
+		if err := changed(result, err, ErrNotFound); err != nil {
+			return User{}, err
+		}
 		var user User
+		var suspended bool
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
 			RETURNING id::text, email, alias, about_me, approved,
-				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1)`, email).
-			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin); err != nil {
+				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1), suspended`, email).
+			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &suspended); err != nil {
 			return User{}, err
+		}
+		if suspended {
+			return User{}, ErrSuspended
 		}
 		// Configured roots can bootstrap only after verifying their own email.
 		if !user.Approved && user.RootAdmin {
@@ -183,7 +197,7 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 				return User{}, err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (session_hash, user_id, expires_at) VALUES ($1,$2,$3)`, sessionHash, user.ID, sessionExpiry.UTC())
+		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (session_hash, user_id, expires_at) VALUES ($1,$2,$3)`, sessionHash, user.ID, sessionExpiry.UTC())
 		return user, err
 	})
 }
@@ -209,7 +223,7 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 	err := s.db.QueryRowContext(ctx, `
 		SELECT u.id::text, u.email, u.alias, u.about_me, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.session_hash = $1 AND s.expires_at > $2`, sessionHash, now.UTC()).
+		WHERE s.session_hash = $1 AND s.expires_at > $2 AND NOT u.suspended`, sessionHash, now.UTC()).
 		Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &expiry)
 	return user, expiry.UTC(), lookupError(err)
 }

@@ -185,7 +185,7 @@ const (
 
 func participantPage(ctx context.Context, q queryer, pageID, userID, lock string) (Page, error) {
 	return permittedPage(ctx, q, pageID, userID, lock, `EXISTS (
-		SELECT 1 FROM users u WHERE u.id = $2 AND (p.kind = 'shared' OR p.owner_id = u.id))`)
+		SELECT 1 FROM users u WHERE u.id = $2 AND NOT u.suspended AND (p.kind = 'shared' OR p.owner_id = u.id))`)
 }
 
 func reviewerPage(ctx context.Context, tx *sql.Tx, pageID, reviewerID, lock string) (Page, error) {
@@ -195,7 +195,7 @@ func reviewerPage(ctx context.Context, tx *sql.Tx, pageID, reviewerID, lock stri
 		return Page{}, lookupError(err)
 	}
 	return permittedPage(ctx, tx, pageID, reviewerID, pageRead, `p.kind = 'shared' AND EXISTS (
-		SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id AND u.approved
+		SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id AND u.approved AND NOT u.suspended
 		WHERE a.page_id = p.id AND a.user_id = $2)`)
 }
 

@@ -550,7 +550,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 				}
 				return
 			}
-			provider = sharedRun{store: a.store, userID: u.ID, provider: a.config.Shared.Provider(model)}
+			provider = sharedRun{store: a.store, userID: u.ID, session: session, provider: a.config.Shared.Provider(model)}
 		} else {
 			provider = credentialRun{selection: selection, model: model, newProvider: a.config.providerFor,
 				resolve: func(ctx context.Context) (aiCredential, string, error) {

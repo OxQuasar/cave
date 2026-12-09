@@ -2,7 +2,7 @@
   <h1>{{.Lang.T "Root admin" "站点管理"}}</h1>
   <p><a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a> · <a href="/personal">{{.Lang.T "My Home" "我的主页"}}</a></p>
   {{with .Data.Notice}}
-    <p role="status" class="notice">{{if eq . "model"}}{{$.Lang.T "Shared account model saved." "已保存共享账户模型。"}}{{else if eq . "grant"}}{{$.Lang.T "Shared account access granted." "已授权使用共享账户。"}}{{else if eq . "revoke"}}{{$.Lang.T "Shared account access revoked." "已撤销共享账户权限。"}}{{else if eq . "cap"}}{{$.Lang.T "Member cap saved." "已保存成员上限。"}}{{else if eq . "default-cap"}}{{$.Lang.T "Default cap saved." "已保存默认上限。"}}{{end}}</p>
+    <p role="status" class="notice">{{if eq . "model"}}{{$.Lang.T "Shared account model saved." "已保存共享账户模型。"}}{{else if eq . "grant"}}{{$.Lang.T "Shared account access granted." "已授权使用共享账户。"}}{{else if eq . "revoke"}}{{$.Lang.T "Shared account access revoked." "已撤销共享账户权限。"}}{{else if eq . "cap"}}{{$.Lang.T "Member cap saved." "已保存成员上限。"}}{{else if eq . "default-cap"}}{{$.Lang.T "Default cap saved." "已保存默认上限。"}}{{else if eq . "auto-grant"}}{{$.Lang.T "New member access setting saved." "已保存新成员权限设置。"}}{{else if eq . "suspend"}}{{$.Lang.T "Account suspended." "账户已停用。"}}{{else if eq . "unsuspend"}}{{$.Lang.T "Account reactivated. The member can sign in again." "账户已恢复，成员可以重新登录。"}}{{end}}</p>
   {{end}}
   <section class="admin-section" aria-labelledby="root-admins-heading">
     <h2 id="root-admins-heading">{{.Lang.T "Root admins" "站点管理员"}}</h2>
@@ -34,6 +34,11 @@
     {{else}}
       <p>{{$.Lang.T "Not configured. Set CAVE_SHARED_AI_KEY (and optionally CAVE_SHARED_AI_BASE_URL and CAVE_SHARED_AI_MODELS) on the server to enable it. Access granted now takes effect once it is configured." "尚未配置。请在服务器上设置 CAVE_SHARED_AI_KEY（可选 CAVE_SHARED_AI_BASE_URL 和 CAVE_SHARED_AI_MODELS）以启用。现在授予的权限会在配置后生效。"}}</p>
     {{end}}
+    <form class="stack narrow" method="post" action="/admin/shared-auto-grant">
+      <label class="checkbox"><input type="checkbox" name="enabled" value="yes"{{if .Data.AutoGrant}} checked{{end}}> {{.Lang.T "Automatically allow shared AI for new members" "自动允许新成员使用共享 AI"}}</label>
+      <p>{{.Lang.T "Applies at admission, under the default weekly cap. Changing this does not affect existing grants." "在新成员获准加入时授权，适用默认每周上限。更改此设置不会影响已有授权。"}}</p>
+      <div><button type="submit" class="secondary">{{.Lang.T "Save new member setting" "保存新成员设置"}}</button></div>
+    </form>
   </section>
   <section class="admin-section" aria-labelledby="members-heading">
     <h2 id="members-heading">{{.Lang.T "Members and token use" "成员与 token 用量"}}</h2>
@@ -49,6 +54,7 @@
             <th scope="col">{{.Lang.T "All tokens" "全部 token"}}</th>
             <th scope="col">{{.Lang.T "Access" "权限"}}</th>
             <th scope="col">{{.Lang.T "Weekly cap" "每周上限"}}</th>
+            <th scope="col">{{.Lang.T "Account" "账户"}}</th>
           </tr>
         </thead>
         <tbody>
@@ -76,9 +82,21 @@
                   </form>
                 {{else}}—{{end}}
               </td>
+              <td>
+                {{if .RootAdmin}}{{$.Lang.T "Root admin" "站点管理员"}}{{else}}
+                  <form method="post" action="/admin/members/{{.ID}}">
+                    {{if .Suspended}}
+                      <span class="badge">{{$.Lang.T "Suspended" "已停用"}}</span>
+                      <button type="submit" class="secondary" name="action" value="unsuspend">{{$.Lang.T "Unsuspend" "恢复账户"}}</button>
+                    {{else}}
+                      <button type="submit" class="danger" name="action" value="suspend">{{$.Lang.T "Suspend" "停用账户"}}</button>
+                    {{end}}
+                  </form>
+                {{end}}
+              </td>
             </tr>
           {{else}}
-            <tr><td colspan="7">{{.Lang.T "No members yet." "暂无成员。"}}</td></tr>
+            <tr><td colspan="8">{{.Lang.T "No members yet." "暂无成员。"}}</td></tr>
           {{end}}
         </tbody>
       </table>

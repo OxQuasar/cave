@@ -65,7 +65,9 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	code, hash, err := newToken()
 	if err == nil {
-		err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
+		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
+			return a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
+		})
 	}
 	if err != nil {
 		a.agentError(w, err)

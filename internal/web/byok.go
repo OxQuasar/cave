@@ -301,7 +301,7 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 
 	ctx, s := r.Context(), requestSession(r)
 	var saved bool
-	err := a.changeCredential(ctx, s, u.ID, func() error {
+	err := a.withActiveSession(ctx, s, u.ID, func() error {
 		if remember {
 			if credential.expired() {
 				return nil
@@ -340,21 +340,6 @@ func (a *app) credentialChangeError(w http.ResponseWriter, r *http.Request, u st
 	a.fail(w, r, u, err, credentialReturn(r))
 }
 
-// Parse the body before locking. Recheck the session under the same lock
-// that revokes it so a delayed form submission cannot save a signed-out key.
-func (a *app) changeCredential(ctx context.Context, s sessionInfo, userID string, change func() error) error {
-	a.keyChanges.Lock()
-	defer a.keyChanges.Unlock()
-	u, _, err := a.store.SessionUser(ctx, s.hash[:], time.Now().UTC())
-	if err != nil {
-		return err
-	}
-	if !u.Approved || u.ID != userID {
-		return store.ErrForbidden
-	}
-	return change()
-}
-
 // saveModel switches the model of the member's own active credential.
 func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
 	back := credentialReturn(r)
@@ -391,7 +376,7 @@ func (a *app) removeCredential(kind credentialKind) userHandler {
 		}
 		version := r.PostForm.Get("saved_version")
 		s := requestSession(r)
-		if err := a.changeCredential(r.Context(), s, u.ID, func() error {
+		if err := a.withActiveSession(r.Context(), s, u.ID, func() error {
 			if version != "" {
 				if err := a.store.RemoveRememberedCredential(r.Context(), u.ID, string(kind), version); err != nil {
 					return err

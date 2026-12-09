@@ -203,7 +203,9 @@ func (a *app) deleteForumPost(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 	p, err := a.forumPage(r)
 	if err == nil {
-		err = a.store.DeleteForumPost(r.Context(), p.ID, postID, u.ID)
+		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
+			return a.store.DeleteForumPost(r.Context(), p.ID, postID, u.ID)
+		})
 	}
 	if err != nil {
 		a.fail(w, r, u, err, back)

@@ -38,7 +38,7 @@ func scanPeer(row scanner) (MessagePeer, error) {
 // SearchMessagePeers exposes only public identifiers and aliases to members.
 func (s *Store) SearchMessagePeers(ctx context.Context, viewerID, query string) ([]MessagePeer, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, `+displayAliasSQL+` AS name, 0 FROM users u
-		WHERE u.approved AND u.id <> $1 AND strpos(lower(`+displayAliasSQL+`), lower($2)) > 0
+		WHERE u.approved AND NOT u.suspended AND u.id <> $1 AND strpos(lower(`+displayAliasSQL+`), lower($2)) > 0
 		ORDER BY (lower(`+displayAliasSQL+`) = lower($2)) DESC, lower(`+displayAliasSQL+`), u.id LIMIT 16`, viewerID, query)
 	if err != nil {
 		return nil, lookupError(err)
@@ -98,7 +98,7 @@ func (s *Store) SendDirectMessage(ctx context.Context, userID, peerID, body stri
 	return s.write(ctx, func(tx *sql.Tx) error {
 		// Serialize this sender's quota checks without blocking another sender's FK check.
 		var allowed bool
-		if err := tx.QueryRowContext(ctx, `SELECT approved FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&allowed); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT approved AND NOT suspended FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&allowed); err != nil {
 			return lookupError(err)
 		}
 		if !allowed {
@@ -113,7 +113,7 @@ func (s *Store) SendDirectMessage(ctx context.Context, userID, peerID, body stri
 			return ErrDirectMessageRate
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO direct_messages (sender_id, recipient_id, body)
-			SELECT $1, id, $3 FROM users WHERE id = $2 AND approved`, userID, peerID, body)
+			SELECT $1, id, $3 FROM users WHERE id = $2 AND approved AND NOT suspended`, userID, peerID, body)
 		return changed(result, err, ErrNotFound)
 	})
 }

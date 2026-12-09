@@ -45,7 +45,11 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		}
 		return cookie, u
 	}
-	root, _ := login(rootEmail, false)
+	root, rootUser := login(rootEmail, false)
+	// This test covers explicit grants. Automatic admission is tested separately.
+	if err := st.SetSharedAutoGrant(ctx, rootUser.ID, false); err != nil {
+		t.Fatal(err)
+	}
 	member, memberUser := login("member@example.test", true)
 	page, err := st.PersonalPage(ctx, memberUser.ID)
 	if err != nil {

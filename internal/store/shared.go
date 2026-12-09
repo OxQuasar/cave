@@ -11,7 +11,31 @@ import (
 // SharedAISource labels usage of Cave's shared AI account in ai_usage.
 const SharedAISource = "shared"
 
-const sharedCapSetting = "shared_ai_weekly_cap"
+const (
+	sharedCapSetting       = "shared_ai_weekly_cap"
+	sharedAutoGrantSetting = "shared_ai_auto_grant"
+)
+
+func (s *Store) SharedAutoGrant(ctx context.Context) (bool, error) {
+	var enabled bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM site_settings WHERE key = $1 AND value = 'yes')`, sharedAutoGrantSetting).Scan(&enabled)
+	return enabled, err
+}
+
+func (s *Store) SetSharedAutoGrant(ctx context.Context, rootID string, enabled bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkRoot(ctx, tx, rootID); err != nil {
+			return err
+		}
+		value := "no"
+		if enabled {
+			value = "yes"
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO site_settings (key, value) VALUES ($1, $2)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, sharedAutoGrantSetting, value)
+		return err
+	})
+}
 
 // ErrCapReached stops a member who used up this week's shared-account tokens.
 var ErrCapReached = errors.New("shared account weekly token cap reached")
@@ -21,7 +45,7 @@ var ErrCapReached = errors.New("shared account weekly token cap reached")
 type MemberUsage struct {
 	Profile
 	Email                                                 string
-	SharedAI                                              bool
+	SharedAI, Suspended, RootAdmin                        bool
 	OwnCap, Cap                                           int64 // Member override and effective cap; 0 means none.
 	Calls, Week, SharedInput, SharedOutput, Input, Output int64
 }
@@ -44,7 +68,7 @@ func weekStart(now time.Time) time.Time {
 
 func (s *Store) SharedAllowance(ctx context.Context, userID string) (SharedAllowance, error) {
 	var a SharedAllowance
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_ai_members m JOIN users u ON u.id = m.user_id WHERE m.user_id = $1 AND u.approved),
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_ai_members m JOIN users u ON u.id = m.user_id WHERE m.user_id = $1 AND u.approved AND NOT u.suspended),
 		coalesce((SELECT weekly_cap FROM shared_ai_members WHERE user_id = $1),
 			(SELECT nullif(value, '')::bigint FROM site_settings WHERE key = $2), 0),
 		coalesce((SELECT sum(input_tokens + output_tokens) FROM ai_usage WHERE user_id = $1 AND source = $3 AND created_at >= $4), 0)`,
@@ -133,7 +157,8 @@ func (s *Store) MemberUsage(ctx context.Context) ([]MemberUsage, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, u.alias, u.email, m.user_id IS NOT NULL, coalesce(m.weekly_cap, 0), count(a.id),
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id::text, u.alias, u.email, m.user_id IS NOT NULL, u.suspended,
+		EXISTS (SELECT 1 FROM root_admin_emails r WHERE r.email = u.email), coalesce(m.weekly_cap, 0), count(a.id),
 		coalesce(sum(a.input_tokens + a.output_tokens) FILTER (WHERE a.source = $1 AND a.created_at >= $2), 0),
 		coalesce(sum(a.input_tokens) FILTER (WHERE a.source = $1), 0), coalesce(sum(a.output_tokens) FILTER (WHERE a.source = $1), 0),
 		coalesce(sum(a.input_tokens), 0), coalesce(sum(a.output_tokens), 0)
@@ -144,7 +169,7 @@ func (s *Store) MemberUsage(ctx context.Context) ([]MemberUsage, error) {
 	}
 	return collect(rows, func(row scanner) (MemberUsage, error) {
 		var m MemberUsage
-		err := row.Scan(&m.ID, &m.Alias, &m.Email, &m.SharedAI, &m.OwnCap, &m.Calls, &m.Week, &m.SharedInput, &m.SharedOutput, &m.Input, &m.Output)
+		err := row.Scan(&m.ID, &m.Alias, &m.Email, &m.SharedAI, &m.Suspended, &m.RootAdmin, &m.OwnCap, &m.Calls, &m.Week, &m.SharedInput, &m.SharedOutput, &m.Input, &m.Output)
 		m.Cap = m.OwnCap
 		if m.Cap == 0 {
 			m.Cap = defaultCap
@@ -156,7 +181,7 @@ func (s *Store) MemberUsage(ctx context.Context) ([]MemberUsage, error) {
 func checkRoot(ctx context.Context, tx *sql.Tx, rootID string) error {
 	var isRoot bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN root_admin_emails r ON r.email = u.email
-		WHERE u.id = $1 AND u.approved)`, rootID).Scan(&isRoot); err != nil {
+		WHERE u.id = $1 AND u.approved AND NOT u.suspended)`, rootID).Scan(&isRoot); err != nil {
 		return lookupError(err)
 	}
 	if !isRoot {
