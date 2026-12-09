@@ -36,7 +36,7 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SubmitEntry(ctx, u.ID, alias, "Public introduction", "en", false); err != nil {
+		if err := st.SubmitEntry(ctx, u.ID, alias, "Public introduction", "en", store.EntryOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		return u.ID, token

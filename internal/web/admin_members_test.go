@@ -70,7 +70,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	}
 	cookie, member := signIn(memberEmail, []byte("member login"))
 	allow(member.ID, false) // Email verification is not admission.
-	if err := st.SubmitEntry(ctx, member.ID, "Fixture member", "Hi", "en", true); err != nil {
+	if err := st.SubmitEntry(ctx, member.ID, "Fixture member", "Hi", "en", store.EntryOptions{RequireApproval: true}); err != nil {
 		t.Fatal(err)
 	}
 	allow(member.ID, false)
@@ -82,7 +82,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	request(root, adminPath+"/shared-auto-grant", url.Values{}, 303)
 	allow(member.ID, true)
 	_, other := signIn(otherEmail, []byte("other login"))
-	if err := st.SubmitEntry(ctx, other.ID, "Later member", "Hi", "en", false); err != nil {
+	if err := st.SubmitEntry(ctx, other.ID, "Later member", "Hi", "en", store.EntryOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	allow(other.ID, false)

@@ -39,10 +39,10 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	if _, err := st.PersonalPage(ctx, applicant.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("verified applicant should not own a page: %v", err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese), true); err != nil {
+	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese), store.EntryOptions{RequireApproval: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english), true); !errors.Is(err, store.ErrConflict) {
+	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english), store.EntryOptions{RequireApproval: true, ShareEmail: true}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate entry was not blocked: %v", err)
 	}
 	const origin = "https://cave.example"
@@ -90,7 +90,7 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	}
 	_, u := login(applicantEmail)
 	p, err := st.PersonalPage(ctx, u.ID)
-	if err != nil || !u.Approved || u.RootAdmin || u.Alias != "新成员" || p.OwnerID != u.ID {
+	if err != nil || !u.Approved || u.RootAdmin || u.ShareEmail || u.Alias != "新成员" || p.OwnerID != u.ID {
 		t.Fatalf("SMTP failure affected admission: approved=%t root=%t alias=%q err=%v", u.Approved, u.RootAdmin, u.Alias, err)
 	}
 }

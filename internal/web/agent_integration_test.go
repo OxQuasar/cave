@@ -39,7 +39,7 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !u.Approved && approve {
-			if err := st.SubmitEntry(ctx, u.ID, "Pairing fixture", "Fixture", "en", false); err != nil {
+			if err := st.SubmitEntry(ctx, u.ID, "Pairing fixture", "Fixture", "en", store.EntryOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		}

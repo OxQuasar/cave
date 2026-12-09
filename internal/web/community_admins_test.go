@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/OxQuasar/cave/internal/store"
 )
 
 func TestCommunityAdminChangesPostgreSQL(t *testing.T) {
@@ -28,7 +30,7 @@ func TestCommunityAdminChangesPostgreSQL(t *testing.T) {
 		}
 		u, err := st.ConsumeLogin(ctx, login, hash, nil, now, now.Add(time.Minute))
 		if err == nil {
-			err = st.SubmitEntry(ctx, u.ID, alias, "Hello", "en", false)
+			err = st.SubmitEntry(ctx, u.ID, alias, "Hello", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

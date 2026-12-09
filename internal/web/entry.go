@@ -19,6 +19,7 @@ const (
 type entryView struct {
 	Status, Alias, Intro string
 	RequireApproval      bool
+	ShareEmail           bool
 }
 
 type entryReviewView struct {
@@ -78,11 +79,11 @@ func (a *app) enter(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Redirect(w, r, admittedPath(next), http.StatusSeeOther)
 		return
 	}
-	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Next: next, Data: entryView{Status: status, RequireApproval: a.config.RequireApproval}})
+	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Next: next, Data: entryView{Status: status, RequireApproval: a.config.RequireApproval, ShareEmail: true}})
 }
 
 func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) {
-	if !readForm(w, r) {
+	if !readForm(w, r) || !validShareEmail(r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid entry form.", entryPath)
 		return
 	}
@@ -94,14 +95,17 @@ func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) 
 	back := withLoginNext(entryPath, next)
 	alias := strings.TrimSpace(r.PostForm.Get("alias"))
 	intro := strings.TrimSpace(r.PostForm.Get("intro"))
+	shareEmail := r.PostForm.Get("share_email") == "yes"
 	lang := requestLanguage(r)
 	if !validAlias(alias) || !validText(intro, 500) {
 		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: back, Next: next,
 			Message: lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。"),
-			Data:    entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval}})
+			Data:    entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail}})
 		return
 	}
-	err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang), a.config.RequireApproval)
+	err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang), store.EntryOptions{
+		RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail,
+	})
 	if err != nil && !errors.Is(err, store.ErrConflict) {
 		a.fail(w, r, u, err, back)
 		return

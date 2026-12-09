@@ -66,15 +66,20 @@
   <p class="plain">{{if .Data}}{{.Data}}{{else}}{{.Lang.T "No introduction yet." "还没有自我介绍。"}}{{end}}</p>
 {{end}}
 
+{{define "shareEmailCheckbox"}}
+  <label class="checkbox"><input type="checkbox" name="share_email" value="yes"{{if .Data}} checked{{end}}> {{.Lang.T "Let signed-in Cave members see my sign-in email in the Users directory." "允许已登录的 Cave 成员在用户目录中查看我的登录邮箱。"}}</label>
+{{end}}
+
 {{define "accountSettings"}}{{template "head" .}}
   <h1>{{.Lang.T "Settings" "设置"}}</h1>
-  <p>{{.Lang.T "Your alias and About me are public. Your alias also appears on your forum posts and comments. Signed-in Cave members can view your sign-in email in the Users directory." "你的昵称和自我介绍是公开的。昵称也会显示在论坛帖子和评论上。已登录的 Cave 成员可以在用户目录中查看你的登录邮箱。"}}</p>
+  <p>{{.Lang.T "Your alias and About me are public. Your alias also appears on your forum posts and comments." "你的昵称和自我介绍是公开的。昵称也会显示在论坛帖子和评论上。"}}</p>
   <p><a href="/members/{{.User.ID}}">{{.Lang.T "View public profile" "查看公开资料"}}</a></p>
   {{if .Data}}<p role="status" class="notice">{{.Lang.T "Profile saved." "公开资料已保存。"}}</p>{{end}}
   <form class="stack narrow" method="post" action="/personal/settings">
     <label>{{.Lang.T "Public alias" "公开昵称"}} <input name="alias" value="{{.User.Alias}}" placeholder="{{.User.DisplayAlias}}" maxlength="32" autocomplete="nickname" aria-describedby="alias-help"></label>
     <p id="alias-help">{{.Lang.T "Up to 32 letters, numbers, spaces, hyphens or underscores. Leave blank to use your generated alias:" "最多 32 个字符，可使用文字、数字、空格、连字符和下划线。留空则使用系统生成的昵称。当前昵称："}} <strong>{{.User.DisplayAlias}}</strong></p>
     <label>{{.Lang.T "About me" "关于我"}} <textarea name="about_me" rows="4" maxlength="500">{{.User.AboutMe}}</textarea></label>
+    {{template "shareEmailCheckbox" (pair .Lang .User.ShareEmail)}}
     <div><button type="submit">{{.Lang.T "Save profile" "保存公开资料"}}</button></div>
   </form>
 {{template "foot" .}}{{end}}

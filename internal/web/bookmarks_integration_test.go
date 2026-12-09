@@ -28,7 +28,7 @@ func TestBookmarksPrivacyPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SubmitEntry(ctx, u.ID, "Member", "Hello Cave", "en", false); err != nil {
+		if err := st.SubmitEntry(ctx, u.ID, "Member", "Hello Cave", "en", store.EntryOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		return u, cookie

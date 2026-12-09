@@ -76,7 +76,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	rootOnly, rootOnlyUser := login(rootOnlyEmail)
 	admit := func(user store.User) {
 		t.Helper()
-		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en", true); err != nil {
+		if err := st.SubmitEntry(ctx, user.ID, "Board member", "Board test", "en", store.EntryOptions{RequireApproval: true}); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.DecideEntry(ctx, adminUser.ID, user.ID, true); err != nil {
@@ -442,7 +442,7 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 		}
 		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
 		if err == nil && join {
-			err = st.SubmitEntry(ctx, u.ID, "Founder", "Starts things", "en", false)
+			err = st.SubmitEntry(ctx, u.ID, "Founder", "Starts things", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

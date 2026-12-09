@@ -99,13 +99,18 @@ func (s *Store) EntryStatus(ctx context.Context, userID string) (string, error) 
 	return status, err
 }
 
-// SubmitEntry always saves the form. In open mode it also admits the member
-// and creates their page in the same transaction, without a manual review.
-func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang string, requireApproval bool) error {
+type EntryOptions struct {
+	RequireApproval bool
+	ShareEmail      bool
+}
+
+// SubmitEntry saves the application and the applicant's email preference in
+// one transaction. In open mode it also admits the member and creates their page.
+func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang string, options EntryOptions) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var email string
 		status := "pending"
-		if !requireApproval {
+		if !options.RequireApproval {
 			status = "approved"
 			if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
 				return lookupError(err)
@@ -120,7 +125,10 @@ func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang stri
 		if err := changed(result, err, ErrConflict); err != nil {
 			return err
 		}
-		if !requireApproval {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET share_email = $2 WHERE id = $1`, userID, options.ShareEmail); err != nil {
+			return err
+		}
+		if !options.RequireApproval {
 			return admitMember(ctx, tx, userID, email, alias, intro)
 		}
 		return nil

@@ -30,7 +30,7 @@ func TestDirectMessagesPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SubmitEntry(ctx, u.ID, alias, "Fixture only", "en", !approve); err != nil {
+		if err := st.SubmitEntry(ctx, u.ID, alias, "Fixture only", "en", store.EntryOptions{RequireApproval: !approve}); err != nil {
 			t.Fatal(err)
 		}
 		return member{u.ID, cookie}

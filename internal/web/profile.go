@@ -107,9 +107,14 @@ func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.Us
 	a.render(w, r, http.StatusOK, "accountSettings", view{Title: requestLanguage(r).T("Settings", "设置"), User: u, PersonalTab: "account", Data: r.URL.Query().Get("saved") == "profile"})
 }
 
+func validShareEmail(r *http.Request) bool {
+	values := r.PostForm["share_email"]
+	return len(values) == 0 || (len(values) == 1 && values[0] == "yes")
+}
+
 func (a *app) saveProfile(w http.ResponseWriter, r *http.Request, u store.User) {
 	lang := requestLanguage(r)
-	if !readForm(w, r) || len(r.PostForm["alias"]) != 1 || len(r.PostForm["about_me"]) != 1 {
+	if !readForm(w, r) || len(r.PostForm["alias"]) != 1 || len(r.PostForm["about_me"]) != 1 || !validShareEmail(r) {
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid profile form.", "公开资料表单无效。"), accountPath)
 		return
 	}
@@ -119,7 +124,7 @@ func (a *app) saveProfile(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Use up to 32 letters, numbers, spaces, hyphens or underscores for your alias, and up to 500 characters for About me.", "昵称最多 32 个字符，可使用文字、数字、空格、连字符和下划线；自我介绍最多 500 个字符。"), accountPath)
 		return
 	}
-	if err := a.store.SetProfile(r.Context(), u.ID, alias, about); err != nil {
+	if err := a.store.SetProfile(r.Context(), u.ID, alias, about, r.PostForm.Get("share_email") == "yes"); err != nil {
 		a.fail(w, r, u, err, accountPath)
 		return
 	}

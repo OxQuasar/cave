@@ -20,6 +20,7 @@ var (
 type User struct {
 	ID, Email, Alias, AboutMe string
 	Approved, RootAdmin       bool
+	ShareEmail                bool
 }
 
 type Profile struct{ ID, Alias, AboutMe string }

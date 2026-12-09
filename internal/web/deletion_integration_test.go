@@ -33,7 +33,7 @@ func TestCommunityDeletionPostgreSQL(t *testing.T) {
 		}
 		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
 		if err == nil {
-			err = st.SubmitEntry(ctx, u.ID, strings.Split(email, "@")[0], "Here to build", "en", false)
+			err = st.SubmitEntry(ctx, u.ID, strings.Split(email, "@")[0], "Here to build", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

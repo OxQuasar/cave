@@ -38,7 +38,7 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		}
 		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
 		if err == nil && join {
-			err = st.SubmitEntry(ctx, u.ID, "Member", "Builds pages", "en", false)
+			err = st.SubmitEntry(ctx, u.ID, "Member", "Builds pages", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

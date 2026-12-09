@@ -172,8 +172,8 @@ func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previo
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
 			RETURNING id::text, email, alias, about_me, approved,
-				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1), suspended`, email).
-			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &suspended); err != nil {
+				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1), share_email, suspended`, email).
+			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &user.ShareEmail, &suspended); err != nil {
 			return User{}, err
 		}
 		if suspended {
@@ -221,10 +221,10 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 	var user User
 	var expiry time.Time
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id::text, u.email, u.alias, u.about_me, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), s.expires_at
+		SELECT u.id::text, u.email, u.alias, u.about_me, u.approved, EXISTS(SELECT 1 FROM root_admin_emails WHERE email = u.email), u.share_email, s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.session_hash = $1 AND s.expires_at > $2 AND NOT u.suspended`, sessionHash, now.UTC()).
-		Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &expiry)
+		Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &user.ShareEmail, &expiry)
 	return user, expiry.UTC(), lookupError(err)
 }
 

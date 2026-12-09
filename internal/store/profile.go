@@ -16,7 +16,7 @@ type DirectoryProfile struct {
 }
 
 func (s *Store) DirectoryProfiles(ctx context.Context, limit, offset int) ([]DirectoryProfile, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text, alias, about_me, NOT suspended FROM users WHERE approved
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text, alias, about_me, share_email AND NOT suspended FROM users WHERE approved
 		ORDER BY lower(COALESCE(NULLIF(alias, ''), 'member-' || left(id::text, 12))), id LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
 		return nil, err
@@ -28,14 +28,15 @@ func (s *Store) DirectoryProfiles(ctx context.Context, limit, offset int) ([]Dir
 	})
 }
 
-// MemberEmail is separate from public profile queries so directory pages never preload addresses.
+// MemberEmail checks the current preference and stays separate from public profile queries.
 func (s *Store) MemberEmail(ctx context.Context, userID string) (string, error) {
 	var email string
-	err := s.db.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1 AND approved AND NOT suspended`, userID).Scan(&email)
+	err := s.db.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1 AND approved AND NOT suspended AND share_email`, userID).Scan(&email)
 	return email, lookupError(err)
 }
 
-func (s *Store) SetProfile(ctx context.Context, userID, alias, aboutMe string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET alias = $2, about_me = $3 WHERE id = $1 AND approved`, userID, alias, aboutMe)
+func (s *Store) SetProfile(ctx context.Context, userID, alias, aboutMe string, shareEmail bool) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE users SET alias = $2, about_me = $3, share_email = $4
+		WHERE id = $1 AND approved AND NOT suspended`, userID, alias, aboutMe, shareEmail)
 	return changed(result, err, ErrNotFound)
 }

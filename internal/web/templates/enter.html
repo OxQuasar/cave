@@ -7,7 +7,7 @@
     {{else if eq .Data.Status "declined"}}
       <p role="status">{{.Lang.T "Your application wasn’t approved." "你的申请未获批准。"}}</p>
     {{else}}
-      <p>{{.Lang.T "Choose an alias and tell us a little about yourself. Once you join, your alias and intro are public. Signed-in Cave members can view your sign-in email in the Users directory." "请选择一个昵称，并简单介绍一下自己。加入后，你的昵称和自我介绍将公开，已登录的 Cave 成员可以在用户目录中查看你的登录邮箱。"}}{{if .Data.RequireApproval}} {{.Lang.T "A root admin will review your application." "站点管理员会审核你的申请。"}}{{end}}</p>
+      <p>{{.Lang.T "Choose an alias and tell us a little about yourself. Once you join, your alias and intro are public." "请选择一个昵称，并简单介绍一下自己。加入后，你的昵称和自我介绍将公开。"}}{{if .Data.RequireApproval}} {{.Lang.T "A root admin will review your application." "站点管理员会审核你的申请。"}}{{end}}</p>
       {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
       <form class="entry-form" method="post" action="/enter">
         {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
@@ -15,6 +15,7 @@
         <input id="entry-alias" name="alias" value="{{.Data.Alias}}" maxlength="32" required autocomplete="nickname">
         <label for="entry-intro">{{.Lang.T "Short intro" "简短介绍"}}</label>
         <textarea id="entry-intro" name="intro" rows="4" maxlength="500" required>{{.Data.Intro}}</textarea>
+        {{template "shareEmailCheckbox" (pair .Lang .Data.ShareEmail)}}
         <button type="submit">{{.Lang.T "Enter" "加入"}}</button>
       </form>
     {{end}}
