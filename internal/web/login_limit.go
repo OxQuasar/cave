@@ -16,8 +16,8 @@ type loginLimiter struct {
 }
 
 const (
-	loginDailyLimit      = 60
-	entryLoginDailyLimit = 20
+	loginDailyLimit      = 70
+	entryLoginDailyLimit = 30
 	loginCooldown        = time.Minute
 )
 

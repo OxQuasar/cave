@@ -12,24 +12,31 @@ import (
 )
 
 func TestLoginLimit(t *testing.T) {
-	var limit loginLimiter
-	now := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
-	if wait := limit.reserve("first@example.test", now, loginDailyLimit); wait != 0 {
-		t.Fatalf("first request delayed by %v", wait)
-	}
-	if wait := limit.reserve("first@example.test", now.Add(time.Second), loginDailyLimit); wait != 59*time.Second {
-		t.Fatalf("repeat request delay = %v", wait)
-	}
-	for n := 1; n < loginDailyLimit; n++ {
-		if wait := limit.reserve(fmt.Sprintf("test-%d@example.test", n), now, loginDailyLimit); wait != 0 {
-			t.Fatalf("request %d delayed by %v", n+1, wait)
-		}
-	}
-	if wait := limit.reserve("last@example.test", now, loginDailyLimit); wait != 12*time.Hour {
-		t.Fatalf("global quota delay = %v", wait)
-	}
-	if wait := limit.reserve("last@example.test", now.Add(12*time.Hour), loginDailyLimit); wait != 0 {
-		t.Fatalf("request after midnight UTC delayed by %v", wait)
+	for _, tc := range []struct {
+		name string
+		cap  int
+	}{{"new or pending", entryLoginDailyLimit}, {"member or root", loginDailyLimit}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var limit loginLimiter
+			now := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+			if wait := limit.reserve("first@example.test", now, tc.cap); wait != 0 {
+				t.Fatalf("first request delayed by %v", wait)
+			}
+			if wait := limit.reserve("first@example.test", now.Add(time.Second), tc.cap); wait != 59*time.Second {
+				t.Fatalf("repeat request delay = %v", wait)
+			}
+			for n := 1; n < tc.cap; n++ {
+				if wait := limit.reserve(fmt.Sprintf("test-%d@example.test", n), now, tc.cap); wait != 0 {
+					t.Fatalf("request %d delayed by %v", n+1, wait)
+				}
+			}
+			if wait := limit.reserve("last@example.test", now, tc.cap); wait != 12*time.Hour {
+				t.Fatalf("global quota delay = %v", wait)
+			}
+			if wait := limit.reserve("last@example.test", now.Add(12*time.Hour), tc.cap); wait != 0 {
+				t.Fatalf("request after midnight UTC delayed by %v", wait)
+			}
+		})
 	}
 }
 
