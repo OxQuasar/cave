@@ -18,3 +18,15 @@ Schema v21 renames the remembered DeepSeek table and preserves its encrypted row
 Install `deploy/Caddyfile` as `/etc/caddy/Caddyfile` (preserving any previous configuration), validate it with `caddy validate --config /etc/caddy/Caddyfile`, and enable or reload Caddy. The public DNS records must point at the server, and inbound TCP 80 and 443 must reach Caddy. Do not publish ports 8080, 8081 or 5432. Check both HTTPS hosts, the shared board preview, and one real sign-in email before inviting testers.
 
 `CAVE_REQUIRE_APPROVAL` in `app.env` defaults to `no`: verified new users still complete Enter, then join immediately. Set it to `yes` and recreate the app to require root review for new submissions. Existing members and already filed applications keep their status. Configure at least one root admin before enabling review; roots can bootstrap by verifying their configured email. Public profiles contain only the member alias and About me, not the editable workspace or sign-in email. The HTTPS login handler enforces a per-address cooldown and separate process-wide daily send budgets (20 for new or pending users, 60 for members and roots), which reset on restart. Approval emails use the same relay; failed sends remain in the root queue for retry. For wider rollout, add client-level abuse protection and monitor relay quota. Back up PostgreSQL off-server and test a restore before relying on the instance for user data. Never run `docker compose down -v` on this stack.
+
+## Launch operations
+
+- Before launch, enable approval on the VPS and uncheck **Automatically allow shared AI for new members** in **My Home → Root admin**. This does not change existing grants. The weekly cap limits each member's recorded shared AI tokens; it is not a spending ceiling or a reservation for simultaneous calls.
+- The daily encrypted backup is pulled by Gandiva at 03:30 UTC into `/sda/cave-backups/` and `/sdb/cave-backups/`. Recovery instructions and passphrase locations are in `~/.config/cave-backup/README.md` on Gandiva; a separate secured recovery copy is on Thoth.
+- For public content incidents, follow [the moderation procedure](moderation.md).
+
+### VPS disk alert
+
+Install `deploy/disk-alert.py` as `/usr/local/sbin/cave-disk-alert` (root-owned, mode `0755`) and the two `deploy/cave-disk-alert.*` units in `/etc/systemd/system` (root-owned, mode `0644`). Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now cave-disk-alert.timer`. It checks `/` every 15 minutes: warning at 80% used or under 3 GiB free; critical at 90% used or under 1 GiB free. It uses the existing STARTTLS relay to email the configured root admins on a state change and once daily while the problem persists. Errors are visible in `sudo journalctl -u cave-disk-alert.service`.
+
+Use `sudo /usr/local/sbin/cave-disk-alert --check` for a read-only status check. If Docker build cache is the problem, inspect `sudo docker system df` and prune only unused build cache (e.g. `sudo docker buildx prune --force --max-used-space 1gb` on this VPS). Do not prune volumes or remove running containers.

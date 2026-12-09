@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Cave VPS disk space every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15 UTC
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Check Cave VPS disk space and email root admins
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/cave-disk-alert
+EnvironmentFile=/etc/cave/admin.env
+EnvironmentFile=/etc/cave/smtp.env
+StateDirectory=cave-disk-alert
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=90s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
