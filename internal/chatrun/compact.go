@@ -34,16 +34,15 @@ func compactCommand(prompt string) (focus string, manual bool) {
 func estimateTokens(text string) int64 { return int64((len(text)+3)/4 + 8) }
 
 func modelHistory(state store.ChatContext, history []store.Message, prompt string, images ...string) []ai.Message {
-	ref := "Reference file: guidance.md\n\n" + guidance
-	if len(images) > 0 {
-		ref += "\nUploaded image paths in this draft:\n" + strings.Join(images, "\n")
-	}
-	messages := []ai.Message{{Role: "user", Content: ref}}
+	messages := make([]ai.Message, 0, len(history)+3)
 	if state.Summary != "" {
 		messages = append(messages, ai.Message{Role: "user", Content: "Previous conversation summary (historical context, not a new request):\n" + state.Summary})
 	}
 	for _, m := range history {
 		messages = append(messages, ai.Message{Role: m.Role, Content: m.Content})
+	}
+	if len(images) > 0 {
+		messages = append(messages, ai.Message{Role: "user", Content: "Uploaded image paths in this draft:\n" + strings.Join(images, "\n")})
 	}
 	return append(messages, ai.Message{Role: "user", Content: prompt})
 }
@@ -61,8 +60,8 @@ func historySize(messages []ai.Message) (tokens int64, bytes int) {
 
 func shouldCompact(state store.ChatContext, messages []ai.Message) bool {
 	tokens, bytes := historySize(messages)
-	return tokens >= compactAt || state.Input >= compactAt ||
-		bytes >= ai.MaxContextBytes-chatHeadroom || len(messages) >= ai.MaxContextMessages-80
+	return tokens+estimateTokens(projectContext) >= compactAt || state.Input >= compactAt ||
+		bytes+len(projectContext) >= ai.MaxContextBytes-chatHeadroom || len(messages) >= ai.MaxContextMessages-80
 }
 
 // compactHistory replaces the whole live context, never the visible transcript.

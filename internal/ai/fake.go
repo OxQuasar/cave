@@ -36,7 +36,7 @@ func (Fake) Turn(ctx context.Context, req Request) (Turn, error) {
 }
 
 func fakeUsage(req Request, turn Turn) *Usage {
-	in := len(req.System)
+	in := len(req.System) + len(req.ProjectContext)
 	for _, m := range req.Messages {
 		in += len(m.Content)
 	}

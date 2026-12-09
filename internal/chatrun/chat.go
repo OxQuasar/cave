@@ -27,6 +27,9 @@ const (
 //go:embed guidance.md
 var guidance string
 
+// Build the stable system-file block once, independent of the thread and draft.
+var projectContext = "<project_context>\n<file path=\"guidance.md\">\n" + guidance + "\n</file>\n</project_context>"
+
 type Service struct {
 	Store *store.Store
 	// Default serves members without their own credential; nil turns it off.
@@ -203,9 +206,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		peakInput = max(peakInput, usage.Input)
 		return s.recordUsage(ctx, stream, t, u.ID, source, usage)
 	}}
-	options := ai.RunOptions{Images: images, Page: assembled, Screenshot: screenshot, Activity: func(activity ai.Activity) error {
-		return stream.send("activity", activity)
-	}}
+	options := ai.RunOptions{
+		ProjectContext: projectContext, PromptCacheKey: t.ID,
+		Images: images, Page: assembled, Screenshot: screenshot,
+		Activity: func(activity ai.Activity) error { return stream.send("activity", activity) },
+	}
 	if query != "" {
 		options.WebSearch = func(ctx context.Context) ([]ai.WebResult, error) {
 			if err := s.Store.ReserveWebSearch(ctx, u.ID); err != nil {

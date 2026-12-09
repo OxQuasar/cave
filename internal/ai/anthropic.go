@@ -112,9 +112,16 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 	if len(req.Tools) > 0 {
 		params["tools"] = req.Tools
 	}
-	if req.System != "" {
-		// Tools precede the system prompt in the cached prefix.
-		params["system"] = []map[string]any{{"type": "text", "text": req.System, "cache_control": ephemeral}}
+	var system []map[string]any
+	// Like Nous, checkpoint the stable file block separately so changes in
+	// the instructions after it can still reuse it when the tool set is stable.
+	for _, text := range []string{req.ProjectContext, req.System} {
+		if text != "" {
+			system = append(system, map[string]any{"type": "text", "text": text, "cache_control": ephemeral})
+		}
+	}
+	if len(system) > 0 {
+		params["system"] = system
 	}
 	if p.Effort != "" {
 		params["output_config"] = map[string]string{"effort": p.Effort}

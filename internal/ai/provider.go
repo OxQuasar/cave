@@ -45,6 +45,8 @@ type Turn struct {
 // the tools on offer. OnText receives visible text deltas synchronously.
 type Request struct {
 	System          string
+	ProjectContext  string // Stable, trusted system file context; never part of Messages.
+	PromptCacheKey  string // Opaque per-chat routing key for OpenAI; not provider state.
 	Messages        []Message
 	Tools           []ToolDef
 	MaxOutput       int // Optional lower output limit; Codex does not accept it.

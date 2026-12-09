@@ -47,9 +47,11 @@ type Activity struct {
 var ErrSearchSkipped = errors.New("the AI did not run your requested web search")
 
 type RunOptions struct {
-	Images     []string
-	Page       *CommunityPage // Public components, never the viewer's private controls.
-	Screenshot *Screenshot
+	ProjectContext string
+	PromptCacheKey string
+	Images         []string
+	Page           *CommunityPage // Public components, never the viewer's private controls.
+	Screenshot     *Screenshot
 	// Bound to public keywords supplied by the user, not to model arguments.
 	WebSearch func(context.Context) ([]WebResult, error)
 	Activity  func(Activity) error
@@ -147,7 +149,10 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 			}
 			return streamErr
 		}
-		turn, err := provider.Turn(ctx, Request{System: system, Messages: messages, Tools: defs, OnText: emit, Screenshot: opts.Screenshot, screenshotIndex: len(history) - 1})
+		turn, err := provider.Turn(ctx, Request{
+			System: system, ProjectContext: opts.ProjectContext, PromptCacheKey: opts.PromptCacheKey,
+			Messages: messages, Tools: defs, OnText: emit, Screenshot: opts.Screenshot, screenshotIndex: len(history) - 1,
+		})
 		if streamErr != nil {
 			return "", streamErr
 		}

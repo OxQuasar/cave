@@ -60,6 +60,9 @@ func recordUsage(p Provider, usages *[]Usage) Provider {
 	})
 }
 
+const fixtureProjectContext = `<project_context><file path="guidance.md">Fixture guidance.</file></project_context>`
+const fixturePromptCacheKey = "11111111-2222-4333-8444-555555555555"
+
 func runDraft(t *testing.T, p Provider) (string, int, []string, error) {
 	t.Helper()
 	commits := 0
@@ -71,7 +74,7 @@ func runDraft(t *testing.T, p Provider) (string, int, []string, error) {
 			t.Fatalf("bad snapshot: %v", draft)
 		}
 		return nil
-	}, func(s string) error { deltas = append(deltas, s); return nil }, RunOptions{})
+	}, func(s string) error { deltas = append(deltas, s); return nil }, RunOptions{ProjectContext: fixtureProjectContext})
 	if files["index.html"] != "original" {
 		t.Fatal("run changed the caller's files")
 	}
@@ -86,12 +89,21 @@ func TestAnthropicFullRun(t *testing.T) {
 			r.Header.Get("Accept") != "text/event-stream" || data["model"] != "fixture" || data["max_tokens"] != float64(1000) || data["stream"] != true {
 			t.Error("wrong Anthropic headers or common options")
 		}
-		system := data["system"].([]any)[0].(map[string]any)
-		if !strings.Contains(system["text"].(string), "Cave webpage draft") || system["cache_control"] == nil ||
+		system := data["system"].([]any)
+		if len(system) != 2 {
+			t.Errorf("want two system blocks, got %v", system)
+			return
+		}
+		file, editor := system[0].(map[string]any), system[1].(map[string]any)
+		if file["text"] != fixtureProjectContext || file["cache_control"] == nil ||
+			!strings.Contains(editor["text"].(string), "Cave webpage draft") || editor["cache_control"] == nil ||
 			data["output_config"].(map[string]any)["effort"] != "medium" || data["thinking"] != nil || len(data["tools"].([]any)) != len(draftTools) {
 			t.Error("system prompt, cache marker, effort or tools missing")
 		}
 		messages := data["messages"].([]any)
+		if got, _ := json.Marshal(messages); strings.Contains(string(got), "Fixture guidance.") {
+			t.Error("project guidance leaked into messages")
+		}
 		last := messages[len(messages)-1].(map[string]any)["content"].([]any)
 		if last[len(last)-1].(map[string]any)["cache_control"] == nil {
 			t.Error("conversation is not cached through its newest block")
@@ -156,9 +168,31 @@ func TestOpenAIFullRun(t *testing.T) {
 				}
 				tools, _ := json.Marshal(body["tools"])
 				_, limit := body["max_output_tokens"]
-				_, instructions := body["instructions"]
-				if limit == codex || instructions != codex || r.Header.Get("ChatGPT-Account-ID") != account || !strings.Contains(string(tools), `"strict":false`) {
+				instructions, _ := body["instructions"].(string)
+				var sessionID string
+				if codex {
+					sessionID = fixturePromptCacheKey
+				}
+				if limit == codex || body["prompt_cache_key"] != fixturePromptCacheKey || r.Header.Get("session-id") != sessionID ||
+					r.Header.Get("ChatGPT-Account-ID") != account || !strings.Contains(string(tools), `"strict":false`) {
 					t.Error("invalid auth-specific options")
+				}
+				input := body["input"].([]any)
+				first := input[0].(map[string]any)
+				if codex {
+					if instructions != codexInstructions || first["role"] != "developer" || first["content"] != fixtureProjectContext+"\n\n"+draftPrompt {
+						t.Error("Codex instructions must be in the leading developer input")
+					}
+				} else if instructions != fixtureProjectContext+"\n\n"+draftPrompt || first["role"] != "user" {
+					t.Error("OpenAI instructions must be separate from message history")
+				}
+				inputJSON, _ := json.Marshal(input)
+				wantCount := 0
+				if codex {
+					wantCount = 1
+				}
+				if strings.Count(string(inputJSON), "Fixture guidance.") != wantCount {
+					t.Error("unexpected number of guidance copies in the OpenAI input")
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if requests.Add(1) == 1 {
@@ -171,9 +205,8 @@ func TestOpenAIFullRun(t *testing.T) {
 					sendFrames(w, fmt.Sprintf(`{"type":"response.completed","response":{"status":"completed","output":%s,"usage":{"input_tokens":500,"input_tokens_details":{"cached_tokens":400},"output_tokens":30}}}`, items))
 					return
 				}
-				input, _ := json.Marshal(body["input"])
-				s := string(input)
-				if !strings.Contains(s, `"type":"function_call_output"`) || !strings.Contains(s, `"call_id":"call_edit"`) || !strings.Contains(s, `"role":"developer"`) || strings.Contains(s, `"encrypted_content":"opaque"`) != codex {
+				s := string(inputJSON)
+				if !strings.Contains(s, `"type":"function_call_output"`) || !strings.Contains(s, `"call_id":"call_edit"`) || strings.Contains(s, `"role":"developer"`) != codex || strings.Contains(s, `"encrypted_content":"opaque"`) != codex {
 					t.Errorf("invalid stateless tool replay: %s", s)
 				}
 				sendFrames(w, `{"type":"response.output_text.delta","delta":"Done."}`,
@@ -186,7 +219,7 @@ func TestOpenAIFullRun(t *testing.T) {
 			text, err := Run(context.Background(), recordUsage(p, &usages), userHistory("edit this"), map[string]string{"index.html": "old"}, func(files map[string]string) error {
 				commits++
 				return nil
-			}, nil, RunOptions{})
+			}, nil, RunOptions{ProjectContext: fixtureProjectContext, PromptCacheKey: fixturePromptCacheKey})
 			want := []Usage{{Model: p.Model, Input: 500, CacheRead: 400, Output: 30}, {Model: p.Model, Input: 600, Output: 2}}
 			if err != nil || text != "Done." || commits != 1 || requests.Load() != 2 || len(usages) != 2 || usages[0] != want[0] || usages[1] != want[1] {
 				t.Fatalf("run: %q, commits=%d, requests=%d, usage=%+v, err=%v", text, commits, requests.Load(), usages, err)
@@ -333,6 +366,10 @@ func TestAnthropicCompatibleDeepSeek(t *testing.T) {
 			sendFrames(w, `{"error":{"message":"timed out waiting for generation"}}`)
 			return
 		}
+		system, _ := data["system"].([]any)
+		if len(system) != 2 || system[0].(map[string]any)["text"] != fixtureProjectContext {
+			t.Errorf("missing DeepSeek project context: %v", system)
+		}
 		sendFrames(w, `{"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}}}`,
 			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hi"}}`, antStop0,
 			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":40,"cache_read_input_tokens":2000,"output_tokens":3}}`, antMessageStop)
@@ -340,7 +377,7 @@ func TestAnthropicCompatibleDeepSeek(t *testing.T) {
 	defer srv.Close()
 	p := AnthropicCompatible(srv.URL+"/anthropic/", "ds-key", "deepseek-v4-pro", "disabled")
 	p.Client = srv.Client()
-	turn, err := p.Turn(context.Background(), Request{System: "s", Messages: userHistory("hello"), Tools: draftTools})
+	turn, err := p.Turn(context.Background(), Request{System: "s", ProjectContext: fixtureProjectContext, Messages: userHistory("hello"), Tools: draftTools})
 	if err != nil || turn.Text != "Hi" || turn.Usage == nil || *turn.Usage != (Usage{Model: "deepseek-v4-pro", Input: 2040, CacheRead: 2000, Output: 3}) {
 		t.Fatalf("turn = %+v, %v", turn, err)
 	}

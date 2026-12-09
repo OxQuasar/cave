@@ -51,8 +51,13 @@ func (p OpenAIProvider) Turn(ctx context.Context, req Request) (Turn, error) {
 		return Turn{}, errors.New("OpenAI provider requires a positive token limit")
 	}
 	header := http.Header{"Authorization": {"Bearer " + p.Key}}
-	if p.codex && p.codexAccount != "" {
-		header.Set("ChatGPT-Account-ID", p.codexAccount)
+	if p.codex {
+		if p.codexAccount != "" {
+			header.Set("ChatGPT-Account-ID", p.codexAccount)
+		}
+		if req.PromptCacheKey != "" {
+			header.Set("session-id", req.PromptCacheKey)
+		}
 	}
 	body, err := openStream(ctx, p.Client, p.URL, header, p.params(req))
 	if err != nil {
@@ -67,9 +72,14 @@ func (p OpenAIProvider) Turn(ctx context.Context, req Request) (Turn, error) {
 }
 
 func (p OpenAIProvider) params(req Request) map[string]any {
+	system := req.System
+	if req.ProjectContext != "" {
+		system = req.ProjectContext + "\n\n" + system
+	}
 	input := make([]any, 0, len(req.Messages)+1)
-	if req.System != "" {
-		input = append(input, map[string]any{"role": "developer", "content": req.System})
+	if p.codex && system != "" {
+		// Keep instructions in the cacheable input prefix on the OAuth endpoint.
+		input = append(input, map[string]any{"role": "developer", "content": system})
 	}
 	for i, m := range req.Messages {
 		switch {
@@ -103,6 +113,12 @@ func (p OpenAIProvider) params(req Request) map[string]any {
 		params["include"] = []string{"reasoning.encrypted_content"}
 	} else {
 		params["max_output_tokens"] = outputLimit(p.MaxTokens, req.MaxOutput)
+		if system != "" {
+			params["instructions"] = system
+		}
+	}
+	if req.PromptCacheKey != "" {
+		params["prompt_cache_key"] = req.PromptCacheKey
 	}
 	if p.Effort != "" {
 		params["reasoning"] = map[string]string{"effort": p.Effort}

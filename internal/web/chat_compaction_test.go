@@ -50,6 +50,7 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 	}
 
 	const summary = "Build the design; retain the original layout."
+	const guide = `<file path="guidance.md">`
 	var summaries, edits int
 	var summaryFailure string
 	wantFocus, wantSummary, wantOriginal := false, false, true
@@ -62,7 +63,7 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 		modelInput := text.String()
 		if len(req.Tools) == 0 {
 			summaries++
-			if req.Screenshot != nil || req.MaxOutput == 0 || strings.Contains(modelInput, "Reference file: guidance.md") {
+			if req.Screenshot != nil || req.MaxOutput == 0 || req.ProjectContext != "" || strings.Contains(modelInput, guide) {
 				t.Error("compaction received editing-only capabilities or reference files")
 			}
 			if strings.Contains(modelInput, "Keep the layout") != wantFocus || strings.Contains(modelInput, "Original design instruction") != wantOriginal || strings.Contains(modelInput, summary) != wantSummary || strings.Contains(modelInput, "Automatic next prompt") {
@@ -77,7 +78,10 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 			return ai.Turn{Text: summary, Usage: &ai.Usage{Input: 200, Output: 12}}, nil
 		}
 		edits++
-		if !strings.Contains(modelInput, "Reference file: guidance.md") || strings.Contains(modelInput, summary) != wantSummary || strings.Contains(modelInput, "Original design instruction") != wantOriginal || strings.Contains(modelInput, "/fullcompact") {
+		if strings.Count(req.ProjectContext, guide) != 1 || !strings.Contains(req.ProjectContext, "cave.data.list") || req.PromptCacheKey != thread.ID {
+			t.Error("missing stable system file context or per-chat cache key")
+		}
+		if strings.Contains(modelInput, guide) || strings.Contains(modelInput, summary) != wantSummary || strings.Contains(modelInput, "Original design instruction") != wantOriginal || strings.Contains(modelInput, "/fullcompact") {
 			t.Errorf("wrong editing context: %q", modelInput)
 		}
 		return ai.Turn{Text: "Fixture reply", Usage: &ai.Usage{Input: input, Output: 3}}, nil
