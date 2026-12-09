@@ -15,8 +15,14 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30} {
 			version := i + 1
+			if version == pageBodySchemaVersion {
+				if err := migratePageBodies(ctx, tx); err != nil {
+					return err
+				}
+				continue
+			}
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
 				return err
@@ -33,7 +39,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 				return err
 			}
 		}
-		return migratePageBodies(ctx, tx)
+		return nil
 	})
 }
 
@@ -470,4 +476,9 @@ var schemaV27 = []string{
 var schemaV28 = []string{
 	// Retain the thread key for token accounting after deleting its transcript.
 	`ALTER TABLE threads ADD COLUMN deleted boolean NOT NULL DEFAULT false`,
+}
+
+var schemaV30 = []string{
+	// Rows from before v30 have no run boundary; don't guess one from timestamps.
+	`ALTER TABLE ai_usage ADD COLUMN run_new_tokens bigint CHECK (run_new_tokens >= 0)`,
 }

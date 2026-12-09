@@ -557,6 +557,7 @@ def sse_events(reply):
 def run_chat(app, preview, thread, page_id, prompt):
     revision, body = None, None
     text_seen, usage_seen, apply_seen, done = False, False, False, False
+    cum_new = 0
     with app.open(thread + "/run", payload={"prompt": prompt}) as reply:
         check(reply.headers.get_content_type() == "text/event-stream", "chat did not return SSE")
         for event, raw in sse_events(reply):
@@ -570,7 +571,10 @@ def run_chat(app, preview, thread, page_id, prompt):
                 text = data.get("text")
                 text_seen |= isinstance(text, str) and bool(text)
             elif event == "usage":
-                usage_seen |= all(isinstance(data.get(k), int) and data[k] > 0 for k in ("input", "output", "thread_input", "thread_output"))
+                check(all(isinstance(data.get(k), int) and data[k] >= 0 for k in ("input", "cached", "cum_new")), "invalid usage counts")
+                cum_new += data["input"] - data["cached"]
+                check(data["cum_new"] == cum_new, "cumnew did not add up across this send's model calls")
+                usage_seen = True
             elif event == "activity":
                 apply_seen |= data.get("tool") == "apply" and data.get("state") == "start"
             elif event == "preview_updated":

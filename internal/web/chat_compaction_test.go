@@ -75,7 +75,7 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 			case "refusal":
 				return ai.Turn{Text: "I cannot summarize this conversation.", Refused: true, Usage: &ai.Usage{Input: 200, Output: 9}}, nil
 			}
-			return ai.Turn{Text: summary, Usage: &ai.Usage{Input: 200, Output: 12}}, nil
+			return ai.Turn{Text: summary, Usage: &ai.Usage{Input: 200, CacheRead: 50, CacheWrite: 100, Output: 12}}, nil
 		}
 		edits++
 		if strings.Count(req.ProjectContext, guide) != 1 || !strings.Contains(req.ProjectContext, "cave.data.list") || req.PromptCacheKey != thread.ID {
@@ -131,12 +131,14 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 		t.Fatalf("already compacted chat billed for another summary: %s", stream)
 	}
 	wantFocus, wantSummary, wantOriginal = false, true, false
-	if stream := send("After manual"); strings.Contains(stream, "event: compaction") || edits != 2 {
-		t.Fatalf("first continuation did not use the checkpoint: %s", stream)
+	if stream := send("After manual"); strings.Contains(stream, "event: compaction") || edits != 2 ||
+		!strings.Contains(stream, `{"input":200000,"cached":0,"cum_new":200000}`) {
+		t.Fatalf("first continuation did not use the checkpoint and reset cumnew: %s", stream)
 	}
 	input = 300
-	if stream := send("Automatic next prompt"); !strings.Contains(stream, `{"state":"done"}`) || !strings.Contains(stream, "event: ready") || edits != 3 || summaries != 4 {
-		t.Fatalf("automatic compaction did not continue the same send: %s", stream)
+	if stream := send("Automatic next prompt"); !strings.Contains(stream, `{"state":"done"}`) || !strings.Contains(stream, "event: ready") || edits != 3 || summaries != 4 ||
+		!strings.Contains(stream, `{"input":200,"cached":50,"cum_new":150}`) || !strings.Contains(stream, `{"input":300,"cached":0,"cum_new":450}`) {
+		t.Fatalf("automatic compaction and the follow-up call did not share one cumnew counter: %s", stream)
 	}
 	if got := contextState(); got.SummarizedThrough <= checkpoint.SummarizedThrough || got.Input != 300 {
 		t.Fatalf("automatic checkpoint or post-compaction token measurement not installed: %+v", got)

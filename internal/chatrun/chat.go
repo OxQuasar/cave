@@ -90,8 +90,12 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	stream := eventStream{w: w, controller: http.NewResponseController(w)}
+	var cumNew int64
 	metered := meter{Provider: provider, record: func(usage ai.Usage) error {
-		return s.recordUsage(ctx, stream, t, u.ID, source, usage)
+		// Usage.Input includes both cache reads and cache writes; only reads
+		// are excluded from Nous's per-send fresh input counter.
+		cumNew += max(0, usage.Input-usage.CacheRead)
+		return s.recordUsage(ctx, stream, t, u.ID, source, usage, cumNew)
 	}}
 	compacted := false
 	if manual || more || shouldCompact(state, modelHistory(state, history, prompt)) {
@@ -201,7 +205,7 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 	var peakInput int64
 	runMeter := meter{Provider: provider, record: func(usage ai.Usage) error {
 		peakInput = max(peakInput, usage.Input)
-		return s.recordUsage(ctx, stream, t, u.ID, source, usage)
+		return metered.record(usage)
 	}}
 	options := ai.RunOptions{
 		ProjectContext: projectContext, PromptCacheKey: t.ID,
@@ -278,26 +282,21 @@ func (m meter) Turn(ctx context.Context, req ai.Request) (ai.Turn, error) {
 }
 
 type usageEvent struct {
-	Input        int64 `json:"input"`
-	Cached       int64 `json:"cached"`
-	Output       int64 `json:"output"`
-	ThreadInput  int64 `json:"thread_input"`
-	ThreadOutput int64 `json:"thread_output"`
+	Input  int64 `json:"input"`
+	Cached int64 `json:"cached"`
+	CumNew int64 `json:"cum_new"`
 }
 
 // recordUsage logs a call even if the client left; tokens were spent either way.
-func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage) error {
+func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage, cumNew int64) error {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, Output: usage.Output}
+	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, CumNew: cumNew}
 	err := s.Store.RecordUsage(save, t.ID, userID, store.AIUsage{Source: source, Model: usage.Model,
-		Input: usage.Input, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output})
+		Input: usage.Input, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output, RunNew: &cumNew})
 	if err != nil {
 		s.logger().Warn("AI usage was not recorded", "thread", t.ID, "source", source, "error", err)
 		return err
-	}
-	if totals, err := s.Store.ThreadUsage(save, t.ID); err == nil {
-		event.ThreadInput, event.ThreadOutput = totals.Input, totals.Output
 	}
 	if ctx.Err() == nil {
 		_ = stream.send("usage", event)

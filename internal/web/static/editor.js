@@ -150,8 +150,10 @@ function editor() {
             this.watchAgent();
         },
         readChatPanel(panel) {
-            const [calls, input, cached, output, threadInput, threadOutput] = (panel?.dataset.usage || "").split(" ").map(count);
-            this.usage = calls ? { input, cached, output, threadInput, threadOutput } : null;
+            const [calls, input, cached, cumNew] = (panel?.dataset.usage || "").split(" ");
+            this.usage = count(calls) ? {
+                input: count(input), cached: count(cached), cumNew: cumNew === "-" ? null : count(cumNew),
+            } : null;
             transcript = panel?.querySelector("[data-chat-transcript]");
         },
         get chatLocked() { return this.busy || this.loadingChat; },
@@ -335,13 +337,13 @@ function editor() {
                 this.pairBusy = false;
             }
         },
-        // Like the nous status bar: the newest call's context, then chat totals.
         get usageLine() {
             const u = this.usage;
             if (!u) return "";
-            const [i, c, o, ti, to] = [u.input, u.cached, u.output, u.threadInput, u.threadOutput].map(tokenCount);
-            return uiText(`${i} in [${c} cached] · ${o} out · chat ${ti} in / ${to} out`,
-                `输入 ${i} [缓存 ${c}] · 输出 ${o} · 本对话 输入 ${ti} / 输出 ${to}`);
+            const [input, cached] = [u.input, u.cached].map(tokenCount);
+            const cumNew = u.cumNew === null ? "—" : tokenCount(u.cumNew);
+            return uiText(`${input} in [${cached} cached, ${cumNew} cumnew]`,
+                `${input} 输入 [${cached} 缓存, ${cumNew} 本轮累计未缓存]`);
         },
         get activityLine() {
             return this.activity || (this.busy ? uiText("Thinking…", "思考中…") : uiText("Idle", "空闲"));
@@ -467,14 +469,7 @@ function editor() {
                         }
                         case "usage": {
                             const u = JSON.parse(json);
-                            const previous = this.usage || { threadInput: 0, threadOutput: 0 };
-                            const [input, cached, output] = [u.input, u.cached, u.output].map(count);
-                            // Totals are absent if the server couldn't record the call.
-                            this.usage = {
-                                input, cached, output,
-                                threadInput: count(u.thread_input) || previous.threadInput + input,
-                                threadOutput: count(u.thread_output) || previous.threadOutput + output,
-                            };
+                            this.usage = { input: count(u.input), cached: count(u.cached), cumNew: count(u.cum_new) };
                             break;
                         }
                         case "text_delta": {

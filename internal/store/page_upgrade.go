@@ -9,12 +9,13 @@ import (
 	"github.com/OxQuasar/cave/internal/draft"
 )
 
+const pageBodySchemaVersion = 29
+
 // Translate all snapshots atomically, preserving IDs, image references, draft
 // bases and pinned proposals. Migrate already holds the schema advisory lock.
 func migratePageBodies(ctx context.Context, tx *sql.Tx) error {
-	const version = 29
 	var applied bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil || applied {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version=$1)`, pageBodySchemaVersion).Scan(&applied); err != nil || applied {
 		return err
 	}
 	var after string
@@ -69,7 +70,7 @@ func migratePageBodies(ctx context.Context, tx *sql.Tx) error {
 		) ON CONFLICT (page_id,user_id,turn_id,kind) DO NOTHING`); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES ($1)`, version)
+	_, err := tx.ExecContext(ctx, `INSERT INTO cave_schema_migrations(version) VALUES ($1)`, pageBodySchemaVersion)
 	return err
 }
 

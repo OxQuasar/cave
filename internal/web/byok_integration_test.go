@@ -157,13 +157,14 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	}
 	chat("", 412)
 	if body := chat(selection, 200); !strings.Contains(body, "Fixture reply") || !strings.Contains(body, "event: done") ||
-		!strings.Contains(body, `event: usage`+"\n"+`data: {"input":1200,"cached":800,"output":7,"thread_input":1200,"thread_output":7}`) {
+		!strings.Contains(body, `event: usage`+"\n"+`data: {"input":1200,"cached":800,"cum_new":400}`) {
 		t.Fatal("OpenAI reply or its usage did not stream to the client")
 	}
-	if usage, err := st.ThreadUsage(ctx, thread.ID); err != nil || usage != (store.ThreadUsage{Calls: 1, LastInput: 1200, LastCached: 800, LastOutput: 7, Input: 1200, Output: 7}) {
+	if usage, err := st.ThreadUsage(ctx, thread.ID); err != nil || usage.Calls != 1 || usage.Input != 1200 || usage.Output != 7 ||
+		usage.LastRunNew == nil || *usage.LastRunNew != 400 {
 		t.Fatalf("usage was not recorded for the thread: %+v, %v", usage, err)
 	}
-	if home := request("GET", personalPath, "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 7 1200 7"`) {
+	if home := request("GET", personalPath, "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 400"`) {
 		t.Fatal("homepage chat does not show the recorded usage")
 	}
 	if body := chat(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
