@@ -12,6 +12,11 @@ const (
 	DeepSeekBaseURL      = "https://api.deepseek.com/anthropic"
 	anthropicMessagesURL = "https://api.anthropic.com/v1/messages"
 	anthropicVersion     = "2023-06-01"
+
+	anthropicCacheTTL = "1h"
+	// Empty omits ttl and leaves cache lifetime to the endpoint. DeepSeek
+	// manages its cache automatically and ignores Anthropic cache controls.
+	anthropicCompatibleCacheTTL = ""
 )
 
 // AnthropicProvider speaks the Anthropic Messages API with an API key.
@@ -32,13 +37,16 @@ var _ Provider = AnthropicProvider{}
 
 // Anthropic uses an API key from the Claude Console.
 func Anthropic(key string) AnthropicProvider {
-	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, MaxTokens: 32000, cacheTTL: "1h"}.With(AnthropicModels[0])
+	return AnthropicProvider{URL: anthropicMessagesURL, Key: key, MaxTokens: 32000, cacheTTL: anthropicCacheTTL}.With(AnthropicModels[0])
 }
 
 // AnthropicCompatible targets another vendor's Messages endpoint by base URL,
 // as nous does, e.g. DeepSeek at https://api.deepseek.com/anthropic.
 func AnthropicCompatible(baseURL, key, model, thinking string) AnthropicProvider {
-	return AnthropicProvider{URL: strings.TrimSuffix(baseURL, "/") + "/v1/messages", Key: key, Model: model, MaxTokens: 32000, Thinking: thinking}
+	return AnthropicProvider{
+		URL: strings.TrimSuffix(baseURL, "/") + "/v1/messages", Key: key, Model: model,
+		MaxTokens: 32000, Thinking: thinking, cacheTTL: anthropicCompatibleCacheTTL,
+	}
 }
 
 func (p AnthropicProvider) Turn(ctx context.Context, req Request) (Turn, error) {
