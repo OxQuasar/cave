@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21} {
 			version := i + 1
 			var applied bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cave_schema_migrations WHERE version = $1)`, version).Scan(&applied); err != nil {
@@ -412,4 +412,13 @@ var schemaV20 = []string{
 		version uuid NOT NULL DEFAULT gen_random_uuid(),
 		ciphertext bytea NOT NULL
 	)`,
+}
+
+var schemaV21 = []string{
+	`ALTER TABLE remembered_deepseek_keys RENAME TO remembered_ai_credentials`,
+	`ALTER TABLE remembered_ai_credentials
+		ADD COLUMN kind text NOT NULL DEFAULT 'deepseek-key' CHECK (kind IN ('openai-key', 'anthropic-key', 'deepseek-key', 'codex')),
+		ADD COLUMN expires_at timestamptz,
+		ADD CHECK ((kind = 'codex') = (expires_at IS NOT NULL))`,
+	`ALTER TABLE remembered_ai_credentials ALTER COLUMN kind DROP DEFAULT`,
 }

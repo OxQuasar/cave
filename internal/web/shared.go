@@ -29,7 +29,7 @@ type SharedAI struct {
 }
 
 // chatSelection resolves the provider a member's chat would use now: session
-// credential, remembered key, shared account if granted, then the default.
+// credential, remembered credential, shared account if granted, then the default.
 // X-Cave-AI-Selection prevents a stale tab from switching providers silently.
 func (a *app) chatSelection(ctx context.Context, s sessionInfo, u store.User) (aiCredential, string, error) {
 	c, selection, err := a.ownChatSelection(ctx, s, u)

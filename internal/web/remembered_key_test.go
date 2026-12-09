@@ -3,7 +3,9 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,23 +23,30 @@ func TestRememberedKeyCipher(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "sk-fixture"
-	encrypted := c.seal("owner", key)
-	if bytes.Equal(encrypted, c.seal("owner", key)) || bytes.Contains(encrypted, []byte(key)) {
+	encrypted := c.seal("owner", openAIKey, key)
+	if bytes.Equal(encrypted, c.seal("owner", openAIKey, key)) || bytes.Contains(encrypted, []byte(key)) {
 		t.Fatal("expected randomized ciphertext, not the API key")
 	}
-	if got, err := c.open("owner", encrypted); got != key || err != nil {
+	if got, err := c.open("owner", openAIKey, encrypted); got != key || err != nil {
 		t.Fatal("could not decrypt owner's key")
 	}
-	if _, err := c.open("other", encrypted); err == nil {
+	if _, err := c.open("other", openAIKey, encrypted); err == nil {
 		t.Fatal("another member's ciphertext was accepted")
 	}
+	if _, err := c.open("owner", anthropicKey, encrypted); err == nil {
+		t.Fatal("ciphertext for another provider was accepted")
+	}
 	encrypted[len(encrypted)-1] ^= 1
-	if _, err := c.open("owner", encrypted); err == nil {
+	if _, err := c.open("owner", openAIKey, encrypted); err == nil {
 		t.Fatal("modified ciphertext was accepted")
+	}
+	legacy := c.aead.Seal(nil, nil, []byte(key), []byte("cave:remembered-deepseek:v1:owner"))
+	if got, err := c.open("owner", deepSeekKey, legacy); got != key || err != nil {
+		t.Fatal("could not read an existing DeepSeek key")
 	}
 }
 
-func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
+func TestRememberedCredentialsPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const email = "owner@example.test"
 	const otherEmail = "other@example.test"
@@ -64,6 +73,13 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 	const keyPath = personalPath + "/deepseek-key"
 	const key = "sk-remember-fixture-not-for-output"
 	const savedLabel = "Your DeepSeek API key is saved to your account."
+	const openKey, antKey = "sk-proj-remember-fixture", "sk-ant-api03-remember-fixture"
+	codexExpiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	codexJWT := func(exp time.Time) string {
+		payload := fmt.Sprintf(`{"exp":%d,"https://api.openai.com/auth":{"chatgpt_account_id":"codex-test-account"}}`, exp.Unix())
+		return "fixture." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".signature"
+	}
+	codex := codexJWT(codexExpiry)
 	c, err := NewRememberedKeyCipher(strings.Repeat("ab", 32))
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +115,14 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != status || strings.Contains(w.Body.String()+w.Header().Get("Set-Cookie")+w.Header().Get("Location"), key) {
-			t.Fatalf("%s %s: got HTTP %d, want %d, or key was exposed", method, path, w.Code, status)
+		if w.Code != status {
+			t.Fatalf("%s %s: got HTTP %d, want %d", method, path, w.Code, status)
+		}
+		response := w.Body.String() + w.Header().Get("Set-Cookie") + w.Header().Get("Location")
+		for _, secret := range []string{key, openKey, antKey, codex} {
+			if strings.Contains(response, secret) {
+				t.Fatalf("%s %s exposed the credential", method, path)
+			}
 		}
 		return w.Body.String()
 	}
@@ -108,7 +130,7 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 	first, firstHash, u := login(email)
 	other, otherHash, otherUser := login(otherEmail)
 	form := url.Values{"deepseek_key": {key}, "remember": {"yes"}}
-	if settings := get(first); !strings.Contains(settings, `name="remember" value="yes"`) || strings.Contains(settings, " checked") {
+	if settings := get(first); strings.Count(settings, `name="remember" value="yes"`) != 4 || strings.Contains(settings, " checked") {
 		t.Fatal("remember option is missing or checked by default")
 	}
 	request("", "POST", keyPath, form, 401)
@@ -116,15 +138,16 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 	if !strings.Contains(get(first), savedLabel) || strings.Contains(get(other), savedLabel) {
 		t.Fatal("remembered key visibility is incorrect")
 	}
-	version, err := st.RememberedDeepSeekVersion(ctx, u.ID)
-	if err != nil || version == "" {
-		t.Fatal("no saved key version", err)
+	info, err := st.RememberedCredential(ctx, u.ID)
+	if err != nil || info.Version == "" || info.Kind != string(deepSeekKey) || !info.ExpiresAt.IsZero() {
+		t.Fatal("wrong saved DeepSeek credential metadata", err)
 	}
-	stored, err := st.RememberedDeepSeekKey(ctx, u.ID, version, firstHash, time.Now().UTC())
-	if err != nil || bytes.Contains(stored, []byte(key)) {
+	version := info.Version
+	_, stored, err := st.RememberedCiphertext(ctx, u.ID, version, firstHash, time.Now().UTC())
+	if err != nil || len(stored) == 0 || bytes.Contains(stored, []byte(key)) {
 		t.Fatal("key wasn't stored encrypted", err)
 	}
-	if _, err := st.RememberedDeepSeekKey(ctx, u.ID, version, otherHash, time.Now().UTC()); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := st.RememberedCiphertext(ctx, u.ID, version, otherHash, time.Now().UTC()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("a different member's session could retrieve ciphertext", err)
 	}
 	request(first, "POST", "/logout", nil, 303)
@@ -177,10 +200,10 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 		t.Fatal("removing another member's own key affected this key")
 	}
 	request(second, "POST", openAIKeyPath, url.Values{"api_key": {"sk-proj-override-fixture"}}, 303)
-	if settings := get(second); !strings.Contains(settings, "another credential is active") || !strings.Contains(settings, `action="`+keyPath+`/remove"`) {
+	if settings := get(second); !strings.Contains(settings, "another credential is active") || !strings.Contains(settings, `action="`+keyPath+`/remove"`) || !strings.Contains(settings, `name="saved_version" value="`+version+`"`) {
 		t.Fatal("the saved key cannot be removed while a session credential overrides it")
 	}
-	request(second, "POST", keyPath+"/remove", nil, 303)
+	request(second, "POST", keyPath+"/remove", url.Values{"saved_version": {version}}, 303)
 	copy(s.hash[:], secondHash)
 	if _, _, err := a.turnCredential(ctx, s, u.ID, selection); !errors.Is(err, ai.ErrCredentialChanged) {
 		t.Fatal("removed key was still usable", err)
@@ -194,7 +217,66 @@ func TestRememberedDeepSeekPostgreSQL(t *testing.T) {
 	if !strings.Contains(get(second), "Your DeepSeek API key is set for this session.") {
 		t.Fatal("unchecked replacement did not become session-only")
 	}
-	if remaining, err := st.RememberedDeepSeekVersion(context.Background(), u.ID); err != nil || remaining != "" {
+	if remaining, err := st.RememberedCredential(ctx, u.ID); err != nil || remaining.Version != "" {
 		t.Fatal("unchecked replacement left a saved key", err)
+	}
+
+	request(second, "POST", codexTokenPath, url.Values{"codex_token": {"refresh-token-fixture"}, "remember": {"yes"}}, 400)
+	request(second, "POST", codexTokenPath, url.Values{"codex_token": {codexJWT(time.Now().UTC().Add(-time.Minute))}, "remember": {"yes"}}, 400)
+	for _, tc := range []struct {
+		kind                       credentialKind
+		path, field, secret, label string
+		expiry                     time.Time
+	}{
+		{openAIKey, openAIKeyPath, "api_key", openKey, "OpenAI API key", time.Time{}},
+		{anthropicKey, anthropicKeyPath, "anthropic_key", antKey, "Anthropic API key", time.Time{}},
+		{codexToken, codexTokenPath, "codex_token", codex, "Codex access token", codexExpiry},
+	} {
+		request(second, "POST", tc.path, url.Values{tc.field: {tc.secret}, "remember": {"yes"}}, 303)
+		info, err := st.RememberedCredential(ctx, u.ID)
+		if err != nil || info.Kind != string(tc.kind) || !info.ExpiresAt.Equal(tc.expiry) || info.Version == "" {
+			t.Fatalf("%s: wrong remembered credential info: %v", tc.kind, err)
+		}
+		if _, _, err := a.turnCredential(ctx, s, u.ID, selection); !errors.Is(err, ai.ErrCredentialChanged) {
+			t.Fatalf("%s: replaced credential remained usable: %v", tc.kind, err)
+		}
+		selection = rememberedSelectionPrefix + info.Version
+		h = New(st, config)
+		if settings := get(second); !strings.Contains(settings, "Your "+tc.label+" is saved to your account.") {
+			t.Fatalf("%s: saved label missing after restart", tc.kind)
+		}
+		got, current, err := a.turnCredential(ctx, s, u.ID, selection)
+		if err != nil || got.value != tc.secret || got.kind != tc.kind || current != selection {
+			t.Fatalf("%s: saved credential did not resolve: %v", tc.kind, err)
+		}
+		if tc.kind == codexToken && (got.account != "codex-test-account" || !got.expires.Equal(codexExpiry)) {
+			t.Fatal("saved Codex claims were not recovered for the model call")
+		}
+	}
+	request(second, "POST", anthropicKeyPath+"/remove", nil, 303)
+	request(second, "POST", codexTokenPath+"/remove", nil, 303) // Stale session-only form.
+	request(second, "POST", codexTokenPath+"/remove", url.Values{"saved_version": {version}}, 409)
+	if _, _, err := a.turnCredential(ctx, s, u.ID, selection); err != nil {
+		t.Fatal("a stale or unrelated removal affected the remembered token", err)
+	}
+
+	past := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	if err := st.SetRememberedCredential(ctx, u.ID, string(codexToken), past, c.seal(u.ID, codexToken, codexJWT(past))); err != nil {
+		t.Fatal(err)
+	}
+	info, err = st.RememberedCredential(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection = rememberedSelectionPrefix + info.Version
+	if settings := get(second); !strings.Contains(settings, "Your Codex access token expired.") || !strings.Contains(settings, `action="`+codexTokenPath+`/remove"`) || strings.Contains(settings, `name="model"`) {
+		t.Fatal("expired saved token is not shown as expired and removable")
+	}
+	if _, _, err := a.turnCredential(ctx, s, u.ID, selection); !errors.Is(err, ai.ErrCredentialChanged) {
+		t.Fatal("expired saved token was still usable", err)
+	}
+	request(second, "POST", codexTokenPath+"/remove", url.Values{"saved_version": {info.Version}}, 303)
+	if info, err := st.RememberedCredential(ctx, u.ID); err != nil || info.Version != "" {
+		t.Fatal("removal left a saved Codex token", err)
 	}
 }

@@ -11,6 +11,7 @@ const chatErrorsZh = new Map([
     ["A run is active or the draft changed. Reload the editor and try again.", "已有任务正在运行，或草稿已变更。请重新载入编辑器后再试。"],
     ["The run timed out. Any saved changes are still in your draft.", "任务已超时。已保存的修改仍保留在草稿中。"],
     ["Chat could not finish. Any saved changes are still in your draft.", "对话意外中断。已保存的修改仍保留在草稿中。"],
+    ["Your saved AI credential could not be read. Replace or remove it in AI settings.", "无法读取已保存的 AI 凭据。请在 AI 设置中更换或移除。"],
     ["Your AI credential changed or expired. Reload and check AI settings on your homepage.", "AI 凭据已变更或过期。请重新载入页面并检查主页的 AI 设置。"],
     ["The AI provider rejected your API key or token. Check AI settings on your homepage.", "AI 服务拒绝了当前 API 密钥或令牌。请检查主页的 AI 设置。"],
     ["The AI provider rejected the request. Check your plan or API usage limits before trying again.", "AI 服务拒绝了请求。请检查套餐或 API 用量限制后再试。"],

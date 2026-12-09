@@ -140,7 +140,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if shared != nil {
 		sharedName = shared.Name
 	}
-	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedName, "require_approval", approvalMode, "remember_deepseek_keys", rememberedKeys != nil)
+	log.Info("Cave listening", "app", appURL, "preview", previewURL, "ai", aiProfile, "shared_ai", sharedName, "require_approval", approvalMode, "remember_ai_credentials", rememberedKeys != nil)
 	var serveErr error
 	select {
 	case <-ctx.Done():

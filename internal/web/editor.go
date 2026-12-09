@@ -54,23 +54,42 @@ type aiStatus struct {
 	Model                         string     // The model chat uses with this credential.
 	ModelOptions                  []ai.Model // Models the member may switch between; none for the shared account.
 	SharedUsed, SharedCap         int64      // Shared tokens this week and the cap (0 = none).
-	CanRememberDeepSeek           bool
-	UsingRememberedDeepSeek       bool
-	HasRememberedDeepSeek         bool // Also set when a session credential takes priority.
+	CanRemember, UsingRemembered  bool
+	RememberedKind                credentialKind // Also set when a session credential takes priority.
+	RememberedVersion             string
+}
+
+func (v aiStatus) RememberedIs(kind string) bool { return string(v.RememberedKind) == kind }
+
+func (v aiStatus) RememberedLabel(lang language) string {
+	switch v.RememberedKind {
+	case openAIKey:
+		return lang.T("OpenAI API key", "OpenAI API 密钥")
+	case anthropicKey:
+		return lang.T("Anthropic API key", "Anthropic API 密钥")
+	case deepSeekKey:
+		return lang.T("DeepSeek API key", "DeepSeek API 密钥")
+	case codexToken:
+		return lang.T("Codex access token", "Codex 访问令牌")
+	}
+	return ""
 }
 
 // SharedCapReached reports a used-up weekly shared-account cap.
 func (v aiStatus) SharedCapReached() bool { return v.SharedCap > 0 && v.SharedUsed >= v.SharedCap }
 
-func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential) (aiStatus, error) {
-	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile, CanRememberDeepSeek: a.config.RememberedKeys != nil,
-		UsingRememberedDeepSeek: c.remembered, HasRememberedDeepSeek: c.remembered}
-	if !c.remembered && c.kind != "" && c.kind != sharedAccount {
-		version, err := a.store.RememberedDeepSeekVersion(ctx, u.ID)
+func (a *app) aiStatus(ctx context.Context, u store.User, c aiCredential, selection string) (aiStatus, error) {
+	s := aiStatus{AIKind: c.status(), AIProfile: a.config.DefaultAIProfile,
+		CanRemember: a.config.RememberedKeys != nil, UsingRemembered: c.remembered}
+	if c.remembered {
+		s.RememberedKind = c.kind
+		s.RememberedVersion = strings.TrimPrefix(selection, rememberedSelectionPrefix)
+	} else if c.kind != "" && c.kind != sharedAccount {
+		info, err := a.store.RememberedCredential(ctx, u.ID)
 		if err != nil {
 			return s, err
 		}
-		s.HasRememberedDeepSeek = version != ""
+		s.RememberedKind, s.RememberedVersion = credentialKind(info.Kind), info.Version
 	}
 	if a.config.Shared != nil {
 		s.SharedName = a.config.Shared.Name
@@ -196,10 +215,10 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	credential, _, err := a.chatSelection(r.Context(), requestSession(r), u)
+	credential, selection, err := a.chatSelection(r.Context(), requestSession(r), u)
 	var status aiStatus
 	if err == nil {
-		status, err = a.aiStatus(r.Context(), u, credential)
+		status, err = a.aiStatus(r.Context(), u, credential, selection)
 	}
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
@@ -314,7 +333,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if err != nil {
 		return editorView{}, err
 	}
-	status, err := a.aiStatus(ctx, u, credential)
+	status, err := a.aiStatus(ctx, u, credential, selection)
 	if err != nil {
 		return editorView{}, err
 	}
@@ -478,8 +497,12 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
 		return
 	}
+	if credential.expired() {
+		http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
+		return
+	}
 	if credential.remembered && a.config.RememberedKeys == nil {
-		http.Error(w, requestLanguage(r).T("Your saved DeepSeek key is unavailable. Remove it in AI settings or contact the server admin.", "已保存的 DeepSeek 密钥不可用。请在 AI 设置中移除，或联系站点管理员。"), http.StatusPreconditionFailed)
+		http.Error(w, requestLanguage(r).T("Your saved AI credential is unavailable. Remove it in AI settings or contact the server admin.", "已保存的 AI 凭据不可用。请在 AI 设置中移除，或联系站点管理员。"), http.StatusPreconditionFailed)
 		return
 	}
 	// Edits to an out-of-date draft could never be submitted or applied.
@@ -497,10 +520,6 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	var provider ai.Provider
-	if credential.kind == codexToken && credential.value == "" {
-		http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
-		return
-	}
 	if credential.kind != "" {
 		model, err := a.modelFor(r.Context(), u.ID, credential.kind)
 		if err != nil {

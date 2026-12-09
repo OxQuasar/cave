@@ -57,7 +57,7 @@ type aiCredential struct {
 	account    string    // Optional account header for a Codex token.
 	expires    time.Time // Nonzero only for a Codex token.
 	model      ai.Model  // The member's model, set for each run; never stored here.
-	remembered bool      // Account-level DeepSeek key; never cached in aiCredentials.
+	remembered bool      // Account-level credential; never cached in aiCredentials.
 }
 
 type credentialEntry struct {
@@ -67,9 +67,13 @@ type credentialEntry struct {
 	purge   *time.Timer
 }
 
+func (c aiCredential) expired() bool {
+	return !c.expires.IsZero() && !c.expires.After(time.Now().UTC())
+}
+
 // status is the non-secret state shown in AI settings and the chat dock.
 func (c aiCredential) status() string {
-	if c.kind == codexToken && c.value == "" {
+	if c.expired() {
 		return codexExpired
 	}
 	return string(c.kind)
@@ -136,7 +140,7 @@ func (p credentialRun) Turn(ctx context.Context, req ai.Request) (ai.Turn, error
 	if err != nil {
 		return ai.Turn{}, err
 	}
-	if c.value == "" || selection != p.selection {
+	if c.value == "" || c.expired() || selection != p.selection {
 		return ai.Turn{}, ai.ErrCredentialChanged
 	}
 	c.model = p.model
@@ -279,46 +283,42 @@ func (a *app) saveDeepSeekKey(w http.ResponseWriter, r *http.Request, u store.Us
 		a.problem(w, r, http.StatusBadRequest, u, "Enter an API key from the DeepSeek Platform.", credentialReturn(r))
 		return
 	}
-	remember := r.PostForm["remember"]
-	if len(remember) == 0 {
-		a.saveCredential(w, r, u, aiCredential{kind: deepSeekKey, value: key})
-		return
-	}
-	back := credentialReturn(r)
-	if len(remember) != 1 || remember[0] != "yes" {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid remember key option.", back)
-		return
-	}
-	if a.config.RememberedKeys == nil {
-		a.problem(w, r, http.StatusServiceUnavailable, u, "This Cave server cannot remember API keys.", back)
-		return
-	}
-	s := requestSession(r)
-	ciphertext := a.config.RememberedKeys.seal(u.ID, key)
-	if err := a.changeCredential(r.Context(), s, u.ID, func() error {
-		if err := a.store.SetRememberedDeepSeekKey(r.Context(), u.ID, ciphertext); err != nil {
-			return err
-		}
-		a.credentials.remove(s.hash)
-		return nil
-	}); err != nil {
-		a.credentialChangeError(w, r, u, err)
-		return
-	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	a.saveCredential(w, r, u, aiCredential{kind: deepSeekKey, value: key})
 }
 
 func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.User, credential aiCredential) {
-	s := requestSession(r)
-	var beforeInstall func() error
-	if credential.kind == deepSeekKey {
-		// Replacing a remembered DeepSeek key without opting in removes the old copy.
-		beforeInstall = func() error { return a.store.RemoveRememberedDeepSeekKey(r.Context(), u.ID) }
+	values := r.PostForm["remember"]
+	remember := len(values) != 0
+	back := credentialReturn(r)
+	if remember && (len(values) != 1 || values[0] != "yes") {
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid remember credential option.", back)
+		return
 	}
+	if remember && a.config.RememberedKeys == nil {
+		a.problem(w, r, http.StatusServiceUnavailable, u, "This Cave server cannot remember AI credentials.", back)
+		return
+	}
+
+	ctx, s := r.Context(), requestSession(r)
 	var saved bool
-	err := a.changeCredential(r.Context(), s, u.ID, func() error {
+	err := a.changeCredential(ctx, s, u.ID, func() error {
+		if remember {
+			if credential.expired() {
+				return nil
+			}
+			ciphertext := a.config.RememberedKeys.seal(u.ID, credential.kind, credential.value)
+			if err := a.store.SetRememberedCredential(ctx, u.ID, string(credential.kind), credential.expires, ciphertext); err != nil {
+				return err
+			}
+			a.credentials.remove(s.hash)
+			saved = true
+			return nil
+		}
+		// A session-only replacement forgets the saved copy of the same kind.
 		var err error
-		saved, err = a.credentials.saveAfter(s, credential, beforeInstall)
+		saved, err = a.credentials.saveAfter(s, credential, func() error {
+			return a.store.RemoveRememberedCredential(ctx, u.ID, string(credential.kind), "")
+		})
 		return err
 	})
 	if err != nil {
@@ -326,10 +326,10 @@ func (a *app) saveCredential(w http.ResponseWriter, r *http.Request, u store.Use
 		return
 	}
 	if !saved {
-		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not save the credential for this session. Try again with a valid credential.", credentialReturn(r))
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not save the credential. Try again with a valid credential.", back)
 		return
 	}
-	http.Redirect(w, r, credentialReturn(r), http.StatusSeeOther)
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (a *app) credentialChangeError(w http.ResponseWriter, r *http.Request, u store.User, err error) {
@@ -367,7 +367,7 @@ func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, back)
 		return
 	}
-	if credential.value == "" && !credential.remembered {
+	if credential.expired() || (credential.value == "" && !credential.remembered) {
 		a.problem(w, r, http.StatusBadRequest, u, "Connect your own API key or token before choosing a model.", back)
 		return
 	}
@@ -385,16 +385,25 @@ func (a *app) saveModel(w http.ResponseWriter, r *http.Request, u store.User) {
 
 func (a *app) removeCredential(kind credentialKind) userHandler {
 	return func(w http.ResponseWriter, r *http.Request, u store.User) {
+		if !readForm(w, r) {
+			a.problem(w, r, http.StatusBadRequest, u, "Invalid credential form.", credentialReturn(r))
+			return
+		}
+		version := r.PostForm.Get("saved_version")
 		s := requestSession(r)
 		if err := a.changeCredential(r.Context(), s, u.ID, func() error {
-			if kind == deepSeekKey {
-				if err := a.store.RemoveRememberedDeepSeekKey(r.Context(), u.ID); err != nil {
+			if version != "" {
+				if err := a.store.RemoveRememberedCredential(r.Context(), u.ID, string(kind), version); err != nil {
 					return err
 				}
 			}
 			a.credentials.removeKind(s.hash, kind)
 			return nil
 		}); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				a.problem(w, r, http.StatusConflict, u, "The saved credential changed. Open AI settings and try again.", credentialReturn(r))
+				return
+			}
 			a.credentialChangeError(w, r, u, err)
 			return
 		}
