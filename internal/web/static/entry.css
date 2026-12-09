@@ -75,6 +75,9 @@
 .index-list a, .index-about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .index-about { min-width: 0; color: var(--muted); }
 .users-nav { margin-top: 1rem; }
+#community-membership { margin-block: 1rem; }
+#community-membership button { margin-top: .5rem; }
+.index-role { color: var(--muted); font-size: .8em; }
 
 .entry-auth { max-width: 33rem; }
 .auth-back, .entry-followup { display: inline-block; font-size: .94rem; }

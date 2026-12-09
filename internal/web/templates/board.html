@@ -5,7 +5,10 @@
   <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}
        data-published-preview="{{.Data.LiveURL}}" data-published-revision="{{.Data.Editor.Page.LiveID}}"{{end}}>
     <div class="community-nav">
-      <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
+      <div class="actions">
+        <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
+        <a href="{{$path}}/members">{{.Lang.T "Members" "成员"}}</a>
+      </div>
       {{if $editing}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
           {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
@@ -135,7 +138,7 @@
 {{define "communityCanvas"}}
   <div class="community-canvas">
     {{if and .Data.HasCanvas (or .Data.CanvasURL .Data.TracksDraft)}}
-      <iframe class="preview" data-cave-preview{{if .Data.TracksDraft}} data-draft-frame{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{.}}"{{else}} hidden{{end}}></iframe>
+      <iframe class="preview" data-cave-preview{{if .Data.IsPage}} data-community-join="{{.Data.Path}}/join"{{end}}{{if .Data.TracksDraft}} data-draft-frame{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{.}}"{{else}} hidden{{end}}></iframe>
     {{end}}
     {{if or (not .Data.CanvasURL) .Data.TracksDraft}}
       <p class="board-empty"{{if .Data.CanvasURL}} hidden{{end}}{{if .Data.TracksDraft}} :hidden="previewAvailable"{{end}}>{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>

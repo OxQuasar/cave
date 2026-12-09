@@ -25,24 +25,33 @@ type memberProfileView struct {
 	Bookmarks []store.Bookmark
 }
 
-func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
+func profileOffset(r *http.Request) int {
 	n, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 31)
 	if err != nil || n < 0 || n%usersPerPage != 0 {
-		n = 0
+		return 0
 	}
-	profiles, err := a.store.PublicProfiles(r.Context(), usersPerPage+1, int(n))
+	return int(n)
+}
+
+func profilePage(path string, offset int, more bool) (prev, next string) {
+	if offset > 0 {
+		prev = fmt.Sprintf("%s?offset=%d", path, offset-usersPerPage)
+	}
+	if more {
+		next = fmt.Sprintf("%s?offset=%d", path, offset+usersPerPage)
+	}
+	return prev, next
+}
+
+func (a *app) users(w http.ResponseWriter, r *http.Request, u store.User) {
+	offset := profileOffset(r)
+	profiles, err := a.store.PublicProfiles(r.Context(), usersPerPage+1, offset)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	data := usersView{Profiles: profiles}
-	if n > 0 {
-		data.Prev = fmt.Sprintf("%s?offset=%d", usersPath, n-usersPerPage)
-	}
-	if len(profiles) > usersPerPage {
-		data.Profiles = profiles[:usersPerPage]
-		data.Next = fmt.Sprintf("%s?offset=%d", usersPath, n+usersPerPage)
-	}
+	data := usersView{Profiles: profiles[:min(len(profiles), usersPerPage)]}
+	data.Prev, data.Next = profilePage(usersPath, offset, len(profiles) > usersPerPage)
 	a.render(w, r, http.StatusOK, "users", view{Title: requestLanguage(r).T("Users", "用户"), User: u, Data: data})
 }
 

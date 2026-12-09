@@ -10,6 +10,7 @@
       <p>{{.Lang.T "Choose an alias and tell us a little about yourself. Your alias and intro appear on your public profile once you join. Your email stays private." "请选择一个昵称，并简单介绍一下自己。加入后，昵称和自我介绍将显示在你的公开资料上。登录邮箱不会公开。"}}{{if .Data.RequireApproval}} {{.Lang.T "A root admin will review your application." "站点管理员会审核你的申请。"}}{{end}}</p>
       {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
       <form class="entry-form" method="post" action="/enter">
+        {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
         <label for="entry-alias">{{.Lang.T "Public alias" "公开昵称"}}</label>
         <input id="entry-alias" name="alias" value="{{.Data.Alias}}" maxlength="32" required autocomplete="nickname">
         <label for="entry-intro">{{.Lang.T "Short intro" "简短介绍"}}</label>

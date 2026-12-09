@@ -22,11 +22,17 @@ function externalURL(value) {
 }
 
 window.addEventListener("message", event => {
-    if (panel.open || event.origin !== "null" || event.data?.type !== "cave:open-app" ||
-        !event.source || !navigator.userActivation.isActive) return;
+    const type = event.data?.type;
+    if (panel.open || event.origin !== "null" || !event.source || !navigator.userActivation.isActive ||
+        (type !== "cave:open-app" && type !== "cave:join-community")) return;
     const source = Array.from(document.querySelectorAll("iframe[data-cave-preview]"))
         .find(frame => frame.contentWindow === event.source);
     if (!source) return;
+    if (type === "cave:join-community") {
+        // The trusted page chooses the community; the iframe cannot supply a URL or join anyone.
+        if (source.dataset.communityJoin) location.assign(source.dataset.communityJoin);
+        return;
+    }
     const url = externalURL(event.data.url);
     if (!url) return;
     // The sandboxed page can only request a prompt; it cannot load the app.

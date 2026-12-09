@@ -49,9 +49,24 @@ func validAlias(alias string) bool {
 	})
 }
 
+func entryNext(r *http.Request) string {
+	if next := loginNext(r); communityLoginDestination(next) != "" {
+		return next
+	}
+	return ""
+}
+
+func admittedPath(next string) string {
+	if target := communityLoginDestination(next); target != "" {
+		return target
+	}
+	return personalPath
+}
+
 func (a *app) enter(w http.ResponseWriter, r *http.Request, u store.User) {
+	next := entryNext(r)
 	if u.Approved {
-		http.Redirect(w, r, personalPath, http.StatusSeeOther)
+		http.Redirect(w, r, admittedPath(next), http.StatusSeeOther)
 		return
 	}
 	status, err := a.store.EntryStatus(r.Context(), u.ID)
@@ -60,38 +75,40 @@ func (a *app) enter(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	if status == "approved" { // Approval may have committed since session lookup.
-		http.Redirect(w, r, personalPath, http.StatusSeeOther)
+		http.Redirect(w, r, admittedPath(next), http.StatusSeeOther)
 		return
 	}
-	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Data: entryView{Status: status, RequireApproval: a.config.RequireApproval}})
+	a.render(w, r, http.StatusOK, "enter", view{Title: "Enter", User: u, Next: next, Data: entryView{Status: status, RequireApproval: a.config.RequireApproval}})
 }
 
 func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) {
-	if u.Approved {
-		http.Redirect(w, r, personalPath, http.StatusSeeOther)
-		return
-	}
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid entry form.", entryPath)
 		return
 	}
+	next := entryNext(r)
+	if u.Approved {
+		http.Redirect(w, r, admittedPath(next), http.StatusSeeOther)
+		return
+	}
+	back := withLoginNext(entryPath, next)
 	alias := strings.TrimSpace(r.PostForm.Get("alias"))
 	intro := strings.TrimSpace(r.PostForm.Get("intro"))
 	lang := requestLanguage(r)
 	if !validAlias(alias) || !validText(intro, 500) {
-		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: entryPath,
+		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: back, Next: next,
 			Message: lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。"),
 			Data:    entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval}})
 		return
 	}
 	err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang), a.config.RequireApproval)
 	if err != nil && !errors.Is(err, store.ErrConflict) {
-		a.fail(w, r, u, err, entryPath)
+		a.fail(w, r, u, err, back)
 		return
 	}
-	target := entryPath
+	target := back
 	if err == nil && !a.config.RequireApproval {
-		target = personalPath
+		target = admittedPath(next)
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

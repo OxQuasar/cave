@@ -94,15 +94,19 @@ func TestChineseConfirmationAndInvalidLogin(t *testing.T) {
 func TestLoginContinuation(t *testing.T) {
 	h := New(nil, Config{AppURL: "http://localhost:8080"})
 	for key, destination := range map[string]string{
-		"post":                      "/shared/hacker-house#post-project",
-		"chat":                      "/personal#chat-heading",
-		"links":                     "/personal/links#homepage-links",
-		"settings":                  "/personal/ai-settings",
-		"agent":                     "/personal/ai-settings#local-agent-heading",
-		"forum":                     "/forum",
-		"https://elsewhere.example": "/personal",
-		"//elsewhere.example":       "/personal",
-		"/logout":                   "/personal",
+		"post":                          "/shared/hacker-house#post-project",
+		"chat":                          "/personal#chat-heading",
+		"links":                         "/personal/links#homepage-links",
+		"settings":                      "/personal/ai-settings",
+		"agent":                         "/personal/ai-settings#local-agent-heading",
+		"forum":                         "/forum",
+		"community:hacker-house":        "/shared/hacker-house/join",
+		"community:forum":               "/personal",
+		"community://elsewhere.example": "/personal",
+		"community:../personal":         "/personal",
+		"https://elsewhere.example":     "/personal",
+		"//elsewhere.example":           "/personal",
+		"/logout":                       "/personal",
 	} {
 		expected := key
 		if destination == personalPath {
@@ -120,7 +124,7 @@ func TestLoginContinuation(t *testing.T) {
 		if err := post.ParseForm(); err != nil {
 			t.Fatal(err)
 		}
-		if got := loginDestinations[loginNext(post)]; got != destination {
+		if got := loginDestination(loginNext(post)); got != destination {
 			t.Errorf("after sign-in: %q -> %q, want %q", key, got, destination)
 		}
 	}

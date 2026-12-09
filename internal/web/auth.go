@@ -132,24 +132,33 @@ var loginDestinations = map[string]string{
 	"forum":    forumPath,
 }
 
+func loginDestination(next string) string {
+	if path := loginDestinations[next]; path != "" {
+		return path
+	}
+	return communityLoginDestination(next)
+}
+
 func loginNext(r *http.Request) string {
 	values := r.PostForm
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		values = r.URL.Query()
 	}
 	if selected := values["next"]; len(selected) == 1 {
-		if _, ok := loginDestinations[selected[0]]; ok {
+		if loginDestination(selected[0]) != "" {
 			return selected[0]
 		}
 	}
 	return ""
 }
 
-func loginPath(next string) string {
+func loginPath(next string) string { return withLoginNext("/login", next) }
+
+func withLoginNext(path, next string) string {
 	if next == "" {
-		return "/login"
+		return path
 	}
-	return "/login?next=" + next
+	return path + "?next=" + url.QueryEscape(next)
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -259,10 +268,10 @@ func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User)
 	}
 	http.SetCookie(w, a.sessionCookie(token, now))
 	if !signedIn.Approved {
-		http.Redirect(w, r, entryPath, http.StatusSeeOther)
+		http.Redirect(w, r, withLoginNext(entryPath, entryNext(r)), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, loginDestinations[loginNext(r)], http.StatusSeeOther)
+	http.Redirect(w, r, loginDestination(loginNext(r)), http.StatusSeeOther)
 }
 
 func (a *app) invalidLogin(w http.ResponseWriter, r *http.Request, u store.User) {

@@ -5,13 +5,17 @@
       <li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a><span aria-hidden="true">|</span><span class="index-about">{{if .AboutMe}}{{.AboutMe}}{{else}}—{{end}}</span></li>
     {{else}}<li>{{.Lang.T "No users on this page." "本页暂无用户。"}}</li>{{end}}
   </ul>
+  {{template "profilePageNav" .}}
+{{template "foot" .}}{{end}}
+
+{{define "profilePageNav"}}
   {{if or .Data.Prev .Data.Next}}
     <nav class="actions users-nav" aria-label="{{.Lang.T "Pages" "分页"}}">
       {{with .Data.Prev}}<a href="{{.}}">{{$.Lang.T "Previous" "上一页"}}</a>{{end}}
       {{with .Data.Next}}<a href="{{.}}">{{$.Lang.T "Next" "下一页"}}</a>{{end}}
     </nav>
   {{end}}
-{{template "foot" .}}{{end}}
+{{end}}
 
 {{define "memberProfile"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="profile-name">
