@@ -3,7 +3,7 @@
   {{$admin := .Data.Admin}}
   {{$editing := .Data.Editing}}
   <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}
-       data-published-preview="{{.Data.LiveURL}}" data-published-revision="{{.Data.Editor.Page.LiveID}}"{{end}}>
+       data-published-preview="{{.Data.LiveURL}}"{{end}}>
     <div class="community-nav">
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
@@ -40,7 +40,7 @@
           <p{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Only you see this draft. Project posts and membership stay live while you edit how they appear. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。编辑显示方式时，项目帖子和成员名单仍保持实时更新。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
           {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
           <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
-          {{if .Data.Editor.Stale}}{{template "restartDraft" .Data.Editor}}{{end}}
+          {{if .Data.Editor.Stale}}{{template "restartDraft" .Data.Editor}}{{else}}{{template "newlyStaleDraft" .Data.Editor}}{{end}}
         {{end}}
       </header>
       {{with .Data.Deletion}}{{if eq .Status "open"}}

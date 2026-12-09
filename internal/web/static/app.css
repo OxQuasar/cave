@@ -126,6 +126,10 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 1rem 0; align-items: start; }
 .editor-grid section { min-width: 0; }
 .editor-grid details { margin-top: .5rem; }
+.merge-file { min-width: 0; border: 1px solid var(--border); }
+.merge-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.merge-file pre { max-height: 18rem; overflow: auto; overflow-wrap: anywhere; }
+@media (max-width: 42rem) { .merge-sources { grid-template-columns: minmax(0, 1fr); } }
 .revisions { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem .7rem; }
 .preview { display: block; width: 100%; height: clamp(19rem, 45vh, 34rem); min-width: 0; border: 1px solid var(--border); background: white; }
 .external-app { width: min(70rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1rem; color: var(--text); background: var(--panel); border: 1px solid var(--rule); }

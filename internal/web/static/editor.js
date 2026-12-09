@@ -116,13 +116,13 @@ async function screenshotAttachment(file) {
 }
 
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview;
     let personalPublished, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         threadID: "", loadingChat: false, chatError: "",
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
-        base: "", head: "", stale: false, previewOrigin: "", previewURL: null,
+        base: "", head: "", liveID: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
@@ -138,7 +138,7 @@ function editor() {
             this.previewOrigin = state.previewOrigin;
             this.previewURL = frame?.getAttribute("src") || null;
             publishedPreview = state.publishedPreview;
-            publishedRevision = state.publishedRevision;
+            this.liveID = state.publishedRevision || "";
             personalPublished = state.personalPublished;
             agentCursor = state.agentCursor;
             agentEvents = state.agentEvents;
@@ -273,13 +273,13 @@ function editor() {
                 if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
                 agentCursor = event.lastEventId;
                 let changed = this.head !== data.revision_id || this.base !== data.base_id;
-                if (publishedPreview && revisionID.test(data.published_id) && typeof data.published_url === "string") {
-                    changed ||= publishedRevision !== data.published_id;
-                    publishedPreview = data.published_url;
-                    publishedRevision = data.published_id;
+                if (this.liveID && revisionID.test(data.published_id)) {
+                    changed ||= this.liveID !== data.published_id;
+                    if (publishedPreview && typeof data.published_url === "string") publishedPreview = data.published_url;
+                    this.liveID = data.published_id;
                 }
                 this.base = data.base_id;
-                if (publishedPreview) this.stale = this.base !== publishedRevision;
+                if (this.liveID) this.stale = this.base !== this.liveID;
                 if (changed) this.updatePreview(data);
                 this.canUndo = data.can_undo === true;
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
@@ -365,7 +365,7 @@ function editor() {
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
-        get showPrivateDraft() { return this.hasDraftChanges && this.head !== publishedRevision; },
+        get showPrivateDraft() { return this.hasDraftChanges && this.head !== this.liveID; },
         get showPublishedPage() { return !this.showPrivateDraft; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get publishDisabled() { return this.busy || this.stale || this.head === personalPublished; },

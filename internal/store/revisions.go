@@ -24,12 +24,7 @@ func (s *Store) GetDraft(ctx context.Context, pageID, userID string) (Draft, err
 		if err != nil {
 			return Draft{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO drafts (page_id, user_id, base_id, head_id)
-			VALUES ($1, $2, $3, $3) ON CONFLICT (page_id, user_id) DO NOTHING`, pageID, userID, p.LiveID); err != nil {
-			return Draft{}, err
-		}
-		d, err := scanDraft(tx.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM drafts WHERE page_id = $1 AND user_id = $2`, pageID, userID))
-		return d, lookupError(err)
+		return currentDraft(ctx, tx, p, userID)
 	})
 }
 

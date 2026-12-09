@@ -182,7 +182,11 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	if replay.RevisionID != other.RevisionID {
 		t.Fatal("publication changed the snapshot of an already registered turn")
 	}
-	call("POST", messages, "", b, map[string]string{"turn_id": "ce9386bf-4719-4df0-a424-704604dab371", "prompt": "Edit stale draft"}, 409)
+	var next store.AgentSnapshot
+	decode(call("POST", messages, "", b, map[string]string{"turn_id": "ce9386bf-4719-4df0-a424-704604dab371", "prompt": "Edit latest draft"}, 200), &next)
+	if next.RevisionID != d.HeadID {
+		t.Fatal("new paired turn did not follow live for the untouched draft")
+	}
 }
 
 type stopAfterFlush struct {

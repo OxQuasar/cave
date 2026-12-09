@@ -117,7 +117,7 @@ func (s *Store) AgentMessage(ctx context.Context, token []byte, turnID, prompt s
 		if err != nil {
 			return AgentSnapshot{}, err
 		}
-		d, err := agentDraft(ctx, tx, p, userID)
+		d, err := currentDraft(ctx, tx, p, userID)
 		if err != nil {
 			return AgentSnapshot{}, err
 		}
@@ -152,9 +152,12 @@ func (s *Store) AgentMessage(ctx context.Context, token []byte, turnID, prompt s
 
 // Both editors use the member's draft head. Materialize it before locking it
 // so even the first run is serialized with the browser initializing the draft.
-func agentDraft(ctx context.Context, tx *sql.Tx, p Page, userID string) (Draft, error) {
+func currentDraft(ctx context.Context, tx *sql.Tx, p Page, userID string) (Draft, error) {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO drafts (page_id, user_id, base_id, head_id)
-		VALUES ($1,$2,$3,$3) ON CONFLICT (page_id,user_id) DO NOTHING`, p.ID, userID, p.LiveID); err != nil {
+		VALUES ($1,$2,$3,$3) ON CONFLICT (page_id,user_id) DO UPDATE
+		SET base_id=EXCLUDED.base_id, head_id=EXCLUDED.head_id, ai_undo_id=NULL, ai_undo_epoch=drafts.ai_undo_epoch+1
+		WHERE $4 AND drafts.base_id<>EXCLUDED.base_id AND (drafts.base_id=drafts.head_id OR drafts.head_id=EXCLUDED.head_id)`,
+		p.ID, userID, p.LiveID, p.Kind == "shared"); err != nil {
 		return Draft{}, err
 	}
 	return scanDraft(tx.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM drafts
@@ -168,7 +171,7 @@ func (s *Store) RebaseAgentTurn(ctx context.Context, token []byte, turnID string
 		if err != nil {
 			return AgentSnapshot{}, err
 		}
-		d, err := agentDraft(ctx, tx, p, userID)
+		d, err := currentDraft(ctx, tx, p, userID)
 		if err != nil {
 			return AgentSnapshot{}, err
 		}
@@ -229,7 +232,7 @@ func (s *Store) FinishAgentTurn(ctx context.Context, token []byte, turnID, base 
 			return result, nil
 		}
 		if !same {
-			d, err := agentDraft(ctx, tx, p, userID)
+			d, err := currentDraft(ctx, tx, p, userID)
 			if err != nil {
 				return "", err
 			}

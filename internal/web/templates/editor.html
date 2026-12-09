@@ -35,6 +35,7 @@
 {{define "editorState"}}x-data="caveEditor"
        data-preview-origin="{{.PreviewSite}}"
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
+       {{if eq .Page.Kind "shared"}}data-published-revision="{{.Page.LiveID}}"{{end}}
        {{if eq .Page.Kind "personal"}}data-personal-published="{{.Page.PublishedID}}"{{end}}
        {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
        data-thread="{{.Active.ID}}"{{end}}
@@ -54,7 +55,7 @@
       <h2 id="chat-heading"><span>{{$.Lang.T "Draft" "草稿"}} / </span>{{$page.Title}}</h2>
       <p>{{$.Lang.T "Provider:" "模型服务："}} {{if .CodexActive}}{{$.Lang.T "Your Codex access token" "你的 Codex 访问令牌"}}{{else if .CodexExpired}}{{$.Lang.T "Codex token expired" "Codex 令牌已过期"}}{{else if .OwnOpenAI}}{{$.Lang.T "Your OpenAI API key" "你的 OpenAI API 密钥"}}{{else if .OwnAnthropic}}{{$.Lang.T "Your Anthropic API key" "你的 Anthropic API 密钥"}}{{else if .OwnDeepSeek}}{{$.Lang.T "Your DeepSeek API key" "你的 DeepSeek API 密钥"}}{{else if .SharedActive}}{{printf ($.Lang.T "Cave shared account (%s)" "Cave 共享账户（%s）") .SharedName}}{{else if eq .AIProfile "off"}}{{$.Lang.T "No AI credential connected" "尚未连接 AI 凭据"}}{{else if eq .AIProfile "fake"}}{{$.Lang.T "Cave demo (canned replies)" "Cave 演示模式（预设回复）"}}{{else}}{{$.Lang.T "Cave default" "Cave 默认服务"}}{{end}}{{with .Model}} · <code>{{.}}</code>{{end}} · {{if .Board}}<button type="button" class="link-button" data-open-dialog="board-ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</button>{{else}}<a href="/personal/ai-settings">{{$.Lang.T "AI settings" "AI 设置"}}</a>{{end}}</p>
       </header>
-      {{if .Stale}}<p class="warning">{{$.Lang.T "Restart the draft from the latest live version before sending." "请先从最新线上版本重新创建草稿，再发送消息。"}}</p>{{end}}
+      {{if .Stale}}<p class="warning">{{$.Lang.T "Update the draft from the latest live version before sending." "请先用最新线上版本更新草稿，再发送消息。"}}</p>{{end}}
       {{if and .SharedActive .SharedCapReached}}<p class="warning">{{$.Lang.T "You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings." "你本周的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"}}</p>{{end}}
       {{if .CodexExpired}}<p class="warning">{{$.Lang.T "Replace your expired Codex token in AI settings to resume chat." "请到 AI 设置中更新已过期的 Codex 令牌，然后继续对话。"}}</p>{{end}}
       <div class="chat-navigation">
@@ -141,6 +142,7 @@
       {{if .Stale}}
         {{template "restartDraft" .}}
       {{else}}
+        {{template "newlyStaleDraft" .}}
         {{template "imageUpload" .}}
         {{if eq $page.Kind "shared"}}
           <p>{{$.Lang.T "Submit this exact revision as a public proposal. Anyone can view it; an admin decides whether to publish it. It won’t change the live page now." "将此版本提交为公开提案。所有人都可以查看，由管理员决定是否发布。提交不会立即改变线上页面。"}}</p>
@@ -194,7 +196,8 @@
 {{define "restartDraft"}}
   <div class="panel warning">
     <h3>{{$.Lang.T "This draft is out of date" "此草稿的基础版本已过期"}}</h3>
-    <p>{{$.Lang.T "The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is." "线上页面已有更新。你可以在这里查看草稿中的编辑，提交前请从最新版本重新开始。"}}</p>
+    <p>{{$.Lang.T "The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is." "线上页面已有更新。你仍可以查看草稿中的修改，但暂时不能直接提交或发布。"}}</p>
+    {{if eq .Page.Kind "shared"}}{{template "rebaseForm" .}}{{end}}
     <details>
       <summary>{{$.Lang.T "Discard stale draft and restart" "舍弃过期草稿并重新开始"}}</summary>
       <form class="stack" method="post" action="/pages/{{.Page.ID}}/draft/restart{{.SurfaceQuery}}">
@@ -204,6 +207,23 @@
       </form>
     </details>
   </div>
+{{end}}
+
+{{define "rebaseForm"}}
+  <form class="stack" method="post" action="/pages/{{.Page.ID}}/draft/rebase{{.SurfaceQuery}}">
+    {{template "editorRevision" .}}
+    <input type="hidden" name="live_id" value="{{.Page.LiveID}}" :value="liveID">
+    <div><button type="submit" :disabled="busy">{{$.Lang.T "Rebase onto latest" "变基到最新版本"}}</button></div>
+  </form>
+{{end}}
+
+{{define "newlyStaleDraft"}}
+  {{if and (eq .Page.Kind "shared") (not .Stale)}}
+    <div class="panel warning" x-cloak x-show="stale">
+      <p>{{$.Lang.T "The live page changed. Rebase to keep working on your draft." "线上页面已有更新。请先变基，再继续编辑草稿。"}}</p>
+      {{template "rebaseForm" .}}
+    </div>
+  {{end}}
 {{end}}
 
 {{define "imageUpload"}}
@@ -282,7 +302,7 @@
     <p>{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
   {{else if eq $p.Status "pending"}}
     {{if .Data.Stale}}
-      <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to restart from the latest live revision and resubmit." "线上页面已有更新。请作者基于最新线上版本重新提交。当前提案可以驳回。"}}</p>
+      <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to rebase their draft onto the latest live revision and submit a new proposal." "线上页面已有更新。请作者基于最新线上版本重新提交。当前提案可以驳回。"}}</p>
     {{else}}
       <p>{{$.Lang.T "Approval immediately publishes the exact candidate shown above. Rejection leaves the live page unchanged." "批准后将立即发布上方预览的版本。驳回后继续使用当前线上版本。"}}</p>
     {{end}}

@@ -477,8 +477,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if body := get("", review, 200); !strings.Contains(body, "Likes: 0") || strings.Contains(body, "Public feedback") {
 		t.Fatal("unlike or moderation did not update the public discussion")
 	}
-	before := overrides
-	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your draft is out of date") || overrides != before {
+	before := defaults
+	if body := run(member, board+threadPath(memberThread.ID)+"/run", "", 412); !strings.Contains(body, "Your draft is out of date") || defaults != before {
 		t.Fatal("stale draft was not blocked before invoking the provider")
 	}
 	post(admin, board+"/openai-key/remove"+query, nil, 303)

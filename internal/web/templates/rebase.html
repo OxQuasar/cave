@@ -1,0 +1,42 @@
+{{define "rebase"}}{{template "head" .}}
+  <h1>{{.Lang.T "Rebase draft" "草稿变基"}}</h1>
+  <p>{{.Lang.T "Cave will keep non-overlapping changes from both versions. Resolve these files, then save a new private draft. Nothing will be published." "Cave 会保留两边不冲突的修改。解决以下文件冲突后，保存新的私有草稿。不会发布任何内容。"}}</p>
+  {{with .Data.Notice}}<p class="warning" role="alert">{{.}}</p>{{end}}
+  {{$v := .Data}}
+  <form class="stack" method="post" action="{{$v.Action}}" data-rebase-form data-ai-selection="{{$v.Selection}}"
+        data-ai-wait="{{.Lang.T "Asking AI…" "正在请求 AI…"}}" data-ai-done="{{.Lang.T "Suggestion ready. Review and edit it before saving." "建议已生成。保存前请检查并编辑。"}}"
+        data-ai-error="{{.Lang.T "Could not get an AI suggestion. Your draft is unchanged." "未能获取 AI 建议。草稿未更改。"}}"
+        data-ai-changed="{{.Lang.T "You changed this resolution while AI was working, so your edits were kept." "AI 处理期间你更改了解决方案，已保留你的修改。"}}">
+    <input type="hidden" name="base_id" value="{{$v.Draft.BaseID}}">
+    <input type="hidden" name="head_id" value="{{$v.Draft.HeadID}}">
+    <input type="hidden" name="live_id" value="{{$v.Plan.LiveID}}">
+    <input type="hidden" name="thread_id" value="{{$v.ThreadID}}">
+    {{range $v.Choices}}
+      <fieldset class="stack merge-file">
+        <legend><code>{{.Path}}</code></legend>
+        <div class="merge-sources">
+          <div><strong>{{$.Lang.T "Your draft" "你的草稿"}}</strong>{{if .Draft.Exists}}<pre>{{.Draft.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</div>
+          <div><strong>{{$.Lang.T "Latest live" "最新线上版本"}}</strong>{{if .Live.Exists}}<pre>{{.Live.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</div>
+        </div>
+        <details><summary>{{$.Lang.T "Original base" "原始基础版本"}}</summary>{{if .Base.Exists}}<pre>{{.Base.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</details>
+        <label>{{$.Lang.T "Resolution" "解决方式"}}
+          <select name="choice-{{.Number}}" required>
+            <option value="">{{$.Lang.T "Choose…" "请选择…"}}</option>
+            <option value="draft"{{if eq .Choice "draft"}} selected{{end}}>{{$.Lang.T "Keep draft version" "保留草稿版本"}}</option>
+            <option value="live"{{if eq .Choice "live"}} selected{{end}}>{{$.Lang.T "Keep live version" "保留线上版本"}}</option>
+            <option value="edit"{{if eq .Choice "edit"}} selected{{end}}>{{$.Lang.T "Use edited source below" "使用下方编辑后的源码"}}</option>
+          </select>
+        </label>
+        {{if and $v.AI .CanSuggest}}<div><button type="button" class="secondary" data-merge-ai="{{.Number}}">{{$.Lang.T "Suggest with AI" "使用 AI 生成建议"}}</button> <span data-merge-status role="status"></span></div>{{end}}
+        <label>{{$.Lang.T "Edited source" "编辑后的源码"}} <textarea name="text-{{.Number}}" rows="8" spellcheck="false">{{.Text}}</textarea></label>
+      </fieldset>
+    {{end}}
+    {{if $v.Choices}}
+      {{if $v.AI}}<p>{{.Lang.T "Asking AI sends the three versions of that file to your selected provider." "请求 AI 会将该文件的三个版本发送给所选模型服务。"}}</p>
+      {{else}}<p>{{.Lang.T "Connect an AI credential to get suggestions, or resolve the files manually." "连接 AI 凭据以获取建议，或手动解决文件冲突。"}}</p>{{end}}
+      <div><button type="submit" name="action" value="apply">{{.Lang.T "Save rebased draft" "保存变基后的草稿"}}</button></div>
+    {{end}}
+  </form>
+  <p><a href="{{$v.Back}}">{{.Lang.T "Back to draft" "返回草稿"}}</a></p>
+  {{if $v.AI}}<script type="module" src="/static/draft-rebase.js"></script>{{end}}
+{{template "foot" .}}{{end}}

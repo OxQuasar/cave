@@ -347,6 +347,8 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "Unpublished. Your profile is still public."
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
+	case "rebased":
+		notice = "Draft rebased onto the latest live version. Nothing was published."
 	case "uploaded":
 		notice = "Image added to your draft. Ask AI chat where to use it."
 	case "undone":
@@ -601,47 +603,8 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, requestLanguage(r).T("Chat is unavailable", "对话功能暂不可用"), http.StatusServiceUnavailable)
 		return
 	}
-	session := requestSession(r)
-	// Recheck at provider selection, ordered with logout and credential changes.
-	// A revoked session must not be mistaken for an authenticated default one.
-	a.keyChanges.Lock()
-	currentUser, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
-	session.expires = expiry
-	if errors.Is(err, store.ErrNotFound) || err == nil && (currentUser.ID != u.ID || !currentUser.Approved || !expiry.After(time.Now().UTC())) {
-		a.keyChanges.Unlock()
-		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
-		return
-	}
-	var credential aiCredential
-	var selection string
-	if err == nil {
-		credential, selection, err = a.chatSelection(r.Context(), session, currentUser)
-	}
-	a.keyChanges.Unlock()
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
-	}
-	// Refuse stale tabs after a credential is added, removed, or replaced.
-	// Requests without a selection can only use the default Cave provider.
-	expected := r.Header.Get("X-Cave-AI-Selection")
-	if expected == "" {
-		expected = defaultChatProvider
-	}
-	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
-		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"), http.StatusPreconditionFailed)
-		return
-	}
-	if expected != selection {
-		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
-		return
-	}
-	if credential.expired() {
-		http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
-		return
-	}
-	if credential.remembered && a.config.RememberedKeys == nil {
-		http.Error(w, requestLanguage(r).T("Your saved AI credential is unavailable. Remove it in AI settings or contact the server admin.", "已保存的 AI 凭据不可用。请在 AI 设置中移除，或联系站点管理员。"), http.StatusPreconditionFailed)
+	provider, source, ok := a.selectRunProvider(w, r, u)
+	if !ok {
 		return
 	}
 	// Edits to an out-of-date draft could never be submitted or applied.
@@ -655,15 +618,67 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	if draft.BaseID != p.LiveID {
-		http.Error(w, requestLanguage(r).T("Your draft is out of date. Restart it from the latest live version before sending.", "草稿已过期。请先从最新线上版本重新创建草稿，再发送消息。"), http.StatusPreconditionFailed)
+		lang := requestLanguage(r)
+		msg := lang.T("Your draft is out of date. Restart it from the latest live version before sending.", "草稿已过期。请先从最新线上版本重新创建草稿，再发送消息。")
+		if p.Kind == "shared" {
+			msg = lang.T("Your draft is out of date. Reload the editor if needed, then rebase onto the latest live version.", "草稿已过期。请在需要时刷新编辑器，再变基到最新线上版本。")
+		}
+		http.Error(w, msg, http.StatusPreconditionFailed)
 		return
+	}
+	a.config.Chat(w, r, u, t, provider, source)
+}
+
+func (a *app) selectRunProvider(w http.ResponseWriter, r *http.Request, u store.User) (ai.Provider, string, bool) {
+	session := requestSession(r)
+	// Recheck at provider selection, ordered with logout and credential changes.
+	// A revoked session must not be mistaken for an authenticated default one.
+	a.keyChanges.Lock()
+	currentUser, expiry, err := a.store.SessionUser(r.Context(), session.hash[:], time.Now().UTC())
+	session.expires = expiry
+	if errors.Is(err, store.ErrNotFound) || err == nil && (currentUser.ID != u.ID || !currentUser.Approved || !expiry.After(time.Now().UTC())) {
+		a.keyChanges.Unlock()
+		http.Error(w, requestLanguage(r).T("Sign in again to chat", "请重新登录后再发送消息"), http.StatusUnauthorized)
+		return nil, "", false
+	}
+	var credential aiCredential
+	var selection string
+	if err == nil {
+		credential, selection, err = a.chatSelection(r.Context(), session, currentUser)
+	}
+	a.keyChanges.Unlock()
+	if err != nil {
+		a.fail(w, r, u, err, personalPath)
+		return nil, "", false
+	}
+	// Refuse stale tabs after a credential is added, removed, or replaced.
+	// Requests without a selection can only use the default Cave provider.
+	expected := r.Header.Get("X-Cave-AI-Selection")
+	if expected == "" {
+		expected = defaultChatProvider
+	}
+	if selection == defaultChatProvider && a.config.DefaultAIProfile == "off" {
+		http.Error(w, requestLanguage(r).T("No AI credential is connected. Add an API key or Codex access token in AI settings.", "尚未连接 AI 凭据。请在 AI 设置中添加 API 密钥或 Codex 访问令牌。"), http.StatusPreconditionFailed)
+		return nil, "", false
+	}
+	if expected != selection {
+		http.Error(w, requestLanguage(r).T("Your AI provider changed. Reload the page and check AI settings before sending again.", "AI 提供方已发生变化。请刷新页面并检查 AI 设置后再发送。"), http.StatusPreconditionFailed)
+		return nil, "", false
+	}
+	if credential.expired() {
+		http.Error(w, requestLanguage(r).T("Your Codex access token expired. Replace or remove it in AI settings.", "Codex 访问令牌已过期。请在 AI 设置中更换或移除令牌。"), http.StatusPreconditionFailed)
+		return nil, "", false
+	}
+	if credential.remembered && a.config.RememberedKeys == nil {
+		http.Error(w, requestLanguage(r).T("Your saved AI credential is unavailable. Remove it in AI settings or contact the server admin.", "已保存的 AI 凭据不可用。请在 AI 设置中移除，或联系站点管理员。"), http.StatusPreconditionFailed)
+		return nil, "", false
 	}
 	var provider ai.Provider
 	if credential.kind != "" {
 		model, err := a.modelFor(r.Context(), u.ID, credential.kind)
 		if err != nil {
 			a.fail(w, r, u, err, personalPath)
-			return
+			return nil, "", false
 		}
 		if credential.kind == sharedAccount {
 			if allowance, err := a.store.SharedAllowance(r.Context(), u.ID); err != nil || allowance.Exhausted() {
@@ -672,7 +687,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 				} else {
 					http.Error(w, requestLanguage(r).T("You’ve used this week’s shared account tokens. Ask a root admin to raise your cap, or add your own credential in AI settings.", "你本周的共享账户 token 已用完。请联系站点管理员提高上限，或在 AI 设置中添加自己的凭据。"), http.StatusPreconditionFailed)
 				}
-				return
+				return nil, "", false
 			}
 			provider = sharedRun{store: a.store, userID: u.ID, session: session, provider: a.config.Shared.Provider(model)}
 		} else {
@@ -682,7 +697,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 				}}
 		}
 	}
-	a.config.Chat(w, r, u, t, provider, string(credential.kind))
+	return provider, string(credential.kind), true
 }
 
 func revisionID(s string) bool {
