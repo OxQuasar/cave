@@ -119,6 +119,10 @@ func (a *app) answerNotification(w http.ResponseWriter, r *http.Request, u store
 	}
 	back := notificationsPath + "#n-" + strconv.FormatInt(id, 10)
 	err = a.store.AnswerHandover(r.Context(), id, u.ID, action == "stay")
+	if errors.Is(err, store.ErrAdminChangesPaused) {
+		a.adminChangesPaused(w, r, u, back)
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		a.problem(w, r, http.StatusConflict, u, lang.T("You already answered, or you are this community’s last admin.", "你已经回复过，或你是此社区的最后一位管理员。"), back)
 		return

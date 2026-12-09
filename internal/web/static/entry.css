@@ -78,6 +78,8 @@
 #community-membership { margin-block: 1rem; }
 #community-membership button { margin-top: .5rem; }
 .index-role { color: var(--muted); font-size: .8em; }
+.roster-admin-action { flex: none; margin-inline-start: auto; }
+.roster-admin-action button { font-size: .8rem; }
 
 .entry-auth { max-width: 33rem; }
 .auth-back, .entry-followup { display: inline-block; font-size: .94rem; }

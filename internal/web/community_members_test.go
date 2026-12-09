@@ -89,7 +89,7 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	checkBody(request(path+"?view=published&lang=zh-CN", nil, nil, http.StatusOK), true,
 		`href="`+roster+`">成员</a>`, `data-community-join="`+join+`"`, `sandbox="allow-scripts"`)
 	public := request(roster, nil, nil, http.StatusOK)
-	checkBody(public, true, loginPath(next), "Roster Owner", "Admin introduction", `class="index-role">Admin</span>`)
+	checkBody(public, true, loginPath(next), "Roster Owner", "Admin introduction", `class="index-role">Creator admin</span>`)
 	checkBody(public, false, adminMail, `name="action"`)
 
 	change := func(cookie *http.Cookie, action string, status int) *httptest.ResponseRecorder {
@@ -132,5 +132,5 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	redirect(change(admin, "leave", http.StatusSeeOther), anchor)
 	public = request(roster, nil, nil, http.StatusOK)
 	checkBody(public, false, "Roster Visitor")
-	checkBody(public, true, "Roster Owner", `class="index-role">Admin</span>`)
+	checkBody(public, true, "Roster Owner", `class="index-role">Creator admin</span>`)
 }

@@ -109,9 +109,24 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
+	if slug == "hacker-house" {
+		if err := recordHackerHouseCreator(ctx, tx, email); err != nil {
+			return err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO page_admins (page_id, user_id)
 		SELECT $1, id FROM users WHERE email = $2 AND approved ON CONFLICT DO NOTHING`, pageID, email)
+	return err
+}
+
+// On fresh installs the initial seed admin is the founder, but only after
+// admission. Never transfer creator status when the configured email changes.
+func recordHackerHouseCreator(ctx context.Context, tx *sql.Tx, email string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE pages p SET creator_id = u.id
+		FROM seed_admins s JOIN users u ON u.email = s.email AND u.approved
+		WHERE p.id = s.page_id AND p.slug = 'hacker-house' AND p.kind = 'shared' AND s.email = $1
+		AND p.creator_id IS NULL AND NOT EXISTS (SELECT 1 FROM seed_admins other WHERE other.page_id = p.id AND other.email <> s.email)`, email)
 	return err
 }
 

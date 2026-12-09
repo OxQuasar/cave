@@ -18,6 +18,8 @@ The landing page links to **Forum** (`/forum`), **Users** (`/users`), and **Comm
 
 Every community has a public **Members** roster in its toolbar, even in published view. Cave members can opt in or out without changing their posts, drafts, or permissions; current community admins are listed automatically. Link to `/shared/{slug}/join` from anywhere to show the Join control. On a community canvas, a custom button can call `parent.postMessage({type: 'cave:join-community'}, '*')` on click. Both open the trusted roster; neither joins on its own.
 
+Community admins can promote people who have joined from **Members → Make admin** and remove another admin from **Admin → Remove admin**. Removal leaves the person on the roster. The creator is protected from removal by others, and these controls are paused while deletion is in progress. A creator can still voluntarily step down through a handover. The original seeded Hacker House admin is recorded as its creator.
+
 Each member can create up to five communities per week, starting with creations after this limit is enabled. The quota resets Monday at 00:00 UTC. Failed attempts do not count; deleting a community does not restore a slot.
 
 Sign in by opening the link from Mailpit. New users land on **Enter** and submit an alias and short public intro. By default, clicking **Enter** creates their private workspace and public profile immediately. With `CAVE_REQUIRE_APPROVAL=yes`, new submissions go to **My Home → Entry queue** for root admins, and approval emails a link to My Home. If SMTP fails, retry from the queue. Existing members go straight to My Home in either mode.

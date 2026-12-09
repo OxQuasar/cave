@@ -126,6 +126,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /shared/{slug}", a.route(false, a.board))
 	mux.HandleFunc("GET /shared/{slug}/members", a.route(false, a.communityMembers))
 	mux.HandleFunc("POST /shared/{slug}/members", a.route(true, a.changeCommunityMembership))
+	mux.HandleFunc("POST /shared/{slug}/admins/{userID}", a.route(true, a.changeCommunityAdmin))
 	mux.HandleFunc("GET /shared/{slug}/join", a.route(false, a.communityJoin))
 	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
 	mux.HandleFunc("POST /shared/{slug}/projects", a.route(true, a.saveProject))

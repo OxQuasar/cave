@@ -70,6 +70,9 @@ func admitMember(ctx context.Context, tx *sql.Tx, userID, email, alias, aboutMe 
 	}
 	// Serialize against shared-admin seeding without taking the email lock
 	// here: every caller already holds it before locking the user row.
+	if err := recordHackerHouseCreator(ctx, tx, email); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO page_admins (page_id, user_id)
 		SELECT page_id, $1 FROM seed_admins WHERE email = $2 ON CONFLICT DO NOTHING`, userID, email)
 	return err

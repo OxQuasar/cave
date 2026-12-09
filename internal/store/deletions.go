@@ -256,6 +256,12 @@ func (s *Store) AnswerHandover(ctx context.Context, notificationID int64, userID
 		}
 		response := "stay"
 		if !stay {
+			// An earlier handover must not drop a voter from a later deletion.
+			if active, err := activeDeletion(ctx, tx, pageID); err != nil {
+				return err
+			} else if active {
+				return ErrAdminChangesPaused
+			}
 			response = "leave"
 			result, err := tx.ExecContext(ctx, `DELETE FROM page_admins WHERE page_id = $1 AND user_id = $2
 				AND EXISTS (SELECT 1 FROM page_admins b WHERE b.page_id = $1 AND b.user_id <> $2)`, pageID, userID)
@@ -272,15 +278,6 @@ func (s *Store) AnswerHandover(ctx context.Context, notificationID int64, userID
 				if admin {
 					return ErrConflict // The last admin stays.
 				}
-			}
-			// Stepping down can complete agreement on a pending deletion vote.
-			var voting string
-			err = tx.QueryRowContext(ctx, `SELECT id::text FROM page_deletions WHERE page_id = $1 AND status = 'voting'`, pageID).Scan(&voting)
-			if err == nil {
-				err = openIfAgreed(ctx, tx, voting)
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE notifications SET response = $2 WHERE id = $1`, notificationID, response)

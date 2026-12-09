@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -26,7 +27,8 @@ type communityMembersView struct {
 	Page                       store.Page
 	Path, Continue, Prev, Next string
 	Members                    []store.CommunityMember
-	Joined, Admin              bool
+	Joined, Admin, AdminPaused bool
+	Offset                     int
 }
 
 func (a *app) communityMembers(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -43,7 +45,7 @@ func (a *app) communityMembers(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	next := communityLoginPrefix + p.Slug
-	v := communityMembersView{Page: p, Path: path, Members: members[:min(len(members), usersPerPage)]}
+	v := communityMembersView{Page: p, Path: path, Members: members[:min(len(members), usersPerPage)], Offset: offset}
 	v.Prev, v.Next = profilePage(path+"/members", offset, len(members) > usersPerPage)
 	switch {
 	case u.Approved:
@@ -51,6 +53,14 @@ func (a *app) communityMembers(w http.ResponseWriter, r *http.Request, u store.U
 		if err != nil {
 			a.fail(w, r, u, err, path)
 			return
+		}
+		if v.Admin {
+			_, err := a.store.ActiveDeletion(r.Context(), p.ID, u.ID)
+			v.AdminPaused = err == nil
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				a.fail(w, r, u, err, path)
+				return
+			}
 		}
 	case u.ID != "":
 		v.Continue = withLoginNext(entryPath, next)

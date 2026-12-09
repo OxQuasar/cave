@@ -18,9 +18,17 @@
       <p><a href="{{.Data.Continue}}">{{if .User.ID}}{{.Lang.T "Enter Cave to join" "先加入 Cave，再加入此社区"}}{{else}}{{.Lang.T "Sign in to join" "登录后加入社区"}}{{end}}</a></p>
     {{end}}
   </section>
+  {{if .Data.AdminPaused}}<p class="notice">{{.Lang.T "Admin changes are paused during community deletion." "社区删除流程进行期间，暂停更改管理员。"}}</p>{{end}}
   <ul class="plain-list index-list" role="list">
     {{range .Data.Members}}
-      <li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a>{{if .Admin}}<span class="index-role">{{$.Lang.T "Admin" "管理员"}}</span>{{end}}<span aria-hidden="true">|</span><span class="index-about">{{if .AboutMe}}{{.AboutMe}}{{else}}—{{end}}</span></li>
+      <li>
+        <a href="/members/{{.ID}}">{{.DisplayAlias}}</a>{{if .Admin}}<span class="index-role">{{if eq .ID $.Data.Page.CreatorID}}{{$.Lang.T "Creator admin" "创建者兼管理员"}}{{else}}{{$.Lang.T "Admin" "管理员"}}{{end}}</span>{{end}}<span aria-hidden="true">|</span><span class="index-about">{{if .AboutMe}}{{.AboutMe}}{{else}}—{{end}}</span>
+        {{if and $.Data.Admin (not $.Data.AdminPaused) (not .Admin)}}
+          <form class="roster-admin-action" method="post" action="{{$.Data.Path}}/admins/{{.ID}}{{if $.Data.Offset}}?offset={{$.Data.Offset}}{{end}}">
+            <button class="secondary" type="submit" name="action" value="grant" aria-label="{{printf ($.Lang.T "Make %s an admin" "将 %s 设为管理员") .DisplayAlias}}">{{$.Lang.T "Make admin" "设为管理员"}}</button>
+          </form>
+        {{end}}
+      </li>
     {{else}}<li>{{.Lang.T "No members on this page." "本页暂无成员。"}}</li>{{end}}
   </ul>
   {{template "profilePageNav" .}}

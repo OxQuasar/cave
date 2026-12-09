@@ -13,12 +13,16 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about`
+const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about, COALESCE(p.creator_id::text, '')`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
-	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About)
+	err := row.Scan(p.columns()...)
 	return p, lookupError(err)
+}
+
+func (p *Page) columns() []any {
+	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {
@@ -38,9 +42,13 @@ func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
 }
 
 func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE pages p SET about = $3 WHERE p.id = $1 AND p.kind = 'shared'
-		AND EXISTS (SELECT 1 FROM page_admins a WHERE a.page_id = p.id AND a.user_id = $2)`, pageID, adminID, about)
-	return changed(result, err, ErrForbidden)
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET about = $2 WHERE id = $1`, pageID, about)
+		return err
+	})
 }
 
 const WeeklyCommunityLimit = 5
@@ -81,8 +89,8 @@ func (s *Store) CreateCommunity(ctx context.Context, userID, name, about string,
 		if err != nil {
 			return Page{}, err
 		}
-		p, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, about, kind, live_id)
-			VALUES ($1, $2, $3, 'shared', gen_random_uuid()) RETURNING `+pageColumns, slug, name, about))
+		p, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, about, kind, live_id, creator_id)
+			VALUES ($1, $2, $3, 'shared', gen_random_uuid(), $4) RETURNING `+pageColumns, slug, name, about, userID))
 		if err != nil {
 			return Page{}, err
 		}
@@ -180,16 +188,22 @@ func participantPage(ctx context.Context, q queryer, pageID, userID, lock string
 		SELECT 1 FROM users u WHERE u.id = $2 AND (p.kind = 'shared' OR p.owner_id = u.id))`)
 }
 
-func reviewerPage(ctx context.Context, q queryer, pageID, reviewerID, lock string) (Page, error) {
-	return permittedPage(ctx, q, pageID, reviewerID, lock, `p.kind = 'shared' AND EXISTS (
-		SELECT 1 FROM page_admins a WHERE a.page_id = p.id AND a.user_id = $2)`)
+func reviewerPage(ctx context.Context, tx *sql.Tx, pageID, reviewerID, lock string) (Page, error) {
+	// Check the role in a new statement after acquiring the lock. A concurrent
+	// removal may have committed while this operation was waiting.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM pages p WHERE p.id = $1`+lock, pageID); err != nil {
+		return Page{}, lookupError(err)
+	}
+	return permittedPage(ctx, tx, pageID, reviewerID, pageRead, `p.kind = 'shared' AND EXISTS (
+		SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id AND u.approved
+		WHERE a.page_id = p.id AND a.user_id = $2)`)
 }
 
 func permittedPage(ctx context.Context, q queryer, pageID, userID, lock, permission string) (Page, error) {
 	var p Page
 	var allowed bool
 	err := q.QueryRowContext(ctx, `SELECT `+pageColumns+`, `+permission+` FROM pages p WHERE p.id = $1`+lock, pageID, userID).
-		Scan(&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &allowed)
+		Scan(append(p.columns(), &allowed)...)
 	if err != nil {
 		return Page{}, lookupError(err)
 	}
