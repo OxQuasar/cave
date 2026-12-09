@@ -56,6 +56,11 @@
       <p>{{.Lang.T "Members can propose changes to shared pages. Community admins review those changes before they go live." "成员可以为共享页面提出修改。修改由社区管理员审核后发布。"}}</p>
       <p><a href="/directory">{{.Lang.T "Communities" "社区"}}</a> · <a href="/forum">{{.Lang.T "Forum" "论坛"}}</a></p>
     </section>
+    <section>
+      <h2>{{.Lang.T "Support and abuse reports" "支持与滥用举报"}}</h2>
+      <p>{{.Lang.T "For support or to report abuse, send a Cave message to " "如需帮助或举报滥用行为，请在 Cave 私信 "}}<a href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>{{.Lang.T "." "。"}}</p>
+      {{if not .User.Approved}}<p>{{.Lang.T "You’ll need an approved Cave account to send a message." "发送私信需要已获批准的 Cave 账号。"}}</p>{{end}}
+    </section>
   </article>
 {{template "foot" .}}{{end}}
 
