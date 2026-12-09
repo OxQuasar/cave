@@ -1,0 +1,44 @@
+{{define "proposalDiscussion"}}
+  {{$d := .Data.Discussion}}
+  <section id="discussion" class="proposal-discussion" aria-labelledby="proposal-discussion-title">
+    <h2 id="proposal-discussion-title">{{.Lang.T "Discussion" "提案讨论"}}</h2>
+    <div class="actions">
+      <span>{{.Lang.T "Likes" "点赞"}}: {{.Data.Proposal.Likes}}</span>
+      {{if .User.Approved}}
+        <form method="post" action="{{$d.Action "/like"}}">
+          {{if $d.Liked}}<button class="secondary" type="submit" name="like" value="no">{{.Lang.T "Unlike" "取消点赞"}}</button>
+          {{else}}<button class="secondary" type="submit" name="like" value="yes">{{.Lang.T "Like" "点赞"}}</button>{{end}}
+        </form>
+      {{end}}
+    </div>
+    <p class="proposal-meta">{{.Lang.T "Likes show support. Only community admins can approve a proposal." "点赞仅表示支持。只有社区管理员可以批准提案。"}}</p>
+    <h3>{{.Lang.T "Comments" "评论"}}</h3>
+    {{if .User.Approved}}
+      <form class="stack narrow" method="post" action="{{$d.Action "/comments"}}">
+        <label>{{.Lang.T "Comment" "评论"}} <textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+        <div><button type="submit">{{.Lang.T "Post comment" "发表评论"}}</button></div>
+      </form>
+    {{else if .User.ID}}
+      <p><a href="/enter">{{.Lang.T "Check entry status to like or comment" "查看加入状态后点赞或评论"}}</a></p>
+    {{else}}
+      <p><a href="/login">{{.Lang.T "Sign in to like or comment" "登录后点赞或评论"}}</a></p>
+    {{end}}
+    {{range $d.Comments}}
+      <article class="proposal-comment" id="comment-{{.ID}}">
+        <p class="proposal-meta"><a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .Created}}</p>
+        <p class="plain">{{.Body}}</p>
+        {{if $.Data.Admin}}
+          <form method="post" action="{{$d.Action (printf "/comments/%s/hide" .ID)}}">
+            <button class="secondary" type="submit">{{$.Lang.T "Hide comment" "隐藏评论"}}</button>
+          </form>
+        {{end}}
+      </article>
+    {{else}}<p class="proposal-meta">{{.Lang.T "No comments on this page." "本页暂无评论。"}}</p>{{end}}
+    {{if or $d.Newer $d.Older}}
+      <nav class="actions" aria-label="{{.Lang.T "Comment pages" "评论分页"}}">
+        {{with $d.Newer}}<a href="{{.}}">{{$.Lang.T "Newer comments" "较新评论"}}</a>{{end}}
+        {{with $d.Older}}<a href="{{.}}">{{$.Lang.T "Older comments" "较早评论"}}</a>{{end}}
+      </nav>
+    {{end}}
+  </section>
+{{end}}

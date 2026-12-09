@@ -14,7 +14,7 @@
   font-family: var(--mono);
 }
 .manual-page .site-header { border: 0; }
-.manual-page main:not(.personal-main, .editor-main, .community-main, .member-home-main) { max-width: 51rem; }
+.manual-page main:not(.personal-main, .editor-main, .community-main, .member-home-main, .review-main) { max-width: 51rem; }
 .member-home-body { min-height: 100dvh; display: flex; flex-direction: column; }
 .member-home-main { display: flex; flex: 1; flex-direction: column; width: 100%; padding: 0; }
 .member-home-main .member-summary { width: min(calc(100% - 2 * var(--gutter)), 74rem); max-width: none; margin-inline: auto; padding-block: .5rem; }
@@ -32,7 +32,7 @@
 .manual-page :is(.nav-links a, .header-tools a, .nav-action) { font-family: var(--mono); }
 .manual-page :focus-visible { outline-color: var(--signal); }
 .manual-page ::selection { background: var(--signal); color: var(--bg); }
-.manual-page main:not(.personal-main, .editor-main, .community-main, .member-home-main) { padding-block: clamp(2.3rem, 7vh, 4rem) 3rem; }
+.manual-page main:not(.personal-main, .editor-main, .community-main, .member-home-main, .review-main) { padding-block: clamp(2.3rem, 7vh, 4rem) 3rem; }
 .manual-page .editor-main .page-workspace > section { border-top: 1px solid var(--border); padding-top: .85rem; }
 .manual-page .editor-main .page-workspace > section > p { overflow-wrap: anywhere; }
 .manual-page main h1 { font: 700 clamp(1.55rem, 4vw, 2.2rem)/1.2 var(--mono); letter-spacing: 0; }

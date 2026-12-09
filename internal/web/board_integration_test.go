@@ -430,11 +430,53 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 			t.Fatal("the pinned proposal preview should be read-only")
 		}
 	}
+	like := url.Values{"like": {"yes"}}
+	comment := url.Values{"body": {"<b>Public feedback</b>"}}
+	post("", review+"/like", like, 401)
+	post("", review+"/comments", comment, 401)
+	post(member, review+"/like", url.Values{"like": {"maybe"}}, 400)
+	post(member, review+"/comments", url.Values{"body": {"   "}}, 400)
+	if got := post(member, review+"/like?from=board&thread="+thread.ID, like, 303); got != review+"?from=board&thread="+thread.ID+"#discussion" {
+		t.Fatalf("like did not return to the same discussion: %q", got)
+	}
+	post(member, review+"/like", like, 303) // Repeated POST should not count twice.
+	post(member, review+"/comments", comment, 303)
+	if body := get(member, review, 200); !strings.Contains(body, "Unlike") || !strings.Contains(body, "Likes: 1") || strings.Contains(body, "Hide comment") {
+		t.Fatal("member vote state or permissions are wrong")
+	}
+	if body := get("", review, 200); !strings.Contains(body, "&lt;b&gt;Public feedback&lt;/b&gt;") || strings.Contains(body, "<b>Public feedback</b>") || !strings.Contains(body, "Go fullscreen") {
+		t.Fatal("public review missing escaped feedback or fullscreen control")
+	}
+	if !strings.Contains(get("", proposals, 200), "Likes: 1") {
+		t.Fatal("proposal list does not show the public like count")
+	}
+	if page, err := st.GetPage(ctx, p.ID); err != nil || page.LiveID != p.LiveID {
+		t.Fatal("advisory vote or comment changed the live page", err)
+	}
+	comments, err := st.ProposalComments(ctx, p.ID, queue[0].ID, 20, 0)
+	if err != nil || len(comments) != 1 {
+		t.Fatalf("expected one scoped comment: %+v, %v", comments, err)
+	}
+	hide := review + "/comments/" + comments[0].ID + "/hide"
+	post(member, hide, nil, 403)
+	other, err := st.GetPageBySlug(ctx, store.ForumSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(member, reviewPath(other.ID)+"/"+queue[0].ID+"/comments", comment, 404)
 	post("", review, url.Values{"decision": {"approve"}}, 401)
 	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	assertDocument(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+d.HeadID+"/", true)
+	if body := get("", review, 200); !strings.Contains(body, "Likes: 1") || !strings.Contains(body, "Public feedback") {
+		t.Fatal("discussion did not survive approval")
+	}
+	post(member, review+"/like", url.Values{"like": {"no"}}, 303)
+	post(admin, hide, nil, 303)
+	if body := get("", review, 200); !strings.Contains(body, "Likes: 0") || strings.Contains(body, "Public feedback") {
+		t.Fatal("unlike or moderation did not update the public discussion")
+	}
 	before := overrides
 	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your draft is out of date") || overrides != before {
 		t.Fatal("stale draft was not blocked before invoking the provider")

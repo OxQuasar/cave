@@ -241,7 +241,7 @@
   <ul class="plain-list proposal-list">
     {{range .Data.Proposals}}
       <li class="panel"><a {{if $query}}data-chat-return {{end}}href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
-        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}</span></li>
+        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}} · {{$.Lang.T "Likes" "点赞"}}: {{.Likes}}</span></li>
     {{else}}<li>{{$.Lang.T "No proposals yet." "暂无提案。"}}</li>{{end}}
   </ul>
 {{end}}
@@ -252,26 +252,32 @@
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
   <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}</p>
   <dl class="revisions"><dt>{{$.Lang.T "Base" "基础版本"}}</dt><dd><code>{{$p.BaseID}}</code></dd><dt>{{$.Lang.T "Candidate" "提案版本"}}</dt><dd><code>{{$p.CandidateID}}</code></dd></dl>
-  <div class="editor-grid">
-    <section>
-      <h2>{{$.Lang.T "Submitted changes" "提交的修改"}}</h2>
-      {{if .Data.Diff}}
-        <pre>{{.Data.Diff}}</pre>
-        <p>{{$.Lang.T "The summary can truncate long changes. The full source of changed files is below." "摘要可能截断较长的修改。下方可查看改动文件的完整源码。"}}</p>
-        <details><summary>{{$.Lang.T "Base files" "基础版本文件"}}</summary><pre>{{.Data.BaseFiles}}</pre></details>
-        <details><summary>{{$.Lang.T "Candidate files" "提案版本文件"}}</summary><pre>{{.Data.NewFiles}}</pre></details>
-      {{else if not .Data.AddedImages}}<p>{{$.Lang.T "No differences." "两个版本相同。"}}</p>{{end}}
-      {{with .Data.AddedImages}}
-        <h3>{{$.Lang.T "Uploaded images in this proposal" "本提案上传的图片"}}</h3>
-        {{$preview := $.Data.ImagePrefix}}
-        <ul>{{range .}}<li>{{if $preview}}<a href="{{$preview}}{{.}}" target="_blank" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</li>{{end}}</ul>
+  <section class="proposal-preview" aria-labelledby="proposal-preview-title">
+    <header class="actions">
+      <h2 id="proposal-preview-title">{{$.Lang.T "Pinned candidate preview" "提案版本预览"}}</h2>
+      {{if .Data.PreviewURL}}
+        <button class="secondary" type="button" data-preview-fullscreen hidden
+          data-enter-label="{{$.Lang.T "Go fullscreen" "进入全屏"}}" data-exit-label="{{$.Lang.T "Exit fullscreen" "退出全屏"}}">{{$.Lang.T "Go fullscreen" "进入全屏"}}</button>
+        <a data-preview-tab href="{{.Data.PreviewURL}}" target="_blank" rel="noopener noreferrer">{{$.Lang.T "Open preview in a new tab" "在新标签页打开预览"}}</a>
+        <script type="module" src="/static/proposal-preview.js"></script>
       {{end}}
-    </section>
-    <section>
-      <h2>{{$.Lang.T "Pinned candidate preview" "提案版本预览"}}</h2>
-      {{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}
-    </section>
-  </div>
+    </header>
+    {{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}
+  </section>
+  <section class="proposal-diff" aria-labelledby="proposal-diff-title">
+    <h2 id="proposal-diff-title">{{$.Lang.T "Submitted changes" "提交的修改"}}</h2>
+    {{if .Data.Diff}}
+      <pre>{{.Data.Diff}}</pre>
+      <p>{{$.Lang.T "The summary can truncate long changes. The full source of changed files is below." "摘要可能截断较长的修改。下方可查看改动文件的完整源码。"}}</p>
+      <details><summary>{{$.Lang.T "Base files" "基础版本文件"}}</summary><pre>{{.Data.BaseFiles}}</pre></details>
+      <details><summary>{{$.Lang.T "Candidate files" "提案版本文件"}}</summary><pre>{{.Data.NewFiles}}</pre></details>
+    {{else if not .Data.AddedImages}}<p>{{$.Lang.T "No differences." "两个版本相同。"}}</p>{{end}}
+    {{with .Data.AddedImages}}
+      <h3>{{$.Lang.T "Uploaded images in this proposal" "本提案上传的图片"}}</h3>
+      {{$preview := $.Data.ImagePrefix}}
+      <ul>{{range .}}<li>{{if $preview}}<a href="{{$preview}}{{.}}" target="_blank" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</li>{{end}}</ul>
+    {{end}}
+  </section>
   {{if and (eq $p.Status "pending") (not .Data.Admin)}}
     <p>{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
   {{else if eq $p.Status "pending"}}
@@ -285,5 +291,6 @@
       <button class="secondary" type="submit" name="decision" value="reject">{{$.Lang.T "Reject proposal" "驳回提案"}}</button>
     </form>
   {{end}}
+  {{template "proposalDiscussion" .}}
   <p><a href="{{.Data.BackURL}}">{{$.Lang.T "Back to proposals" "返回提案列表"}}</a></p>
 {{template "foot" .}}{{end}}

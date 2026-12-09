@@ -148,6 +148,7 @@ type proposalsView struct {
 type reviewView struct {
 	Page                      store.Page
 	Proposal                  store.Proposal
+	Discussion                proposalDiscussionView
 	Diff, BaseFiles, NewFiles string
 	PreviewURL, ImagePrefix   string
 	ReviewURL, BackURL        string
@@ -804,8 +805,12 @@ func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
-	ctx, pageID := r.Context(), r.PathValue("pageID")
-	proposal, err := a.store.ReviewProposal(ctx, pageID, r.PathValue("proposalID"))
+	ctx, pageID, proposalID := r.Context(), r.PathValue("pageID"), r.PathValue("proposalID")
+	if !revisionID(pageID) || !revisionID(proposalID) {
+		a.fail(w, r, u, store.ErrNotFound, "/directory")
+		return
+	}
+	proposal, err := a.store.ReviewProposal(ctx, pageID, proposalID)
 	if err != nil {
 		a.fail(w, r, u, err, "/directory")
 		return
@@ -845,8 +850,13 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 	before, after := changedSources(base.Files, candidate.Files)
 	previewURL := a.revisionURL(p.ID, candidate.ID)
 	reviewURL, backURL := proposalNavigation(r, p, proposal.ID)
+	discussion, err := a.loadProposalDiscussion(r, proposal, u, reviewURL)
+	if err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
 	v := reviewView{
-		Page: p, Proposal: proposal, Diff: draft.Diff(base.Files, candidate.Files),
+		Page: p, Proposal: proposal, Discussion: discussion, Diff: draft.Diff(base.Files, candidate.Files),
 		BaseFiles: before, NewFiles: after, AddedImages: added,
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,

@@ -57,7 +57,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if or (eq .Screen "board") (and (eq .Screen "forum") .Data.LiveURL)}} class="community-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if eq .Screen "review"}} class="review-main"{{else if or (eq .Screen "board") (and (eq .Screen "forum") .Data.LiveURL)}} class="community-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>

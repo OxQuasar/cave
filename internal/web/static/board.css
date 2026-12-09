@@ -58,3 +58,14 @@
 .board-contact { display: inline-block; padding-block: .28rem; font-size: .94rem; }
 .board-edit, .board-project > form { margin-top: .65rem; }
 .board-edit summary { font-size: .92rem; }
+
+.review-main { width: min(calc(100% - 2 * var(--gutter)), 94rem); }
+.proposal-preview, .proposal-diff, .proposal-discussion { margin-block: 1.2rem; min-width: 0; }
+.proposal-preview > header { justify-content: space-between; margin-bottom: .55rem; }
+.proposal-preview .preview { height: max(26rem, 82dvh); }
+.proposal-preview:fullscreen { display: flex; flex-direction: column; margin: 0; padding: .55rem; background: var(--bg); color: var(--text); }
+.proposal-preview:fullscreen .preview { flex: 1; height: auto; min-height: 0; }
+.proposal-discussion { max-width: 55rem; }
+.proposal-discussion h3 { margin-top: 1rem; }
+.proposal-comment { padding-block: .6rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.proposal-comment p { margin-block: .3rem; }

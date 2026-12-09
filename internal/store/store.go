@@ -67,6 +67,7 @@ type Proposal struct {
 	ID, PageID, AuthorID, BaseID, CandidateID, Status string
 	Author                                            Profile   // Set by public reads.
 	CreatedAt                                         time.Time // Set by public reads.
+	Likes                                             int64     // Advisory votes, not approvals.
 }
 type Thread struct {
 	ID, UserID, PageID string

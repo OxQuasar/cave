@@ -193,11 +193,12 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 
 // Proposals on community pages are public; only admins decide them.
 const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
-	u.alias, pr.created_at FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id`
+	u.alias, pr.created_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
+	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id`
 
 func scanPublicProposal(row scanner) (Proposal, error) {
 	var p Proposal
-	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status, &p.Author.Alias, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status, &p.Author.Alias, &p.CreatedAt, &p.Likes)
 	p.Author.ID, p.CreatedAt = p.AuthorID, p.CreatedAt.UTC()
 	return p, lookupError(err)
 }
