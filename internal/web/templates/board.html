@@ -12,6 +12,8 @@
           {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
           <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
         </div>
+      {{else if and .Data.PublishedOnly $user.Approved}}
+        <a href="{{$path}}">{{.Lang.T "Back to editing" "返回编辑"}}</a>
       {{end}}
     </div>
     {{with .Data.Deletion}}{{if eq .Status "open"}}
@@ -19,7 +21,7 @@
         <h2 id="deletion-title">{{$.Lang.T "Scheduled for deletion" "计划删除"}}</h2>
         <p>{{$.Lang.T "The admins agreed to delete this community. It will be deleted at" "管理员已同意删除此社区。社区将于"}} {{utc .ClosesAt}} {{$.Lang.T "unless members step up as admins. Everyone who steps up by then becomes an admin." "删除，除非有成员站出来担任管理员。届时所有站出来的成员都将成为管理员。"}}</p>
         {{template "deletionState" (pair $.Lang .)}}
-        {{template "deletionActions" (deletionForm $.Lang . "board")}}
+        {{if $editing}}{{template "deletionActions" (deletionForm $.Lang . "board")}}{{end}}
       </section>
     {{end}}{{end}}
     <header class="community-mast">
@@ -32,7 +34,7 @@
       </div>
       <div class="community-tools">
         <a href="#project-board">{{.Lang.T "Project board" "项目板"}}</a>
-        {{if .User.Approved}}<a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>{{end}}
+        {{if $editing}}<a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>{{end}}
         <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
     </header>
@@ -45,7 +47,7 @@
             {{if $editing}}<span{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Your private draft" "你的私有草稿"}}</span>{{end}}
           </h2>
           {{if $editing}}
-            {{with .Data.LiveURL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer"{{if not $.Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{$.Lang.T "View published page" "查看已发布页面"}}</a>{{end}}
+            <a href="{{.Data.PublishedPath}}" target="_blank" rel="noopener noreferrer"{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "View published page" "查看已发布页面"}}</a>
             {{if not .Data.Editor.Stale}}
               {{template "submitSharedDraft" .Data.Editor}}
               {{template "imageUpload" .Data.Editor}}
@@ -69,7 +71,7 @@
 
     <section class="community-board" aria-labelledby="project-board">
         <header class="board-section-heading"><h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2></header>
-        {{if .User.Approved}}
+        {{if $editing}}
           <details class="board-composer">
             <summary>{{.Lang.T "Post a project" "发布项目"}}</summary>
             <form class="board-form" id="post-project" method="post" action="{{$path}}/projects">
@@ -78,7 +80,7 @@
               <div><button type="submit">{{.Lang.T "Publish project" "发布项目"}}</button></div>
             </form>
           </details>
-        {{else}}
+        {{else if not .Data.PublishedOnly}}
           <div id="post-project" class="board-composer">{{if .User.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=post">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a>{{end}}</div>
         {{end}}
         <div class="board-projects">
@@ -91,7 +93,7 @@
                 <p class="plain">{{.Needs}}</p>
               </div>
               <a class="board-contact" href="{{.Contact}}" rel="noreferrer">{{$.Lang.T "Contact project" "联系发布者"}}</a>
-              {{if eq .AuthorID $user.ID}}
+              {{if and $editing (eq .AuthorID $user.ID)}}
                 <details class="board-edit">
                   <summary>{{$.Lang.T "Edit your post" "编辑帖子"}}</summary>
                   <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}">

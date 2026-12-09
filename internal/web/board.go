@@ -23,20 +23,21 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page       store.Page
-	Projects   []store.Project
-	Blank      store.Project
-	Admin      bool // Can approve proposals, edit About, propose deletion.
-	Admins     []store.Profile
-	Editing    bool // Every approved member edits a private draft here.
-	LiveURL    string
-	Path       string
-	Editor     editorView
-	Settings   settingsView
-	Proposals  []store.Proposal
-	OpenPanel  string
-	AboutSaved bool
-	Deletion   *store.Deletion // The community's deletion in voting or open, if any.
+	Page          store.Page
+	Projects      []store.Project
+	Blank         store.Project
+	Admin         bool // Can approve proposals, edit About, propose deletion.
+	Admins        []store.Profile
+	Editing       bool // Approved members can edit outside the published view.
+	PublishedOnly bool
+	LiveURL       string
+	Path          string
+	Editor        editorView
+	Settings      settingsView
+	Proposals     []store.Proposal
+	OpenPanel     string
+	AboutSaved    bool
+	Deletion      *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -54,6 +55,8 @@ func (v boardView) CanvasURL() string {
 	}
 	return v.LiveURL
 }
+
+func (v boardView) PublishedPath() string { return v.Path + "?view=published" }
 
 func (v boardView) ReviewQuery() string {
 	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
@@ -139,22 +142,26 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	v := boardView{Page: p, Path: sharedPath(p.Slug)}
+	v := boardView{Page: p, Path: sharedPath(p.Slug), PublishedOnly: r.URL.Query().Get("view") == "published"}
 	if a.preview != "" {
 		v.LiveURL = a.preview + "/live/" + url.PathEscape(p.Slug) + "/"
 	}
-	v.Admin, err = a.pageAdmin(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	if u.Approved {
-		if err := a.loadBoardEditor(r, u, &v); err != nil {
-			a.fail(w, r, u, err, v.Path)
+	viewerID := ""
+	if !v.PublishedOnly {
+		viewerID = u.ID
+		v.Admin, err = a.pageAdmin(r, p, u)
+		if err != nil {
+			a.fail(w, r, u, err, "/")
 			return
 		}
+		if u.Approved {
+			if err := a.loadBoardEditor(r, u, &v); err != nil {
+				a.fail(w, r, u, err, v.Path)
+				return
+			}
+		}
 	}
-	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, u.ID); err == nil {
+	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, viewerID); err == nil {
 		v.Deletion = &d
 	} else if !errors.Is(err, store.ErrNotFound) {
 		a.fail(w, r, u, err, "/")

@@ -254,6 +254,41 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	assertCanvas(privateBoard, previewOrigin+"/p/"+p.ID+"."+d.HeadID+".", true)
 	assertCanvas(otherBoard, liveURL, false)
 	assertCanvas(get("", board, 200), liveURL, false)
+
+	// The comparison link opens the entire published page even for a signed-in
+	// admin who has a private draft and project moderation privileges.
+	const publicProject, hiddenProject = "Live public project", "Hidden fixture project"
+	for _, title := range []string{publicProject, hiddenProject} {
+		project, err := st.SaveProject(ctx, store.Project{PageID: p.ID, AuthorID: adminUser.ID,
+			Title: title, Description: "Fixture description", Needs: "Collaborators", Contact: "https://example.test/"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if title == hiddenProject {
+			if err := st.HideProject(ctx, p.ID, project.ID, adminUser.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	publishedPath := board + "?view=published"
+	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) ||
+		!strings.Contains(body, publicProject) || !strings.Contains(body, hiddenProject) {
+		t.Fatal("draft page lost its published comparison link or project board")
+	}
+	for _, cookie := range []string{admin, ""} {
+		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
+		assertCanvas(body, liveURL, false)
+		for _, want := range []string{p.Title, "Build together &lt;b&gt;offline&lt;/b&gt;.", `id="project-board"`, publicProject} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("published view missing %q", want)
+			}
+		}
+		for _, unwanted := range []string{hiddenProject, prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `id="post-project"`, `class="board-edit"`, "Open shared-page editor"} {
+			if strings.Contains(body, unwanted) {
+				t.Fatalf("published view exposed %q", unwanted)
+			}
+		}
+	}
 	form := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "thread_id": {thread.ID}}
 	if got := post(admin, "/pages/"+p.ID+"/draft/submit?from=board", form, 303); got != board+query+"&notice=submitted" {
 		t.Fatalf("submit redirect = %q", got)
