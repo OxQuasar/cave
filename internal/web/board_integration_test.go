@@ -13,11 +13,34 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/OxQuasar/cave/internal/ai"
 	"github.com/OxQuasar/cave/internal/chatrun"
 	"github.com/OxQuasar/cave/internal/preview"
 	"github.com/OxQuasar/cave/internal/store"
 )
+
+func requireCommunityPreview(t *testing.T, body string) string {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range doc.Descendants() {
+		for _, attr := range n.Attr {
+			if attr.Key == "class" && strings.Contains(" "+attr.Val+" ", " community-preview ") {
+				var panel bytes.Buffer
+				if err := html.Render(&panel, n); err != nil {
+					t.Fatal(err)
+				}
+				return panel.String()
+			}
+		}
+	}
+	t.Fatal("missing full community preview")
+	return ""
+}
 
 func TestBoardAdminPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
@@ -239,10 +262,9 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	assertCanvas := func(body, srcPrefix string, private bool) {
 		t.Helper()
-		_, canvas, ok := strings.Cut(body, `<section class="community-canvas"`)
-		canvas, _, _ = strings.Cut(canvas, `</section>`)
-		if !ok || strings.Count(body, `data-cave-preview`) != 1 || !strings.Contains(canvas, `src="`+srcPrefix) ||
-			private != strings.Contains(canvas, `<span :hidden="showPublishedPage">Your private draft</span>`) {
+		panel := requireCommunityPreview(t, body)
+		if strings.Count(body, `data-cave-preview`) != 1 || !strings.Contains(panel, `src="`+srcPrefix) ||
+			private != strings.Contains(panel, `<span :hidden="showPublishedPage">Your private draft</span>`) {
 			t.Fatal("community canvas does not show the expected revision and visible label")
 		}
 	}
@@ -271,18 +293,28 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		}
 	}
 	publishedPath := board + "?view=published"
-	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) ||
-		!strings.Contains(body, publicProject) || !strings.Contains(body, hiddenProject) {
-		t.Fatal("draft page lost its published comparison link or project board")
+	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) || !strings.Contains(body, hiddenProject) {
+		t.Fatal("draft page lost its published comparison link or hidden project moderation")
 	}
+	assertFullPreview := func(body, frameSrc string) {
+		t.Helper()
+		panel := requireCommunityPreview(t, body)
+		for _, want := range []string{p.Title, "Build together &lt;b&gt;offline&lt;/b&gt;.", `id="project-board"`, publicProject, `sandbox="allow-scripts"`, `src="` + frameSrc} {
+			if !strings.Contains(panel, want) {
+				t.Fatalf("full preview missing %q", want)
+			}
+		}
+		if strings.Contains(panel, hiddenProject) || strings.Count(body, `id="project-board"`) != 1 {
+			t.Fatal("full preview contains hidden posts or duplicated the board")
+		}
+	}
+	draftPrefix := previewOrigin + "/p/" + p.ID + "." + d.HeadID + "."
+	assertFullPreview(get(admin, board+query, 200), draftPrefix)
+	assertFullPreview(get(admin, editorPath(p.ID), 200), draftPrefix)
 	for _, cookie := range []string{admin, ""} {
 		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
 		assertCanvas(body, liveURL, false)
-		for _, want := range []string{p.Title, "Build together &lt;b&gt;offline&lt;/b&gt;.", `id="project-board"`, publicProject} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("published view missing %q", want)
-			}
-		}
+		assertFullPreview(body, liveURL)
 		for _, unwanted := range []string{hiddenProject, prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `id="post-project"`, `class="board-edit"`, "Open shared-page editor"} {
 			if strings.Contains(body, unwanted) {
 				t.Fatalf("published view exposed %q", unwanted)
@@ -314,6 +346,11 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	if body := get(admin, review, 200); !strings.Contains(body, `value="approve"`) {
 		t.Fatal("admins should see the decision")
+	} else {
+		assertFullPreview(body, draftPrefix)
+		if panel := requireCommunityPreview(t, body); strings.Contains(panel, "data-draft-frame") || strings.Contains(panel, "<form") {
+			t.Fatal("the pinned proposal preview should be read-only")
+		}
 	}
 	post("", review, url.Values{"decision": {"approve"}}, 401)
 	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {

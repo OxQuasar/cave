@@ -107,7 +107,11 @@
     <section aria-labelledby="draft-heading">
       <h2 id="draft-heading">{{if .Home}}{{$.Lang.T "My private page" "我的私人主页"}}{{else}}{{$.Lang.T "Draft preview" "草稿预览"}}{{end}}</h2>
       <p>{{$.Lang.T "Draft revision:" "草稿版本："}} <code x-text="head">{{.Draft.HeadID}}</code></p>
-      {{template "draftFrame" .}}
+      {{if .CommunityPreview}}
+        <div class="community-preview community-preview-compact">{{template "communityPreviewContent" (pair .Lang .CommunityPreview)}}</div>
+      {{else}}
+        {{template "draftFrame" .}}
+      {{end}}
       {{if .Stale}}
         {{template "restartDraft" .}}
       {{else}}
@@ -224,7 +228,11 @@
     </section>
     <section>
       <h2>{{$.Lang.T "Pinned candidate preview" "提案版本预览"}}</h2>
-      {{with .Data.PreviewURL}}<iframe class="preview" data-cave-preview title="{{$.Lang.T "Pinned proposal preview" "已提交的提案预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+      {{if .Data.CommunityPreview}}
+        <p>{{$.Lang.T "The canvas shows the submitted revision. The project board shows current public posts." "画布显示已提交的版本，项目板显示当前公开的帖子。"}}</p>
+        <div class="community-preview community-preview-compact">{{template "communityPreviewContent" (pair .Lang .Data.CommunityPreview)}}</div>
+      {{else if .Data.PreviewURL}}
+        <iframe class="preview" data-cave-preview title="{{$.Lang.T "Pinned proposal preview" "已提交的提案预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.Data.PreviewURL}}"></iframe>
       {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
     </section>
   </div>

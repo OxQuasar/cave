@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
   {{if $manual}}<link rel="stylesheet" href="/static/entry.css">{{end}}
-  {{if eq .Screen "board"}}<link rel="stylesheet" href="/static/board.css">{{end}}
+  {{if eq .Screen "board" "editor" "review"}}<link rel="stylesheet" href="/static/board.css">{{end}}
   {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>

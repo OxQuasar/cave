@@ -17,19 +17,22 @@
 .board-dialog h3 { margin-block: .65rem .35rem; }
 .board-dialog .key-removal { margin-top: .5rem; }
 .community-main { width: 100%; margin: 0; padding: 0 0 3rem; }
-.community > :is(.community-nav, .community-mast, .deletion-banner, .community-board) {
+.community-nav, .community-preview > :is(.community-mast, .deletion-banner, .community-board) {
   width: min(calc(100% - 2 * var(--gutter)), 74rem);
   margin-inline: auto;
 }
 .community-nav { margin-top: .8rem; }
+.community-preview { border: 1px solid var(--border); padding-bottom: 1rem; }
+.community-preview-compact { --gutter: .7rem; margin-block: .8rem; }
 .community-canvas { margin-block: .8rem 1.5rem; }
-.community-canvas-toolbar { padding: .55rem var(--gutter); border-block: 1px solid var(--border); background: var(--surface); }
+.community-canvas-toolbar { padding: .55rem var(--gutter); border-bottom: 1px solid var(--border); background: var(--surface); }
 .community-canvas-toolbar h2 { font-size: 1rem; }
 .community-canvas-toolbar :is(p, a) { font-size: .9rem; }
 .community-canvas-toolbar p { margin-top: .45rem; }
 .community-canvas-toolbar .image-upload { margin: 0; }
 .community-canvas-toolbar .image-upload[open] { flex-basis: 100%; }
 .community-canvas .preview { height: max(24rem, 80dvh); border: 0; }
+.community-preview-compact .preview { height: clamp(19rem, 55dvh, 36rem); }
 .community-canvas .board-empty { padding-inline: var(--gutter); }
 @media (min-width: 68rem) {
   .community-editing:has(.chat-dock[open]) { padding-inline-end: 25rem; }
@@ -41,12 +44,14 @@
   align-items: end;
   justify-content: space-between;
   gap: 1rem;
-  padding-bottom: 1.15rem;
+  padding-block: .9rem 1.15rem;
   border-bottom: 4px double var(--rule);
 }
+.community-mast > div { min-width: 0; overflow-wrap: anywhere; }
 .community-mast h1 { font: 700 clamp(2.35rem, 4.7vw, 3.65rem)/1.05 var(--serif); letter-spacing: -.055em; margin: 0; }
+.community-mast h3 { margin: 0; }
 .community-about { margin-top: .65rem; }
-.community-about h2 { font-family: inherit; font-size: .9rem; line-height: 1.4; letter-spacing: 0; }
+.community-about strong { font-size: .9rem; line-height: 1.4; }
 .community-about p { margin-top: .2rem; color: var(--muted); }
 .community-tools { display: flex; flex-wrap: wrap; gap: .45rem 1rem; font-size: .9rem; }
 .board-section-heading {

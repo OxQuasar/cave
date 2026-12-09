@@ -23,21 +23,21 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page          store.Page
-	Projects      []store.Project
-	Blank         store.Project
-	Admin         bool // Can approve proposals, edit About, propose deletion.
-	Admins        []store.Profile
-	Editing       bool // Approved members can edit outside the published view.
-	PublishedOnly bool
-	LiveURL       string
-	Path          string
-	Editor        editorView
-	Settings      settingsView
-	Proposals     []store.Proposal
-	OpenPanel     string
-	AboutSaved    bool
-	Deletion      *store.Deletion // The community's deletion in voting or open, if any.
+	Page           store.Page
+	Projects       []store.Project
+	HiddenProjects []store.Project
+	Admin          bool // Can approve proposals, edit About, propose deletion.
+	Admins         []store.Profile
+	Editing        bool // Approved members can edit outside the published view.
+	PublishedOnly  bool
+	LiveURL        string
+	Path           string
+	Editor         editorView
+	Settings       settingsView
+	Proposals      []store.Proposal
+	OpenPanel      string
+	AboutSaved     bool
+	Deletion       *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -54,6 +54,45 @@ func (v boardView) CanvasURL() string {
 		return v.Editor.PreviewURL
 	}
 	return v.LiveURL
+}
+
+// communityPreview keeps the trusted page and project board around a single
+// sandboxed canvas. Only the interactive board supplies a member and controls.
+type communityPreview struct {
+	Page                           store.Page
+	Projects                       []store.Project
+	CanvasURL, FrameTitle          string
+	HasCanvas, TracksDraft, IsPage bool
+	PostAs                         store.User
+	CanModerate, PromptToJoin      bool
+	Blank                          store.Project
+}
+
+func (v communityPreview) Path() string { return sharedPath(v.Page.Slug) }
+
+func (v boardView) Preview(lang language, u store.User) communityPreview {
+	p := communityPreview{Page: v.Page, Projects: v.Projects, CanvasURL: v.CanvasURL(),
+		FrameTitle: lang.T("Community page preview", "社区页面预览"), HasCanvas: v.LiveURL != "",
+		TracksDraft: v.Editing, IsPage: true, CanModerate: v.Admin, PromptToJoin: !v.Editing && !v.PublishedOnly}
+	if v.Editing || p.PromptToJoin {
+		p.PostAs = u
+	}
+	return p
+}
+
+func (v boardView) ModeratedProjects(u store.User) communityPreview {
+	return communityPreview{Page: v.Page, Projects: v.HiddenProjects, PostAs: u}
+}
+
+// reviewCommunityPreview always shows current public projects, never
+// moderation data or write controls. Only the canvas is pinned to a revision.
+func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, canvasURL, frameTitle string, tracksDraft bool) (*communityPreview, error) {
+	projects, err := a.store.Projects(ctx, page.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	return &communityPreview{Page: page, Projects: projects, CanvasURL: canvasURL, FrameTitle: frameTitle,
+		HasCanvas: a.preview != "", TracksDraft: tracksDraft}, nil
 }
 
 func (v boardView) PublishedPath() string { return v.Path + "?view=published" }
@@ -128,9 +167,11 @@ func communityFiles(name string, lang language) map[string]string {
 `}
 }
 
+func isCommunityBoard(p store.Page) bool { return p.Kind == "shared" && p.Slug != store.ForumSlug }
+
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
-	if err == nil && (p.Kind != "shared" || p.Slug == store.ForumSlug) {
+	if err == nil && !isCommunityBoard(p) {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -167,10 +208,17 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	v.Projects, err = a.store.Projects(r.Context(), p.ID, v.Admin)
+	projects, err := a.store.Projects(r.Context(), p.ID, v.Admin)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
+	}
+	for _, p := range projects {
+		if p.Hidden {
+			v.HiddenProjects = append(v.HiddenProjects, p)
+		} else {
+			v.Projects = append(v.Projects, p)
+		}
 	}
 	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != ""})
 }
