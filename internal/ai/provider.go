@@ -43,10 +43,12 @@ type Turn struct {
 // Request is one model call: the system prompt, the conversation so far and
 // the tools on offer. OnText receives visible text deltas synchronously.
 type Request struct {
-	System   string
-	Messages []Message
-	Tools    []ToolDef
-	OnText   func(string) error
+	System          string
+	Messages        []Message
+	Tools           []ToolDef
+	OnText          func(string) error
+	Screenshot      *Screenshot // Attached to the originating user prompt for this run only.
+	screenshotIndex int
 }
 
 // Provider completes one model turn. Text is the complete visible text of the

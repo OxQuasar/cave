@@ -135,6 +135,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
+	// The assembled community view can pin its public canvas and its assets
+	// to the same live revision as the layout. The slug-only URL remains usable.
+	prefixPath := "/" + route + "/" + scope + "/"
+	var livePin string
+	if route == "live" {
+		if revision, tail, ok := strings.Cut(file, "/"); ok && uuid.MatchString(revision) {
+			livePin, file = revision, tail
+			prefixPath += livePin + "/"
+		}
+	}
 	if file == "" {
 		file = "index.html"
 	}
@@ -162,7 +172,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respondSourceError(w, r, err)
 			return
 		}
-		if p.Kind != "shared" || !uuid.MatchString(p.ID) || !uuid.MatchString(p.LiveID) {
+		if p.Kind != "shared" || !uuid.MatchString(p.ID) || !uuid.MatchString(p.LiveID) || (livePin != "" && livePin != p.LiveID) {
 			respondError(w, r, http.StatusNotFound)
 			return
 		}
@@ -194,7 +204,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case ".html":
 		// Sandbox gives the page an opaque origin. 'self' is not the asset
 		// scope: use the configured origin plus the authenticated prefix.
-		prefix := s.origin + "/" + route + "/" + scope + "/"
+		prefix := s.origin + prefixPath
 		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
 			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/ https:")
 	default:
@@ -214,6 +224,8 @@ func contentType(ext string) string {
 		return "text/css; charset=utf-8"
 	case ".js":
 		return "text/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
 	default:
 		return "text/plain; charset=utf-8"
 	}

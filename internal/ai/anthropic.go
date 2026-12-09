@@ -75,8 +75,11 @@ func (p AnthropicProvider) params(req Request) map[string]any {
 			messages = append(messages, message{Role: role, Content: []any{block}})
 		}
 	}
-	for _, m := range req.Messages {
+	for i, m := range req.Messages {
 		switch {
+		case req.Screenshot != nil && i == req.screenshotIndex && m.Role == "user":
+			add("user", map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": req.Screenshot.MIME, "data": req.Screenshot.Base64}})
+			add("user", map[string]any{"type": "text", "text": m.Content})
 		case m.Role == "tool":
 			block := map[string]any{"type": "tool_result", "tool_use_id": m.ToolCallID, "content": m.Content}
 			var status struct{ OK *bool }

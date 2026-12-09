@@ -5,16 +5,16 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"regexp"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
 
 const MaxImageBytes = 2 << 20
 const maxDraftImages = 20
 
 var ErrImageLimit = errors.New("draft image limit reached")
-var imagePath = regexp.MustCompile(`^images/[A-Z2-7]{26}\.(png|jpg|gif)$`)
 
-func ValidImagePath(path string) bool { return imagePath.MatchString(path) }
+func ValidImagePath(path string) bool { return draft.ValidImagePath(path) }
 
 func (s *Store) UploadDraftImage(ctx context.Context, expected Draft, mime string, body []byte) error {
 	return s.write(ctx, func(tx *sql.Tx) error {

@@ -219,6 +219,23 @@ func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool)
 	return projects, lookupError(err)
 }
 
+// PublicProjectTitles is the bounded public projection used by chat. Never
+// include hidden posts, contact fields, or authors' account data.
+func (s *Store) PublicProjectTitles(ctx context.Context, pageID string) ([]string, bool, error) {
+	const limit = 24
+	rows, err := s.db.QueryContext(ctx, `SELECT title FROM projects WHERE page_id = $1 AND NOT hidden
+		AND EXISTS (SELECT 1 FROM pages p WHERE p.id = $1 AND p.kind = 'shared') ORDER BY created_at, id LIMIT $2`, pageID, limit+1)
+	if err != nil {
+		return nil, false, lookupError(err)
+	}
+	titles, err := collect(rows, func(r scanner) (string, error) {
+		var title string
+		err := r.Scan(&title)
+		return title, err
+	})
+	return titles[:min(len(titles), limit)], len(titles) > limit, err
+}
+
 // SaveProject ignores the submitted Hidden flag. Only HideProject can change it.
 func (s *Store) SaveProject(ctx context.Context, p Project) (Project, error) {
 	var row *sql.Row

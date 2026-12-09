@@ -25,11 +25,11 @@ var draftTools = []ToolDef{
 	{"check_preview", "Statically check the current draft snapshot for missing local links, scripts, stylesheets and uploaded images, including ordinary CSS asset references. Does not run scripts, render a page, or fetch external URLs. Run after committing an edit so you check the updated draft.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
 	{"list", "List draft file paths in sorted order. Use next_offset to continue listing.", json.RawMessage(`{"type":"object","properties":{"offset":{"type":"integer","minimum":0}},"additionalProperties":false}`)},
 	{"read", "Read a UTF-8 draft file, returning exact text. Use next_offset when present to continue reading from that byte offset.", json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":16384}},"required":["path"],"additionalProperties":false}`)},
-	{"apply", "Atomically apply changes in order to relative .html, .css, .js or .txt draft paths. write creates or replaces a whole file; edit replaces old_string only if it occurs exactly once (including whitespace); remove deletes an existing file except index.html. A failed change aborts the whole turn's edits.", json.RawMessage(`{"type":"object","properties":{"changes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"op":{"type":"string","enum":["write","edit","remove"]},"path":{"type":"string"},"content":{"type":"string","description":"Required for write only"},"old_string":{"type":"string","description":"Required and nonempty for edit only"},"new_string":{"type":"string","description":"Required for edit only; can be empty"}},"required":["op","path"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}`)},
+	{"apply", "Atomically apply changes in order to relative .html, .css, .js, .txt or page-layout.json draft paths. write creates or replaces a whole file; edit replaces old_string only if it occurs exactly once (including whitespace); remove deletes an existing file except index.html. A failed change aborts the whole turn's edits.", json.RawMessage(`{"type":"object","properties":{"changes":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"op":{"type":"string","enum":["write","edit","remove"]},"path":{"type":"string"},"content":{"type":"string","description":"Required for write only"},"old_string":{"type":"string","description":"Required and nonempty for edit only"},"new_string":{"type":"string","description":"Required for edit only; can be empty"}},"required":["op","path"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}`)},
 }
 
 func knownTool(name string) bool {
-	if name == webSearchTool.Name {
+	if name == webSearchTool.Name || name == inspectPageTool.Name {
 		return true
 	}
 	for _, def := range draftTools {
@@ -73,6 +73,7 @@ type toolResult struct {
 	Issues     *[]previewIssue `json:"issues,omitempty"`
 	Results    *[]WebResult    `json:"results,omitempty"`
 	Truncated  bool            `json:"truncated,omitempty"`
+	Page       *pageInspection `json:"page,omitempty"`
 }
 
 // decodeArgs rejects unknown, duplicate and null fields rather than silently
@@ -138,6 +139,14 @@ func prepareTool(ctx context.Context, call ToolCall, tools runTools) (draftOp, s
 
 func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp, error) {
 	switch call.Name {
+	case "inspect_page":
+		if tools.page == nil {
+			return nil, errors.New("inspect_page requires a community page")
+		}
+		if err := decodeArgs(call.Input, nil); err != nil {
+			return nil, err
+		}
+		return func(files map[string]string) (toolResult, error) { return inspectPage(tools.page, files) }, nil
 	case "web_search":
 		if tools.searchWeb == nil {
 			return nil, errors.New("web search requires explicit public keywords")
@@ -172,6 +181,9 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 		}
 		return func(files map[string]string) (toolResult, error) { return checkPreview(files, tools.images), nil }, nil
 	case "search_images":
+		if tools.searchImages == nil {
+			return nil, errors.New("image search is unavailable while a screenshot is attached")
+		}
 		var args struct{ Query string }
 		if err := decodeArgs(call.Input, &args, "query"); err != nil {
 			return nil, err
@@ -231,8 +243,8 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 			if err := decodeArgs(raw, c, "op", "path", "content", "old_string", "new_string"); err != nil {
 				return nil, err
 			}
-			if !draft.ValidPath(c.Path) {
-				return nil, errors.New("invalid draft path")
+			if !draft.ValidPath(c.Path) || c.Path == draft.LayoutPath && tools.page == nil {
+				return nil, errors.New("invalid draft path for this page")
 			}
 			valid := false
 			switch c.Op {
@@ -248,7 +260,10 @@ func draftOperation(ctx context.Context, call ToolCall, tools runTools) (draftOp
 			}
 		}
 		return func(files map[string]string) (toolResult, error) {
-			return toolResult{OK: true}, applyChanges(files, changes)
+			if err := applyChanges(files, changes); err != nil {
+				return toolResult{}, err
+			}
+			return toolResult{OK: true}, draft.ValidateLayoutImage(files, tools.images)
 		}, nil
 	default:
 		return nil, errors.New("unknown AI draft tool")

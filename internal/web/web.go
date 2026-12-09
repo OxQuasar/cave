@@ -74,6 +74,7 @@ type view struct {
 	PersonalTab          string
 	Unread               int  // The member's unread notifications, for the header.
 	ExternalApps         bool // The page hosts a Cave preview with app launchers.
+	CommunityLayout      bool // The full page can display a revision-scoped or HTTPS background.
 	Data                 any
 }
 
@@ -253,6 +254,12 @@ func securityHeaders(w http.ResponseWriter, csp string) {
 func (a *app) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w, a.csp)
+		// A revision can reference a remote image that redirects here. Only
+		// static assets are meant to be loaded as images on the trusted origin.
+		if r.Header.Get("Sec-Fetch-Dest") == "image" && !strings.HasPrefix(r.URL.Path, "/static/") {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method == http.MethodPost {
 			origins := r.Header.Values("Origin")
 			if len(origins) != 1 || origins[0] != a.origin {
@@ -349,11 +356,20 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		http.Error(w, requestLanguage(r).T("Cave could not render this page", "Cave 未能显示此页面"), http.StatusInternalServerError)
 		return
 	}
+	csp := a.csp
+	if v.CommunityLayout {
+		images := "img-src 'self' https:"
+		if a.preview != "" {
+			images += " " + a.preview
+		}
+		csp = strings.Replace(csp, "img-src 'self'", images, 1)
+	}
 	if v.ExternalApps && a.preview != "" {
 		// Only views with a Cave preview can open the external-app panel.
 		// HTTPS is added to the final, frame-src directive, not to script-src or connect-src.
-		w.Header().Set("Content-Security-Policy", a.csp+" https:")
+		csp += " https:"
 	}
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)

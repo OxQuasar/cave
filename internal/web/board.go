@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/OxQuasar/cave/internal/draft"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -38,6 +39,7 @@ type boardView struct {
 	OpenPanel      string
 	AboutSaved     bool
 	Deletion       *store.Deletion // The community's deletion in voting or open, if any.
+	Layout         draft.Layout
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -66,6 +68,17 @@ type communityPreview struct {
 	PostAs                         store.User
 	CanModerate, PromptToJoin      bool
 	Blank                          store.Project
+	Layout                         draft.Layout
+}
+
+func (v communityPreview) BackgroundURL() string { return v.Layout.BackgroundURL(v.CanvasURL) }
+
+func (v communityPreview) Sections() []string {
+	if len(v.Layout.Sections) == 0 {
+		layout, _ := draft.PageLayout(nil)
+		return layout.Sections
+	}
+	return v.Layout.Sections
 }
 
 func (v communityPreview) Path() string { return sharedPath(v.Page.Slug) }
@@ -73,7 +86,7 @@ func (v communityPreview) Path() string { return sharedPath(v.Page.Slug) }
 func (v boardView) Preview(lang language, u store.User) communityPreview {
 	p := communityPreview{Page: v.Page, Projects: v.Projects, CanvasURL: v.CanvasURL(),
 		FrameTitle: lang.T("Community page preview", "社区页面预览"), HasCanvas: v.LiveURL != "",
-		TracksDraft: v.Editing, IsPage: true, CanModerate: v.Admin, PromptToJoin: !v.Editing && !v.PublishedOnly}
+		TracksDraft: v.Editing, IsPage: true, CanModerate: v.Admin, PromptToJoin: !v.Editing && !v.PublishedOnly, Layout: v.Layout}
 	if v.Editing || p.PromptToJoin {
 		p.PostAs = u
 	}
@@ -84,15 +97,15 @@ func (v boardView) ModeratedProjects(u store.User) communityPreview {
 	return communityPreview{Page: v.Page, Projects: v.HiddenProjects, PostAs: u}
 }
 
-// reviewCommunityPreview always shows current public projects, never
-// moderation data or write controls. Only the canvas is pinned to a revision.
-func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, canvasURL, frameTitle string, tracksDraft bool) (*communityPreview, error) {
+// reviewCommunityPreview uses a single authorized revision for canvas and layout.
+// Live project data is public and read-only here.
+func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, layout draft.Layout, canvasURL, frameTitle string, tracksDraft bool) (*communityPreview, error) {
 	projects, err := a.store.Projects(ctx, page.ID, false)
 	if err != nil {
 		return nil, err
 	}
 	return &communityPreview{Page: page, Projects: projects, CanvasURL: canvasURL, FrameTitle: frameTitle,
-		HasCanvas: a.preview != "", TracksDraft: tracksDraft}, nil
+		HasCanvas: a.preview != "", TracksDraft: tracksDraft, Layout: layout}, nil
 }
 
 func (v boardView) PublishedPath() string { return v.Path + "?view=published" }
@@ -167,14 +180,19 @@ func communityFiles(name string, lang language) map[string]string {
 `}
 }
 
-func isCommunityBoard(p store.Page) bool { return p.Kind == "shared" && p.Slug != store.ForumSlug }
-
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
-	if err == nil && !isCommunityBoard(p) {
+	if err == nil && !p.HasProjectBoard() {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
+}
+
+func (a *app) publishedCanvasURL(p store.Page) string {
+	if a.preview == "" {
+		return ""
+	}
+	return a.preview + "/live/" + url.PathEscape(p.Slug) + "/" + p.LiveID + "/"
 }
 
 func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -184,9 +202,6 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	v := boardView{Page: p, Path: sharedPath(p.Slug), PublishedOnly: r.URL.Query().Get("view") == "published"}
-	if a.preview != "" {
-		v.LiveURL = a.preview + "/live/" + url.PathEscape(p.Slug) + "/"
-	}
 	viewerID := ""
 	if !v.PublishedOnly {
 		viewerID = u.ID
@@ -208,6 +223,19 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	if v.Editing {
+		v.Page = v.Editor.Page
+	}
+	v.LiveURL = a.publishedCanvasURL(v.Page)
+	revisionID := v.Page.LiveID
+	if v.ShowPrivateDraft() {
+		revisionID = v.Editor.Draft.HeadID
+	}
+	v.Layout, err = a.store.RevisionLayout(r.Context(), p.ID, revisionID)
+	if err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
 	projects, err := a.store.Projects(r.Context(), p.ID, v.Admin)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
@@ -220,7 +248,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			v.Projects = append(v.Projects, p)
 		}
 	}
-	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != ""})
+	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != "", CommunityLayout: true})
 }
 
 // loadBoardEditor gives an approved member the page's chat and draft preview,

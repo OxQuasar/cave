@@ -47,7 +47,9 @@ type Activity struct {
 var ErrSearchSkipped = errors.New("the AI did not run your requested web search")
 
 type RunOptions struct {
-	Images []string
+	Images     []string
+	Page       *CommunityPage // Public components, never the viewer's private controls.
+	Screenshot *Screenshot
 	// Bound to public keywords supplied by the user, not to model arguments.
 	WebSearch func(context.Context) ([]WebResult, error)
 	Activity  func(Activity) error
@@ -55,6 +57,7 @@ type RunOptions struct {
 
 type runTools struct {
 	images       []string
+	page         *CommunityPage
 	searchImages imageSearch
 	searchWeb    func(context.Context) ([]WebResult, error)
 	activity     func(Activity) error
@@ -89,8 +92,22 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 	if activity == nil {
 		activity = func(Activity) error { return nil }
 	}
-	tools := runTools{images: opts.Images, searchImages: search, activity: activity}
+	tools := runTools{images: opts.Images, page: opts.Page, searchImages: search, activity: activity}
 	defs, system := draftTools, draftPrompt
+	if opts.Screenshot != nil {
+		tools.searchImages = nil
+		defs = nil
+		for _, def := range draftTools {
+			if def.Name != "search_images" {
+				defs = append(defs, def)
+			}
+		}
+		system += " Use the attached screenshot only to guide this edit. Image search is disabled while a screenshot is attached. Do not send screenshot details to external services."
+	}
+	if opts.Page != nil {
+		defs = append(append([]ToolDef(nil), defs...), inspectPageTool)
+		system += layoutInstructions
+	}
 	var searched bool
 	if opts.WebSearch != nil {
 		defs = append(append([]ToolDef(nil), defs...), webSearchTool)
@@ -130,7 +147,7 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 			}
 			return streamErr
 		}
-		turn, err := provider.Turn(ctx, Request{System: system, Messages: messages, Tools: defs, OnText: emit})
+		turn, err := provider.Turn(ctx, Request{System: system, Messages: messages, Tools: defs, OnText: emit, Screenshot: opts.Screenshot, screenshotIndex: len(history) - 1})
 		if streamErr != nil {
 			return "", streamErr
 		}

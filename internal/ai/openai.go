@@ -71,8 +71,13 @@ func (p OpenAIProvider) params(req Request) map[string]any {
 	if req.System != "" {
 		input = append(input, map[string]any{"role": "developer", "content": req.System})
 	}
-	for _, m := range req.Messages {
+	for i, m := range req.Messages {
 		switch {
+		case req.Screenshot != nil && i == req.screenshotIndex && m.Role == "user":
+			input = append(input, map[string]any{"role": "user", "content": []any{
+				map[string]string{"type": "input_text", "text": m.Content},
+				map[string]string{"type": "input_image", "image_url": "data:" + req.Screenshot.MIME + ";base64," + req.Screenshot.Base64, "detail": "auto"},
+			}})
 		case m.Role == "tool":
 			input = append(input, map[string]any{"type": "function_call_output", "call_id": m.ToolCallID, "output": m.Content})
 		case len(m.replay) > 0:

@@ -108,21 +108,31 @@
 {{template "foot" .}}{{end}}
 
 {{define "communityPreviewContent"}}
-  {{$path := .Data.Path}}
-  {{$user := .Data.PostAs}}
-  <header class="community-mast">
-    <div>
-      {{if .Data.IsPage}}<h1>{{.Data.Page.Title}}</h1>{{else}}<h3>{{.Data.Page.Title}}</h3>{{end}}
-      <div class="community-about">
-        <strong>{{.Lang.T "About" "简介"}}</strong>
-        <p class="plain">{{if .Data.Page.About}}{{.Data.Page.About}}{{else}}{{.Lang.T "No description yet." "暂无简介。"}}{{end}}</p>
+  <div class="community-layout" data-community-layout data-spacing="{{.Data.Layout.Spacing}}" data-position="{{.Data.Layout.Position}}"{{if .Data.BackgroundURL}} data-has-background{{end}}>
+    <img class="community-background" data-community-background alt="" referrerpolicy="no-referrer"{{with .Data.BackgroundURL}} src="{{.}}"{{else}} hidden{{end}}>
+    {{range .Data.Sections}}
+      <div class="community-part" data-page-part="{{.}}" data-surface="{{index $.Data.Layout.Surfaces .}}">
+        {{if eq . "title"}}
+          <header class="community-mast">
+            {{if $.Data.IsPage}}<h1>{{$.Data.Page.Title}}</h1>{{else}}<h3>{{$.Data.Page.Title}}</h3>{{end}}
+            <div class="community-tools">
+              <a href="#project-board">{{$.Lang.T "Project board" "项目板"}}</a>
+              <a href="/pages/{{$.Data.Page.ID}}/proposals">{{$.Lang.T "Proposals" "提案"}}</a>
+            </div>
+          </header>
+        {{else if eq . "about"}}
+          <div class="community-about">
+            <strong>{{$.Lang.T "About" "简介"}}</strong>
+            <p class="plain">{{if $.Data.Page.About}}{{$.Data.Page.About}}{{else}}{{$.Lang.T "No description yet." "暂无简介。"}}{{end}}</p>
+          </div>
+        {{else if eq . "canvas"}}{{template "communityCanvas" $}}
+        {{else if eq . "projects"}}{{template "communityProjects" $}}{{end}}
       </div>
-    </div>
-    <div class="community-tools">
-      <a href="#project-board">{{.Lang.T "Project board" "项目板"}}</a>
-      <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
-    </div>
-  </header>
+    {{end}}
+  </div>
+{{end}}
+
+{{define "communityCanvas"}}
   <div class="community-canvas">
     {{if and .Data.HasCanvas (or .Data.CanvasURL .Data.TracksDraft)}}
       <iframe class="preview" data-cave-preview{{if .Data.TracksDraft}} data-draft-frame{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{.}}"{{else}} hidden{{end}}></iframe>
@@ -131,6 +141,11 @@
       <p class="board-empty"{{if .Data.CanvasURL}} hidden{{end}}{{if .Data.TracksDraft}} :hidden="previewAvailable"{{end}}>{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>
     {{end}}
   </div>
+{{end}}
+
+{{define "communityProjects"}}
+  {{$path := .Data.Path}}
+  {{$user := .Data.PostAs}}
   <section class="community-board" aria-labelledby="project-board">
     <header class="board-section-heading">
       {{if .Data.IsPage}}<h2 id="project-board">{{.Lang.T "Project board" "项目板"}}</h2>{{else}}<h3 id="project-board">{{.Lang.T "Project board" "项目板"}}</h3>{{end}}

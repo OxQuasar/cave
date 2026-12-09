@@ -65,7 +65,7 @@ def post(config, route, payload, *, retry=True):
 
 def valid_path(name):
     parts = name.split("/")
-    return (len(name) <= 255 and name.endswith((".html", ".css", ".js", ".txt"))
+    return (len(name) <= 255 and (name == "page-layout.json" or name.endswith((".html", ".css", ".js", ".txt")))
             and all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]*", p)
                     and not p.endswith(".") for p in parts))
 

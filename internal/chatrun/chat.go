@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/OxQuasar/cave/internal/ai"
+	"github.com/OxQuasar/cave/internal/draft"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -40,9 +41,13 @@ type Service struct {
 // provider is the member's own credential, labelled by source in the usage
 // log; nil selects the default provider.
 func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string) {
-	prompt, query, err := readPrompt(w, r)
+	prompt, query, screenshot, err := readPrompt(w, r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if screenshot != nil && !ai.ScreenshotSource(source) {
+		http.Error(w, "Screenshot attachments require your own OpenAI or Anthropic API key.", http.StatusPreconditionFailed)
 		return
 	}
 	if query != "" && s.WebSearch == nil {
@@ -80,6 +85,21 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		s.preflightError(w, "load draft images", err)
 		return
 	}
+	page, err := s.Store.GetPage(ctx, d.PageID)
+	if err != nil {
+		s.preflightError(w, "load page context", err)
+		return
+	}
+	var assembled *ai.CommunityPage
+	if page.HasProjectBoard() {
+		// Fetch only a bounded projection of the live, public board.
+		titles, more, err := s.Store.PublicProjectTitles(ctx, d.PageID)
+		if err != nil {
+			s.preflightError(w, "load project context", err)
+			return
+		}
+		assembled = &ai.CommunityPage{Title: page.Title, About: page.About, Projects: titles, MoreProjects: more}
+	}
 	history, err := s.Store.Messages(ctx, t.ID)
 	if err != nil {
 		s.preflightError(w, "load transcript", err)
@@ -113,15 +133,25 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		}
 		first = false
 		d.HeadID = next.ID
+		u := link(next.PageID, next.ID)
+		var layout *draft.Layout
+		if assembled != nil {
+			parsed, err := draft.PageLayout(next.Files)
+			if err != nil {
+				return err
+			}
+			layout = &parsed
+		}
 		return stream.send("preview_updated", struct {
-			URL        string `json:"url"`
-			RevisionID string `json:"revision_id"`
-		}{link(next.PageID, next.ID), next.ID})
+			URL        string        `json:"url"`
+			RevisionID string        `json:"revision_id"`
+			Layout     *draft.Layout `json:"layout,omitempty"`
+		}{u, next.ID, layout})
 	}
 	metered := meter{Provider: provider, record: func(usage ai.Usage) {
 		s.recordUsage(ctx, stream, t, u.ID, source, usage)
 	}}
-	options := ai.RunOptions{Images: images, Activity: func(activity ai.Activity) error {
+	options := ai.RunOptions{Images: images, Page: assembled, Screenshot: screenshot, Activity: func(activity ai.Activity) error {
 		return stream.send("activity", activity)
 	}}
 	if query != "" {
@@ -217,28 +247,30 @@ func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Th
 	}
 }
 
-func readPrompt(w http.ResponseWriter, r *http.Request) (string, string, error) {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+func readPrompt(w http.ResponseWriter, r *http.Request) (string, string, *ai.Screenshot, error) {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 544<<10))
 	d.DisallowUnknownFields()
 	var body struct {
-		Prompt   string `json:"prompt"`
-		WebQuery string `json:"web_query"`
+		Prompt     string `json:"prompt"`
+		WebQuery   string `json:"web_query"`
+		Screenshot string `json:"screenshot"`
 	}
 	invalid := errors.New("Enter a valid prompt of up to 4000 characters.")
 	if err := d.Decode(&body); err != nil {
-		return "", "", invalid
+		return "", "", nil, invalid
 	}
 	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
-		return "", "", invalid
+		return "", "", nil, invalid
 	}
 	p, query := strings.TrimSpace(body.Prompt), strings.TrimSpace(body.WebQuery)
 	if p == "" || strings.ContainsRune(p, 0) || utf8.RuneCountInString(p) > maxPrompt {
-		return "", "", invalid
+		return "", "", nil, invalid
 	}
 	if query != "" && !ai.PublicQuery(query) {
-		return "", "", errors.New("Enter short public search keywords, not a URL.")
+		return "", "", nil, errors.New("Enter short public search keywords, not a URL.")
 	}
-	return p, query, nil
+	screenshot, err := ai.ParseScreenshot(body.Screenshot)
+	return p, query, screenshot, err
 }
 
 // modelHistory keeps the newest transcript entries, up to 40 messages and

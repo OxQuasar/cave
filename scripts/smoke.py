@@ -630,8 +630,10 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     page_id = page.split("/")[2]
     proposals = page + "/proposals"
     check(guest.page(proposals).attrs("h1"), "proposals should be public")
-    live = preview.local_path(live_url)
+    pinned = preview.local_path(live_url)
+    live = "/live/hacker-house/"
     before = preview.get(live)
+    check(preview.get(pinned) == before, "public canvas is not pinned to the current live revision")
     restart_draft(author, editor, page)
     thread = new_thread(author, editor)
     assert_thread_denied(other, thread)
@@ -684,8 +686,10 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     preview.get(live + img, 404)
     admin.post(image_review, approve, location=image_review)
     check(preview.get(live + img) == PNG, "shared image did not go live with approval")
-    check(guest.page(BOARD).attr("iframe", "src", **{"data-cave-preview": None}) == live_url,
-          "public board lost its live page after publication")
+    new_pin = preview.local_path(guest.page(BOARD).attr("iframe", "src", **{"data-cave-preview": None}))
+    check(new_pin == live + image_form["head_id"] + "/" and preview.get(new_pin + img) == PNG,
+          "public board did not switch to the new live revision")
+    preview.get(pinned, 404)
 
 
 def forum_flow(guest, admin, author, other, preview, label, author_email):
@@ -818,7 +822,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     board = guest.page(BOARD)
     check("Project board" in board.text, "public board is missing projects section")
     live_url = board.attr("iframe", "src", **{"data-cave-preview": None})
-    check(preview.local_path(live_url) == "/live/hacker-house/", "wrong public preview route")
+    check(re.fullmatch(f"/live/hacker-house/{UUID}/", preview.local_path(live_url)), "wrong public preview route")
     preview.get("/live/hacker-house/")
 
     print("  sign-in and replay (admin first)", flush=True)

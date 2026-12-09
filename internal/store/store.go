@@ -34,6 +34,9 @@ func (p Profile) DisplayAlias() string {
 }
 
 type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID, About string }
+
+func (p Page) HasProjectBoard() bool { return p.Kind == "shared" && p.Slug != ForumSlug }
+
 type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string
 	Hidden                                                   bool

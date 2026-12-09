@@ -6,8 +6,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/OxQuasar/cave/internal/draft"
 )
+
+var ErrLayoutImage = errors.New("invalid community background image")
 
 // One pairing per member's draft. Issuing a new code only revokes the
 // connection for that draft. Store only digests of codes and access tokens.
@@ -223,6 +228,18 @@ func (s *Store) FinishAgentTurn(ctx context.Context, token []byte, turnID, base 
 			}
 			if d.HeadID != base || d.BaseID != p.LiveID {
 				return "", ErrConflict
+			}
+			if _, hasLayout := files[draft.LayoutPath]; hasLayout {
+				if !p.HasProjectBoard() {
+					return "", ErrForbidden
+				}
+				images, err := revisionImagePaths(ctx, tx, p.ID, base)
+				if err != nil {
+					return "", err
+				}
+				if err := draft.ValidateLayoutImage(files, images); err != nil {
+					return "", fmt.Errorf("%w: %s", ErrLayoutImage, err)
+				}
 			}
 			if err := tx.QueryRowContext(ctx, `INSERT INTO revisions (page_id, author_id, files) VALUES ($1,$2,$3::jsonb) RETURNING id`,
 				p.ID, userID, string(body)).Scan(&result); err != nil {

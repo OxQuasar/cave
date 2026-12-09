@@ -250,14 +250,18 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		return
 	}
 	lang := requestLanguage(r)
-	if isCommunityBoard(data.Page) {
-		data.CommunityPreview, err = a.reviewCommunityPreview(r.Context(), data.Page, data.PreviewURL, lang.T("Current draft preview", "当前草稿预览"), true)
+	if data.Page.HasProjectBoard() {
+		var layout draft.Layout
+		layout, err = a.store.RevisionLayout(r.Context(), data.Page.ID, data.Draft.HeadID)
+		if err == nil {
+			data.CommunityPreview, err = a.reviewCommunityPreview(r.Context(), data.Page, layout, data.PreviewURL, lang.T("Current draft preview", "当前草稿预览"), true)
+		}
 		if err != nil {
 			a.fail(w, r, u, err, data.PagePath)
 			return
 		}
 	}
-	a.render(w, r, http.StatusOK, "editor", view{Title: lang.T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != ""})
+	a.render(w, r, http.StatusOK, "editor", view{Title: lang.T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != "", CommunityLayout: data.CommunityPreview != nil})
 }
 
 func (a *app) selectedThread(r *http.Request, pageID string, u store.User) (store.Thread, error) {
@@ -436,12 +440,13 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, chatPath(p, t.ID, surface), http.StatusSeeOther)
 }
 
-func (v aiStatus) OwnOpenAI() bool    { return v.AIKind == string(openAIKey) }
-func (v aiStatus) OwnAnthropic() bool { return v.AIKind == string(anthropicKey) }
-func (v aiStatus) OwnDeepSeek() bool  { return v.AIKind == string(deepSeekKey) }
-func (v aiStatus) CodexActive() bool  { return v.AIKind == string(codexToken) }
-func (v aiStatus) CodexExpired() bool { return v.AIKind == codexExpired }
-func (v aiStatus) SharedActive() bool { return v.AIKind == string(sharedAccount) }
+func (v aiStatus) OwnOpenAI() bool           { return v.AIKind == string(openAIKey) }
+func (v aiStatus) OwnAnthropic() bool        { return v.AIKind == string(anthropicKey) }
+func (v aiStatus) OwnDeepSeek() bool         { return v.AIKind == string(deepSeekKey) }
+func (v aiStatus) CodexActive() bool         { return v.AIKind == string(codexToken) }
+func (v aiStatus) CodexExpired() bool        { return v.AIKind == codexExpired }
+func (v aiStatus) SharedActive() bool        { return v.AIKind == string(sharedAccount) }
+func (v aiStatus) CanAttachScreenshot() bool { return ai.ScreenshotSource(v.AIKind) }
 
 // HasCredential reports a usable credential of the member's own or a grant
 // to the shared account.
@@ -708,14 +713,18 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
 		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,
 	}
-	if isCommunityBoard(p) {
-		v.CommunityPreview, err = a.reviewCommunityPreview(ctx, p, previewURL, requestLanguage(r).T("Pinned proposal preview", "已提交的提案预览"), false)
+	if p.HasProjectBoard() {
+		var layout draft.Layout
+		layout, err = draft.PageLayout(candidate.Files)
+		if err == nil {
+			v.CommunityPreview, err = a.reviewCommunityPreview(ctx, p, layout, previewURL, requestLanguage(r).T("Pinned proposal preview", "已提交的提案预览"), false)
+		}
 		if err != nil {
 			a.fail(w, r, u, err, back)
 			return
 		}
 	}
-	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != ""})
+	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != "", CommunityLayout: v.CommunityPreview != nil})
 }
 
 // The compact diff can truncate long lines. Provide complete, escaped source

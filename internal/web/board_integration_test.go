@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -96,6 +97,11 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "sk-proj-board-test-do-not-echo"
+	const publicProject, hiddenProject = "Live public project", "Hidden fixture project"
+	const wallpaper = "https://images.example.test/hacker-house.jpg"
+	const layout = `{"sections":["title","about","projects","canvas"],"background":"` + wallpaper + `","position":"top","spacing":"compact","surfaces":{"projects":"glass"}}`
+	const layoutPrompt = "Put the project board over the image and make the image the background for the whole page."
+	layoutRun, layoutStep := false, 0
 	defaults, overrides := 0, 0
 	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Default: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
 		defaults++
@@ -107,7 +113,28 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 				t.Fatal("run did not select the signed-in admin's credential")
 			}
 			overrides++
-			return ai.Fake{}
+			if !layoutRun {
+				return ai.Fake{}
+			}
+			return turnFunc(func(_ context.Context, req ai.Request) (ai.Turn, error) {
+				layoutStep++
+				switch layoutStep {
+				case 1:
+					if !strings.Contains(req.System, "do not recreate") && !strings.Contains(req.System, "Never create a copy") {
+						t.Fatal("community layout guidance missing")
+					}
+					return ai.Turn{Calls: []ai.ToolCall{{ID: "inspect", Name: "inspect_page", Input: []byte(`{}`)}}}, nil
+				case 2:
+					result := req.Messages[len(req.Messages)-1].Content
+					if !strings.Contains(result, publicProject) || strings.Contains(result, hiddenProject) || strings.Contains(result, "https://example.test/") {
+						t.Fatal("inspection lacks the live board or includes private/unnecessary project data")
+					}
+					args, _ := json.Marshal(map[string]any{"changes": []map[string]string{{"op": "write", "path": "page-layout.json", "content": layout}}})
+					return ai.Turn{Calls: []ai.ToolCall{{ID: "layout-edit", Name: "apply", Input: args}}}, nil
+				default:
+					return ai.Turn{Text: "The real project board is over the image in your draft."}, nil
+				}
+			})
 		}})
 	request := func(cookie, method, path, format, payload, selection string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -136,6 +163,14 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return request(cookie, "POST", path, "application/json", `{"prompt":"`+prompt+`"}`, selection, status).Body.String()
 	}
 	board := sharedPath(p.Slug)
+	imageRequest := httptest.NewRequest("GET", origin+"/notifications", nil)
+	imageRequest.Header.Set("Sec-Fetch-Dest", "image")
+	imageRequest.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: admin})
+	imageResponse := httptest.NewRecorder()
+	h.ServeHTTP(imageResponse, imageRequest)
+	if imageResponse.Code != 404 {
+		t.Fatal("a revision background must not invoke trusted app routes")
+	}
 	const about = "Build together <b>offline</b>."
 	fields := url.Values{"about": {about}}
 	post("", board+"/about", fields, 401)
@@ -272,14 +307,13 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if !strings.Contains(privateBoard, prompt) || strings.Contains(otherBoard, prompt) {
 		t.Fatal("chat transcript was not private to the editing admin")
 	}
-	const liveURL = previewOrigin + "/live/hacker-house/"
+	liveURL := previewOrigin + "/live/hacker-house/" + p.LiveID + "/"
 	assertCanvas(privateBoard, previewOrigin+"/p/"+p.ID+"."+d.HeadID+".", true)
 	assertCanvas(otherBoard, liveURL, false)
 	assertCanvas(get("", board, 200), liveURL, false)
 
 	// The comparison link opens the entire published page even for a signed-in
 	// admin who has a private draft and project moderation privileges.
-	const publicProject, hiddenProject = "Live public project", "Hidden fixture project"
 	for _, title := range []string{publicProject, hiddenProject} {
 		project, err := st.SaveProject(ctx, store.Project{PageID: p.ID, AuthorID: adminUser.ID,
 			Title: title, Description: "Fixture description", Needs: "Collaborators", Contact: "https://example.test/"})
@@ -292,6 +326,27 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 			}
 		}
 	}
+	layoutRun = true
+	stream := request(admin, "POST", adminRun, "application/json", `{"prompt":"`+layoutPrompt+`"}`, selection, 200).Body.String()
+	layoutRun = false
+	if layoutStep != 3 || !strings.Contains(stream, `"background":"`+wallpaper+`"`) || !strings.Contains(stream, "event: done") {
+		t.Fatal("chat did not inspect the page and stream the layout edit")
+	}
+	d, err = st.GetDraft(ctx, p.ID, adminUser.ID)
+	if err != nil || d.HeadID == d.BaseID {
+		t.Fatalf("layout draft was not saved: %v", err)
+	}
+	assertLayout := func(body string, changed bool) {
+		t.Helper()
+		panel := requireCommunityPreview(t, body)
+		if changed != strings.Contains(panel, `src="`+wallpaper+`"`) || changed != strings.Contains(panel, `data-page-part="projects" data-surface="glass"`) ||
+			changed != (strings.Index(panel, `data-page-part="projects"`) < strings.Index(panel, `data-page-part="canvas"`)) {
+			t.Fatal("preview did not render the revision's layout")
+		}
+	}
+	assertLayout(get(admin, board+query, 200), true)
+	assertLayout(get(admin, editorPath(p.ID), 200), true)
+	assertLayout(get(peer, board, 200), false)
 	publishedPath := board + "?view=published"
 	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) || !strings.Contains(body, hiddenProject) {
 		t.Fatal("draft page lost its published comparison link or hidden project moderation")
@@ -315,6 +370,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
 		assertCanvas(body, liveURL, false)
 		assertFullPreview(body, liveURL)
+		assertLayout(body, false)
 		for _, unwanted := range []string{hiddenProject, prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `id="post-project"`, `class="board-edit"`, "Open shared-page editor"} {
 			if strings.Contains(body, unwanted) {
 				t.Fatalf("published view exposed %q", unwanted)
@@ -348,6 +404,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal("admins should see the decision")
 	} else {
 		assertFullPreview(body, draftPrefix)
+		assertLayout(body, true)
 		if panel := requireCommunityPreview(t, body); strings.Contains(panel, "data-draft-frame") || strings.Contains(panel, "<form") {
 			t.Fatal("the pinned proposal preview should be read-only")
 		}
@@ -356,6 +413,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	assertLayout(get("", publishedPath, 200), true)
+	assertFullPreview(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+d.HeadID+"/")
 	before := overrides
 	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your draft is out of date") || overrides != before {
 		t.Fatal("stale draft was not blocked before invoking the provider")
@@ -438,7 +497,7 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 		t.Fatalf("creator is not the page admin: %v", err)
 	}
 	if board := request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(); !strings.Contains(board, `id="board-admin"`) ||
-		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/"`) ||
+		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/`+p.LiveID+`/"`) ||
 		!strings.Contains(board, `Systems &lt;b&gt;hacking&lt;/b&gt;.`) {
 		t.Fatal("a new community should have an Admin panel, the same canvas, and public About outside the canvas")
 	}

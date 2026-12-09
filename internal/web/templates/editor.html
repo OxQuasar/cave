@@ -91,6 +91,13 @@
                 <small id="web-query-help">{{$.Lang.T "When open, sends only these keywords to Brave Search. Don’t enter private text." "展开时仅将这些关键词发送给 Brave Search。请勿输入私密内容。"}}</small>
               </details>
             {{end}}
+            {{if .CanAttachScreenshot}}
+              <details>
+                <summary>{{$.Lang.T "Attach a preview screenshot" "附上预览截图"}}</summary>
+                <label>{{$.Lang.T "PNG or JPEG" "PNG 或 JPEG"}} <input type="file" data-chat-screenshot accept="image/png,image/jpeg" :disabled="busy"></label>
+                <small>{{$.Lang.T "Optional. Sent to your AI provider for this message only. Crop out any private details." "可选。截图仅随本次消息发送给你的 AI 服务。请裁掉私人信息。"}}</small>
+              </details>
+            {{end}}
             <label>{{$.Lang.T "Message" "消息"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
             <div class="actions">
               <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential .SharedCapReached}}disabled{{else}}:disabled="busy"{{end}}>{{$.Lang.T "Send" "发送"}}</button>

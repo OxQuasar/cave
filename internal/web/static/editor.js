@@ -27,6 +27,7 @@ const toolLabels = {
     read: ["Read file", "读取文件"],
     search_draft: ["Search draft", "搜索草稿", "matches", "处匹配"],
     check_preview: ["Check preview", "检查预览", "issues", "个问题"],
+    inspect_page: ["Inspect full community page", "检查完整社区页面"],
     search_images: ["Search images", "搜索图片", "results", "条结果"],
     web_search: ["Search web", "搜索网页", "sources", "个来源"],
     apply: ["Edit draft", "编辑草稿"],
@@ -99,8 +100,53 @@ function count(value) {
     return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
+async function screenshotAttachment(file) {
+    if (!file) return undefined;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 384 * 1024) {
+        throw new Error(uiText("Attach a PNG or JPEG screenshot up to 384 KiB. Crop or resize it if needed.", "请附上不超过 384 KiB 的 PNG 或 JPEG 截图，必要时请裁剪或缩小。"));
+    }
+    return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error(uiText("Could not read the screenshot.", "无法读取截图。")));
+        reader.readAsDataURL(file);
+    });
+}
+
+function updateCommunityLayout(host, layout, canvasURL) {
+    if (!host || !Array.isArray(layout?.sections)) return;
+    const parts = Array.from(host.querySelectorAll(":scope > [data-page-part]"));
+    const byName = new Map(parts.map(part => [part.dataset.pagePart, part]));
+    if (layout.sections.length !== parts.length || new Set(layout.sections).size !== parts.length ||
+        !layout.sections.every(name => byName.has(name))) return;
+    if (!layout.sections.every((name, i) => name === parts[i].dataset.pagePart)) {
+        // Move the surrounding sections, not the iframe's ancestor: moving
+        // that node would reset the sandbox even on a layout-only edit.
+        const canvas = byName.get("canvas");
+        const split = layout.sections.indexOf("canvas");
+        for (const name of layout.sections.slice(0, split)) host.insertBefore(byName.get(name), canvas);
+        for (const name of layout.sections.slice(split + 1)) host.append(byName.get(name));
+    }
+    for (const [name, part] of byName) part.dataset.surface = layout.surfaces?.[name] || "";
+    host.dataset.spacing = layout.spacing;
+    host.dataset.position = layout.position;
+    const image = host.querySelector("[data-community-background]");
+    let src = null;
+    if (typeof layout.background === "string" && layout.background) {
+        try {
+            const local = /^images\/[A-Z2-7]{26}\.(png|jpg|gif)$/.test(layout.background);
+            const url = local ? new URL(layout.background, canvasURL) : new URL(layout.background);
+            if ((local || url.protocol === "https:") && !url.username && !url.password) src = url.href;
+        } catch { /* Leave the background hidden if there is no valid URL. */ }
+    }
+    host.toggleAttribute("data-has-background", src !== null);
+    image.hidden = src === null;
+    if (src === null) image.removeAttribute("src");
+    else if (image.src !== src) image.src = src;
+}
+
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
+    let frame, communityLayout, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview, publishedRevision;
     let scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
@@ -112,6 +158,7 @@ function editor() {
             const [calls, input, cached, output, threadInput, threadOutput] = (state.usage || "").split(" ").map(count);
             if (calls) this.usage = { input, cached, output, threadInput, threadOutput };
             frame = this.$el.querySelector("[data-draft-frame]");
+            communityLayout = this.$el.querySelector("[data-community-layout]");
             transcript = this.$el.querySelector("[data-chat-transcript]");
             transcript?.closest(".chat-dock").addEventListener("toggle", () => this.scrollTranscript());
             this.base = state.base;
@@ -157,8 +204,14 @@ function editor() {
                 const data = JSON.parse(event.data);
                 if (!revisionID.test(data.base_id) || !revisionID.test(data.revision_id)) return;
                 agentCursor = event.lastEventId;
-                const changed = this.head !== data.revision_id || this.base !== data.base_id;
+                let changed = this.head !== data.revision_id || this.base !== data.base_id;
+                if (publishedPreview && revisionID.test(data.published_id) && typeof data.published_url === "string") {
+                    changed ||= publishedRevision !== data.published_id;
+                    publishedPreview = data.published_url;
+                    publishedRevision = data.published_id;
+                }
                 this.base = data.base_id;
+                if (publishedPreview) this.stale = this.base !== publishedRevision;
                 if (changed) this.updatePreview(data);
                 this.canUndo = data.can_undo === true;
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
@@ -275,6 +328,7 @@ function editor() {
                     this.previewURL = null;
                 }
             }
+            updateCommunityLayout(communityLayout, data.layout, this.previewURL);
         },
         async send(event) {
             const prompt = this.prompt.trim();
@@ -296,13 +350,15 @@ function editor() {
             const replyIndex = this.messages.length + 1;
             let started = false;
             try {
+                const screenshotInput = form.querySelector("[data-chat-screenshot]");
+                const screenshot = await screenshotAttachment(screenshotInput?.files[0]);
                 const response = await fetch(form.action, {
                     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
                     headers: {
                         "Content-Type": "application/json", Accept: "text/event-stream",
                         "X-Cave-AI-Selection": form.dataset.aiSelection,
                     },
-                    body: JSON.stringify({ prompt, web_query: webQuery || undefined }),
+                    body: JSON.stringify({ prompt, web_query: webQuery || undefined, screenshot }),
                 });
                 if (response.status === 401) {
                     this.signInRequired = true;
@@ -317,6 +373,7 @@ function editor() {
                     throw new Error(uiText("Chat could not start. Try again or reload the editor.", "无法开始对话。请重试或重新载入编辑器。"));
                 }
                 started = true;
+                if (screenshotInput) screenshotInput.value = "";
                 const publicSearch = form.querySelector("details[data-web-search]");
                 if (publicSearch) {
                     publicSearch.querySelector("input").value = "";
