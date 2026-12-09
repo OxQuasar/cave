@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OxQuasar/cave/internal/draft"
 	"golang.org/x/net/html"
 )
 
@@ -126,6 +127,9 @@ func checkPreview(files map[string]string, images []string) toolResult {
 		rootLink := resolved == "." && kind == "link"
 		if rootLink {
 			resolved = "index.html"
+		}
+		if kind == "script" && resolved == draft.StorageScriptPath && u.RawPath == "" && !strings.HasSuffix(u.Path, "/") {
+			return // Cave serves this helper inside each authorized preview.
 		}
 		_, exists := files[resolved]
 		switch kind {

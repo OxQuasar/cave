@@ -138,8 +138,8 @@
 
 {{define "draftFrame"}}
   {{if .PreviewSite}}
-    <iframe class="preview" data-cave-preview data-draft-frame title="{{if .Home}}{{$.Lang.T "Your private page preview" "你的私人主页预览"}}{{else}}{{$.Lang.T "Current draft preview" "当前草稿预览"}}{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
-            {{if .PreviewURL}}src="{{.PreviewURL}}"{{else}}hidden{{end}}></iframe>
+    <iframe class="preview" data-cave-preview data-draft-frame data-storage-page="{{.Page.ID}}" data-storage-drafter="{{.UserID}}"{{if eq .Page.Kind "shared"}} data-storage-base="{{.Draft.BaseID}}"{{end}} title="{{if .Home}}{{$.Lang.T "Your private page preview" "你的私人主页预览"}}{{else}}{{$.Lang.T "Current draft preview" "当前草稿预览"}}{{end}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+            {{if .PreviewURL}}src="{{storageURL .PreviewURL}}"{{else}}hidden{{end}}></iframe>
     <p {{if .PreviewURL}}hidden{{end}} :hidden="previewAvailable">{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>
   {{else}}<p>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}
 {{end}}

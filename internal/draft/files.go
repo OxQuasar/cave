@@ -10,6 +10,8 @@ import (
 const (
 	MaxBytes     = 5 << 20
 	MaxPathBytes = 255
+	// StorageScriptPath is served by the preview listener, not editable source.
+	StorageScriptPath = ".cave/storage.js"
 )
 
 // ValidPath accepts only canonical, relative paths to browser text files.

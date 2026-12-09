@@ -40,7 +40,7 @@ type Config struct {
 //go:embed templates/*.html static
 var assets embed.FS
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc}).ParseFS(assets, "templates/*.html"))
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "storageURL": storageFrameURL}).ParseFS(assets, "templates/*.html"))
 
 // tokens formats a token count compactly, like the chat status line.
 func tokens(n int64) string {

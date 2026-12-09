@@ -16,6 +16,7 @@
   {{if $manual}}<link rel="stylesheet" href="/static/entry.css">{{end}}
   {{if eq .Screen "board" "editor" "review"}}<link rel="stylesheet" href="/static/board.css">{{end}}
   {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
+  {{if .PageStorage}}<script src="/static/page-storage.js"></script>{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{else if $publishedHome}} class="member-home-body"{{end}}>
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
@@ -40,6 +41,7 @@
       {{end}}
     </div>
     <div class="header-tools">
+      {{if .PageStorage}}<button type="button" class="nav-action" data-clear-page-storage data-confirm="{{.Lang.T "Clear this page’s saved data in this browser?" "清除此页面在本浏览器中的保存数据？"}}" hidden>{{.Lang.T "Clear saved data" "清除保存的数据"}}</button>{{end}}
       <a class="nav-section" href="/directory"{{if eq .Screen "directory"}} aria-current="page"{{end}}>{{.Lang.T "Communities" "社区"}}</a>
       {{if .PersonalTab}}<a class="nav-section" href="/directory/new">{{.Lang.T "Create community" "创建社区"}}</a>{{end}}
       <a class="nav-section" href="/about"{{if eq .Screen "about"}} aria-current="page"{{end}}>{{.Lang.T "About Cave" "关于 Cave"}}</a>

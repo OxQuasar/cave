@@ -29,11 +29,12 @@ type Source interface {
 
 // Server is the root handler for the dedicated preview listener.
 type Server struct {
-	source       Source
-	origin, host string
-	policy       string
-	key          []byte
-	now          func() time.Time
+	source        Source
+	origin, host  string
+	policy        string
+	storageScript string
+	key           []byte
+	now           func() time.Time
 }
 
 const basePolicy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; " +
@@ -61,7 +62,8 @@ func New(source Source, appURL, previewURL string, key []byte) (*Server, error) 
 	}
 	return &Server{
 		source: source, origin: preview.String(), host: preview.Host, policy: basePolicy + app.String(),
-		key: append([]byte(nil), key...), now: time.Now,
+		storageScript: "((appOrigin) => {\n" + storageClient + "\n})(" + strconv.Quote(app.String()) + ");\n",
+		key:           append([]byte(nil), key...), now: time.Now,
 	}, nil
 }
 
@@ -148,8 +150,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if file == "" {
 		file = "index.html"
 	}
-	isImage := store.ValidImagePath(file)
-	if !isImage && !draft.ValidPath(file) {
+	isImage, isStorage := store.ValidImagePath(file), file == draft.StorageScriptPath
+	if !isImage && !isStorage && !draft.ValidPath(file) {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
@@ -180,6 +182,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pageID, revisionID = p.ID, publishedID
 	}
 
+	if isStorage {
+		h.Set("Access-Control-Allow-Origin", "*")
+		respond(w, r, http.StatusOK, contentType(".js"), s.storageScript)
+		return
+	}
 	if isImage {
 		mime, body, err := s.source.RevisionImage(r.Context(), pageID, revisionID, file)
 		if err != nil {

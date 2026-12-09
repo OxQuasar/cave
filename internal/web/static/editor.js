@@ -319,7 +319,14 @@ function editor() {
                 try { url = new URL(nextURL); } catch { /* Report a bad grant below. */ }
                 // The Alpine CSP build does not evaluate directives on iframes.
                 if (url && `${url.protocol}//${url.host}` === this.previewOrigin && !url.username && !url.password) {
-                    if (frame.src !== url.href) frame.src = url.href;
+                    if (frame.src.split("#", 1)[0] !== url.href) {
+                        if (frame.hasAttribute("data-storage-base")) frame.dataset.storageBase = this.base;
+                        if (frame.dataset.storagePage) {
+                            const nonce = crypto.getRandomValues(new Uint8Array(16));
+                            url.hash = "cave-storage=" + Array.from(nonce, n => n.toString(16).padStart(2, "0")).join("");
+                        }
+                        frame.src = url.href;
+                    }
                     frame.hidden = false;
                     this.previewURL = url.href;
                 } else {

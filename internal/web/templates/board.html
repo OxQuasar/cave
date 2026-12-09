@@ -150,7 +150,8 @@
 {{define "communityCanvas"}}
   <div class="community-canvas">
     {{if and .Data.HasCanvas (or .Data.CanvasURL .Data.TracksDraft)}}
-      <iframe class="preview" data-cave-preview{{if .Data.IsPage}} data-community-join="{{.Data.Path}}/join"{{end}}{{if .Data.TracksDraft}} data-draft-frame{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{.}}"{{else}} hidden{{end}}></iframe>
+      {{$storage := or .Data.IsPage .Data.TracksDraft}}
+      <iframe class="preview" data-cave-preview{{if .Data.IsPage}} data-community-join="{{.Data.Path}}/join"{{end}}{{if .Data.TracksDraft}} data-draft-frame{{end}}{{if $storage}} data-storage-page="{{.Data.Page.ID}}" data-storage-drafter="{{.Data.StorageDrafter}}"{{if .Data.StorageBase}} data-storage-base="{{.Data.StorageBase}}"{{end}}{{end}} title="{{.Data.FrameTitle}}" sandbox="allow-scripts" referrerpolicy="no-referrer"{{with .Data.CanvasURL}} src="{{if $storage}}{{storageURL .}}{{else}}{{.}}{{end}}"{{else}} hidden{{end}}></iframe>
     {{end}}
     {{if or (not .Data.CanvasURL) .Data.TracksDraft}}
       <p class="board-empty"{{if .Data.CanvasURL}} hidden{{end}}{{if .Data.TracksDraft}} :hidden="previewAvailable"{{end}}>{{.Lang.T "Page preview is unavailable." "页面预览暂不可用。"}}</p>

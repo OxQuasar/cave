@@ -64,6 +64,7 @@ type communityPreview struct {
 	Page                           store.Page
 	Projects                       []store.Project
 	CanvasURL, FrameTitle          string
+	StorageDrafter, StorageBase    string
 	HasCanvas, TracksDraft, IsPage bool
 	PostAs                         store.User
 	CanModerate, PromptToJoin      bool
@@ -85,7 +86,7 @@ func (v communityPreview) Path() string { return sharedPath(v.Page.Slug) }
 
 func (v boardView) Preview(lang language, u store.User) communityPreview {
 	p := communityPreview{Page: v.Page, Projects: v.Projects, CanvasURL: v.CanvasURL(),
-		FrameTitle: lang.T("Community page preview", "社区页面预览"), HasCanvas: v.LiveURL != "",
+		FrameTitle: lang.T("Community page preview", "社区页面预览"), HasCanvas: v.LiveURL != "", StorageDrafter: v.Editor.UserID, StorageBase: v.Editor.Draft.BaseID,
 		TracksDraft: v.Editing, IsPage: true, CanModerate: v.Admin, PromptToJoin: !v.Editing && !v.PublishedOnly, Layout: v.Layout}
 	if v.Editing || p.PromptToJoin {
 		p.PostAs = u
@@ -99,13 +100,13 @@ func (v boardView) ModeratedProjects(u store.User) communityPreview {
 
 // reviewCommunityPreview uses a single authorized revision for canvas and layout.
 // Live project data is public and read-only here.
-func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, layout draft.Layout, canvasURL, frameTitle string, tracksDraft bool) (*communityPreview, error) {
+func (a *app) reviewCommunityPreview(ctx context.Context, page store.Page, layout draft.Layout, canvasURL, frameTitle string, editing store.Draft) (*communityPreview, error) {
 	projects, err := a.store.Projects(ctx, page.ID, false)
 	if err != nil {
 		return nil, err
 	}
 	return &communityPreview{Page: page, Projects: projects, CanvasURL: canvasURL, FrameTitle: frameTitle,
-		HasCanvas: a.preview != "", TracksDraft: tracksDraft, Layout: layout}, nil
+		HasCanvas: a.preview != "", TracksDraft: editing.UserID != "", StorageDrafter: editing.UserID, StorageBase: editing.BaseID, Layout: layout}, nil
 }
 
 func (v boardView) PublishedPath() string { return v.Path + "?view=published" }

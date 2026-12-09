@@ -254,7 +254,7 @@ func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, p
 		var layout draft.Layout
 		layout, err = a.store.RevisionLayout(r.Context(), data.Page.ID, data.Draft.HeadID)
 		if err == nil {
-			data.CommunityPreview, err = a.reviewCommunityPreview(r.Context(), data.Page, layout, data.PreviewURL, lang.T("Current draft preview", "当前草稿预览"), true)
+			data.CommunityPreview, err = a.reviewCommunityPreview(r.Context(), data.Page, layout, data.PreviewURL, lang.T("Current draft preview", "当前草稿预览"), data.Draft)
 		}
 		if err != nil {
 			a.fail(w, r, u, err, data.PagePath)
@@ -736,7 +736,7 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		var layout draft.Layout
 		layout, err = draft.PageLayout(candidate.Files)
 		if err == nil {
-			v.CommunityPreview, err = a.reviewCommunityPreview(ctx, p, layout, previewURL, requestLanguage(r).T("Pinned proposal preview", "已提交的提案预览"), false)
+			v.CommunityPreview, err = a.reviewCommunityPreview(ctx, p, layout, previewURL, requestLanguage(r).T("Pinned proposal preview", "已提交的提案预览"), store.Draft{})
 		}
 		if err != nil {
 			a.fail(w, r, u, err, back)

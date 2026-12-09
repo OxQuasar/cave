@@ -73,7 +73,8 @@ class HTTP:
 
     def local_path(self, absolute):
         url = urlsplit(absolute)
-        check(f"{url.scheme}://{url.netloc}" == self.origin and not url.fragment,
+        check(f"{url.scheme}://{url.netloc}" == self.origin and
+              (not url.fragment or re.fullmatch(r"cave-storage=[a-f0-9]{32}", url.fragment)),
               f"expected an absolute link on {self.origin}")
         return urlunsplit(("", "", url.path, url.query, ""))
 

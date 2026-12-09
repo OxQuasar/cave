@@ -104,6 +104,21 @@ func assertResponse(t *testing.T, w *httptest.ResponseRecorder, status int, body
 	}
 }
 
+func TestStorageScriptStaysInsideAuthorizedPreview(t *testing.T) {
+	s, _ := newFixture(t)
+	const helper = ".cave/storage.js"
+	for _, target := range []string{"/" + helper, "/p/invalid/" + helper, "/live/personal/" + helper, "/live/hacker-house/" + draftID + "/" + helper} {
+		assertResponse(t, request(s, "GET", target), 404, "Not Found\n")
+	}
+	grant := strings.TrimSuffix(strings.TrimPrefix(s.Link(personalID, personalLive), previewOrigin), "index.html")
+	for _, prefix := range []string{grant, "/live/hacker-house/" + liveID + "/"} {
+		w := request(s, "GET", prefix+helper)
+		if w.Code != 200 || w.Header().Get("Content-Type") != contentType(".js") || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), appOrigin) {
+			t.Fatalf("storage helper status=%d headers=%v", w.Code, w.Header())
+		}
+	}
+}
+
 func TestLiveOnlyReadsCurrentSharedRevision(t *testing.T) {
 	s, f := newFixture(t)
 	assertResponse(t, request(s, "GET", "/live/hacker-house/"), 200, "live")

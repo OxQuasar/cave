@@ -497,7 +497,7 @@ func TestCreateCommunityPostgreSQL(t *testing.T) {
 		t.Fatalf("creator is not the page admin: %v", err)
 	}
 	if board := request(founder, "GET", "/shared/rust-club", nil, 200).Body.String(); !strings.Contains(board, `id="board-admin"`) ||
-		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/`+p.LiveID+`/"`) ||
+		!strings.Contains(board, `class="community-canvas"`) || !strings.Contains(board, `src="`+previewOrigin+`/live/rust-club/`+p.LiveID+`/#cave-storage=`) ||
 		!strings.Contains(board, `Systems &lt;b&gt;hacking&lt;/b&gt;.`) {
 		t.Fatal("a new community should have an Admin panel, the same canvas, and public About outside the canvas")
 	}

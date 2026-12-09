@@ -10,7 +10,7 @@
     {{with .Data.LiveURL}}
       <details class="forum-intro">
         <summary>{{$.Lang.T "About this forum" "关于论坛"}}</summary>
-        <iframe class="preview" data-cave-preview title="{{$.Lang.T "Forum introduction" "论坛介绍"}}" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+        <iframe class="preview" data-cave-preview data-storage-page="{{$.Data.Page.ID}}" title="{{$.Lang.T "Forum introduction" "论坛介绍"}}" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{storageURL .}}"></iframe>
       </details>
     {{end}}
     {{if .User.Approved}}

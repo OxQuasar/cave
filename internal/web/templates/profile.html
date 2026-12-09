@@ -36,7 +36,7 @@
   </section>
   {{with .Data.CanvasURL}}
     <section class="member-home" aria-label="{{$.Lang.T "Published homepage" "已发布的个人主页"}}">
-      <iframe class="preview" data-cave-preview title="{{$.Lang.T "Published homepage" "已发布的个人主页"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
+      <iframe class="preview" data-cave-preview data-storage-page="{{$.Data.PageID}}" title="{{$.Lang.T "Published homepage" "已发布的个人主页"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{storageURL .}}"></iframe>
     </section>
   {{else}}
     {{with .Data.Bookmarks}}

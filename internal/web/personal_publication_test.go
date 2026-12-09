@@ -93,7 +93,7 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 			if strings.Contains(body, "<iframe") {
 				t.Fatal("a profile without a publication should have no canvas")
 			}
-		} else if !strings.Contains(body, `sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+previewOrigin+pin+`"`) {
+		} else if !strings.Contains(body, `sandbox="allow-scripts" referrerpolicy="no-referrer" src="`+previewOrigin+pin+`#cave-storage=`) {
 			t.Fatal("profile is missing the exact sandboxed publication")
 		}
 	}
