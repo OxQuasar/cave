@@ -159,11 +159,18 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .chat-dock[open] { inset-block-start: max(clamp(3.5rem, 8dvh, 5rem), env(safe-area-inset-top)); width: 24rem; }
 .personal-canvas .chat-dock { position: absolute; }
 .personal-canvas .chat-dock[open] { inset-block-start: 1rem; }
-.chat-dock > summary { height: var(--chat-summary-height); padding: .55rem .85rem; color: var(--text); background: var(--surface); font: 700 1.17rem/1.4 var(--serif); }
+.chat-dock > summary { display: flex; align-items: center; justify-content: space-between; gap: .65rem; height: var(--chat-summary-height); padding: 0 .8rem; list-style: none; color: var(--text); background: var(--surface); font: 700 1.17rem/1.4 var(--serif); }
+.chat-dock > summary::-webkit-details-marker { display: none; }
+.chat-dock-disclosure { width: .45rem; height: .45rem; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-135deg); }
+.chat-dock[open] .chat-dock-disclosure { transform: rotate(45deg); }
+.chat-dock[open]:has(> .chat-switch:not([hidden])) > summary { width: var(--chat-summary-height); margin-inline-start: auto; justify-content: center; padding: 0; }
+.chat-dock[open]:has(> .chat-switch:not([hidden])) .chat-dock-label { display: none; }
 .chat-dock-content { position: absolute; inset: var(--chat-summary-height) 0 0; display: flex; flex-direction: column; padding: .85rem; border-top: 1px solid var(--border); overflow: auto; overscroll-behavior: contain; font-size: .875rem; }
-.chat-switch { display: flex; flex-shrink: 0; gap: .35rem; margin-bottom: .55rem; }
-.chat-switch button { padding: .35rem .6rem; min-height: 0; background: transparent; color: var(--text); border-color: var(--border); }
-.chat-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--surface); font-weight: 700; }
+.chat-dock:not([open]) > .chat-switch { display: none; }
+.chat-switch { position: absolute; inset: 0 var(--chat-summary-height) auto 0; display: flex; align-items: stretch; gap: .15rem; height: var(--chat-summary-height); padding-inline: .45rem; background: var(--surface); }
+.chat-dock .chat-switch button { padding: 0 .55rem; min-height: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font: 600 .82rem/1.2 var(--mono); }
+.chat-dock .chat-switch button[aria-pressed="true"] { border-bottom-color: var(--signal, var(--accent)); color: var(--text); }
+.chat-switch .badge { margin-inline-start: 0; padding-inline: .25rem; }
 .chat-pane { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
 .chat-pane > * { flex-shrink: 0; }
 .chat-pane > p, .chat-pane > details { margin-top: .5rem; }
@@ -192,7 +199,8 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .chat-compose details input { margin-top: .25rem; }
 .chat-panel { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
 .chat-panel > :is(p, details), .chat-navigation { margin-top: .5rem; }
-.chat-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .75rem; }
+.chat-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .6rem; }
+.chat-navigation button { min-height: 1.8rem; padding: .15rem .45rem; font-size: .78rem; }
 .active-chat-name { color: var(--muted); font: .76rem/1.4 var(--mono); }
 .thread-list { max-height: 10rem; overflow-y: auto; margin: .35rem 0; }
 .thread-list li { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
