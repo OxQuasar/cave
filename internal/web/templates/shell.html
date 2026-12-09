@@ -3,6 +3,7 @@
 {{- if eq .Screen "board" "proposals" "review" -}}
   {{- $manual = ne .Data.Page.Slug "hacker-house" -}}
 {{- end -}}
+{{- $publishedHome := and (eq .Screen "memberProfile") .Data.CanvasURL -}}
 <!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>
 <head>
@@ -16,7 +17,7 @@
   {{if eq .Screen "board" "editor" "review"}}<link rel="stylesheet" href="/static/board.css">{{end}}
   {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
 </head>
-<body{{if eq .PersonalTab "page"}} class="personal-body"{{end}}>
+<body{{if eq .PersonalTab "page"}} class="personal-body"{{else if $publishedHome}} class="member-home-body"{{end}}>
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
 <header class="site-header">
   <nav aria-label="{{.Lang.T "Main" "主导航"}}">
@@ -54,7 +55,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if eq .Screen "board"}} class="community-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "editor"}} class="editor-main"{{else if eq .Screen "board"}} class="community-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>

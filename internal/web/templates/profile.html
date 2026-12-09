@@ -18,26 +18,41 @@
 {{end}}
 
 {{define "memberProfile"}}{{template "head" .}}
-  <section class="entry-auth" aria-labelledby="profile-name">
-    <h1 id="profile-name">{{.Data.DisplayAlias}}</h1>
-    {{if and .User.Approved (ne .User.ID .Data.ID)}}<p><a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a></p>{{end}}
-    <h2>{{.Lang.T "About me" "关于我"}}</h2>
-    {{template "aboutText" (pair .Lang .Data.AboutMe)}}
+  <section class="entry-auth member-summary" aria-labelledby="profile-name">
+    <div class="member-heading">
+      <h1 id="profile-name">{{.Data.DisplayAlias}}</h1>
+      {{if and .User.Approved (ne .User.ID .Data.ID)}}<a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a>{{end}}
+      {{if and .Data.CanvasURL .Data.Bookmarks}}
+        <details class="member-links">
+          <summary>{{.Lang.T "Links" "链接"}}</summary>
+          {{template "memberBookmarkList" .Data.Bookmarks}}
+        </details>
+      {{end}}
+    </div>
+    <div class="member-about">
+      <h2>{{.Lang.T "About me" "关于我"}}</h2>
+      {{template "aboutText" (pair .Lang .Data.AboutMe)}}
+    </div>
   </section>
   {{with .Data.CanvasURL}}
     <section class="member-home" aria-label="{{$.Lang.T "Published homepage" "已发布的个人主页"}}">
       <iframe class="preview" data-cave-preview title="{{$.Lang.T "Published homepage" "已发布的个人主页"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="{{.}}"></iframe>
     </section>
-  {{end}}
-  {{with .Data.Bookmarks}}
-    <section class="profile-bookmarks" aria-labelledby="public-bookmarks">
-      <h2 id="public-bookmarks">{{$.Lang.T "Links" "链接"}}</h2>
-      <ul class="plain-list link-index" role="list">
-        {{range .}}<li>{{template "bookmarkLink" .}}</li>{{end}}
-      </ul>
-    </section>
+  {{else}}
+    {{with .Data.Bookmarks}}
+      <section class="profile-bookmarks" aria-labelledby="public-bookmarks">
+        <h2 id="public-bookmarks">{{$.Lang.T "Links" "链接"}}</h2>
+        {{template "memberBookmarkList" .}}
+      </section>
+    {{end}}
   {{end}}
 {{template "foot" .}}{{end}}
+
+{{define "memberBookmarkList"}}
+  <ul class="plain-list link-index" role="list">
+    {{range .}}<li>{{template "bookmarkLink" .}}</li>{{end}}
+  </ul>
+{{end}}
 
 {{define "aboutText"}}
   <p class="plain">{{if .Data}}{{.Data}}{{else}}{{.Lang.T "No introduction yet." "还没有自我介绍。"}}{{end}}</p>
