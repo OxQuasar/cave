@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	ErrNotFound  = errors.New("not found")
-	ErrForbidden = errors.New("forbidden")
-	ErrConflict  = errors.New("conflict")
+	ErrNotFound        = errors.New("not found")
+	ErrForbidden       = errors.New("forbidden")
+	ErrConflict        = errors.New("conflict")
+	ErrProposalChanged = errors.New("proposal revision changed")
 )
 
 type User struct {
@@ -68,7 +69,7 @@ type Revision struct {
 type Proposal struct {
 	ID, PageID, AuthorID, BaseID, CandidateID, Status string
 	Author                                            Profile   // Set by public reads.
-	CreatedAt                                         time.Time // Set by public reads.
+	CreatedAt, UpdatedAt                              time.Time // Set by public reads; UpdatedAt is zero before any resubmission.
 	Likes                                             int64     // Advisory votes, not approvals.
 }
 type Thread struct {

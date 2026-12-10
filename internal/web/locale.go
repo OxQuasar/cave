@@ -123,6 +123,7 @@ var chineseMessages = map[string]string{
 	"pending":               "待审核",
 	"approved":              "已批准",
 	"rejected":              "已拒绝",
+	"superseded":            "已被替代",
 	"The selected revision was submitted. The live page did not change.":                                                               "已提交所选版本，审核通过后会更新已发布的页面。",
 	"Saved privately. Your public homepage did not change.":                                                                            "已私下保存，公开主页未变更。",
 	"Published to your public homepage.":                                                                                               "已发布到你的公开主页。",

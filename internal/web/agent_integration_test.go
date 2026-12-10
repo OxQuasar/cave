@@ -172,8 +172,9 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		t.Fatalf("agent's edit was not submitted as an exact proposal: %v", err)
 	}
 	decision := reviewPath(p.ID) + "/" + proposals[0].ID
-	call("POST", decision, alice, "", url.Values{"decision": {"approve"}}, 403)
-	call("POST", decision, admin, "", url.Values{"decision": {"approve"}}, 303)
+	reviewForm := url.Values{"decision": {"approve"}, "candidate_id": {d.HeadID}}
+	call("POST", decision, alice, "", reviewForm, 403)
+	call("POST", decision, admin, "", reviewForm, 303)
 	if got, err := st.GetPage(ctx, p.ID); err != nil || got.LiveID != d.HeadID {
 		t.Fatalf("admin did not publish the exact paired draft: %v", err)
 	}

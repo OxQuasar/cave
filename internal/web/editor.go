@@ -891,6 +891,7 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", personalPath)
 		return
 	}
+	candidateID := r.PostForm.Get("candidate_id")
 	decision := r.PostForm.Get("decision")
 	if decision != "approve" && decision != "reject" {
 		a.problem(w, r, http.StatusBadRequest, u, "Choose approve or reject.", personalPath)
@@ -910,7 +911,16 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	back, _ := proposalNavigation(r, page, p.ID)
-	if err := a.store.Decide(ctx, p.PageID, p.ID, u.ID, decision == "approve"); err != nil {
+	if len(r.PostForm["candidate_id"]) != 1 || !revisionID(candidateID) {
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", back)
+		return
+	}
+	if err := a.store.Decide(ctx, p.PageID, p.ID, u.ID, candidateID, decision == "approve"); err != nil {
+		if errors.Is(err, store.ErrProposalChanged) {
+			lang := requestLanguage(r)
+			a.problem(w, r, http.StatusConflict, u, lang.T("This proposal changed since you opened it. Review the current version before deciding.", "此提案在打开后已更新。请先查看当前版本再决定。"), back)
+			return
+		}
 		a.fail(w, r, u, err, back)
 		return
 	}

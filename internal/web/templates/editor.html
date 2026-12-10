@@ -141,7 +141,7 @@
       <h2 id="community-page-heading">{{.Lang.T "Your private draft" "你的私有草稿"}}</h2>
       {{if not .Stale}}{{template "submitSharedDraft" .}}{{template "imageUpload" .}}{{end}}
     </div>
-    <p>{{.Lang.T "Only you see this draft. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
+    <p>{{.Lang.T "Only you see this draft. Submitting opens or updates your pending proposal; admin approval updates the published page." "只有你能看到此草稿。提交会创建或更新你的待审核提案，管理员批准后才会更新已发布页面。"}}</p>
     {{with .Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
     <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
     {{if .Stale}}{{template "restartDraft" .}}{{else}}{{template "newlyStaleDraft" .}}{{end}}
@@ -253,7 +253,7 @@
   <ul class="plain-list proposal-list">
     {{range .Data.Proposals}}
       <li class="panel"><a {{if $query}}data-chat-return {{end}}href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
-        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}} · {{$.Lang.T "Likes" "点赞"}}: {{.Likes}}</span></li>
+        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}{{if not .UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc .UpdatedAt}}{{end}} · {{$.Lang.T "Likes" "点赞"}}: {{.Likes}}</span></li>
     {{else}}<li>{{$.Lang.T "No proposals yet." "暂无提案。"}}</li>{{end}}
   </ul>
 {{end}}
@@ -262,7 +262,7 @@
   {{$p := .Data.Proposal}}
   <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
-  <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}</p>
+  <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}{{if not $p.UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc $p.UpdatedAt}}{{end}}</p>
   <dl class="revisions"><dt>{{$.Lang.T "Base" "基础版本"}}</dt><dd><code>{{$p.BaseID}}</code></dd><dt>{{$.Lang.T "Candidate" "提案版本"}}</dt><dd><code>{{$p.CandidateID}}</code></dd></dl>
   <section class="proposal-preview" aria-labelledby="proposal-preview-title">
     <header class="actions">
@@ -294,11 +294,12 @@
     <p>{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
   {{else if eq $p.Status "pending"}}
     {{if .Data.Stale}}
-      <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to rebase their draft onto the latest live revision and submit a new proposal." "线上页面已有更新。请作者基于最新线上版本重新提交。当前提案可以驳回。"}}</p>
+      <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to rebase and submit again to update this proposal." "线上页面已有更新。当前提案可以驳回，但不能批准。请作者变基后重新提交以更新此提案。"}}</p>
     {{else}}
       <p>{{$.Lang.T "Approval immediately publishes the exact candidate shown above. Rejection leaves the live page unchanged." "批准后将立即发布上方预览的版本。驳回后继续使用当前线上版本。"}}</p>
     {{end}}
     <form class="actions" method="post" action="{{.Data.ReviewURL}}">
+      <input type="hidden" name="candidate_id" value="{{$p.CandidateID}}">
       <button type="submit" name="decision" value="approve" {{if .Data.Stale}}disabled{{end}}>{{$.Lang.T "Approve and publish" "批准并发布"}}</button>
       <button class="secondary" type="submit" name="decision" value="reject">{{$.Lang.T "Reject proposal" "驳回提案"}}</button>
     </form>

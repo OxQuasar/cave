@@ -154,6 +154,8 @@ func scanProposal(row scanner) (Proposal, error) {
 	return p, lookupError(err)
 }
 
+// Submit saves the exact draft head for review, replacing only the pending
+// proposal for this draft. The proposal ID and its discussion stay intact.
 func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
 		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePin)
@@ -178,7 +180,10 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 				SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=candidate.id
 				EXCEPT SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=base.id
 			))
-			ON CONFLICT DO NOTHING RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
+			ON CONFLICT (page_id, author_id) WHERE status = 'pending' DO UPDATE
+			SET base_id = excluded.base_id, candidate_id = excluded.candidate_id, updated_at = clock_timestamp()
+			WHERE (proposals.base_id, proposals.candidate_id) IS DISTINCT FROM (excluded.base_id, excluded.candidate_id)
+			RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
 		if errors.Is(err, ErrNotFound) {
 			return Proposal{}, ErrConflict
 		}
@@ -188,19 +193,20 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 
 // Proposals on community pages are public; only admins decide them.
 const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
-	u.alias, pr.created_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
+	u.alias, pr.created_at, pr.updated_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
 	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id`
 
 func scanPublicProposal(row scanner) (Proposal, error) {
 	var p Proposal
-	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status, &p.Author.Alias, &p.CreatedAt, &p.Likes)
-	p.Author.ID, p.CreatedAt = p.AuthorID, p.CreatedAt.UTC()
+	var updated sql.NullTime
+	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.BaseID, &p.CandidateID, &p.Status, &p.Author.Alias, &p.CreatedAt, &updated, &p.Likes)
+	p.Author.ID, p.CreatedAt, p.UpdatedAt = p.AuthorID, p.CreatedAt.UTC(), updated.Time.UTC()
 	return p, lookupError(err)
 }
 
 // Proposals lists a community page's proposals, newest first, for anyone.
 func (s *Store) Proposals(ctx context.Context, pageID string) ([]Proposal, error) {
-	rows, err := s.db.QueryContext(ctx, publicProposals+` WHERE pr.page_id = $1 ORDER BY pr.created_at DESC, pr.id`, pageID)
+	rows, err := s.db.QueryContext(ctx, publicProposals+` WHERE pr.page_id = $1 ORDER BY coalesce(pr.updated_at, pr.created_at) DESC, pr.id`, pageID)
 	if err != nil {
 		return nil, lookupError(err)
 	}
@@ -211,7 +217,8 @@ func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID string) (
 	return scanPublicProposal(s.db.QueryRowContext(ctx, publicProposals+` WHERE pr.page_id = $1 AND pr.id = $2`, pageID, proposalID))
 }
 
-func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID string, approve bool) error {
+// Decide binds the review decision to the candidate the admin actually saw.
+func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID, expectedCandidateID string, approve bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := reviewerPage(ctx, tx, pageID, reviewerID, pagePublish); err != nil {
 			return err
@@ -219,6 +226,9 @@ func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID strin
 		p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, pageID, proposalID))
 		if err != nil {
 			return err
+		}
+		if p.Status == "superseded" || p.CandidateID != expectedCandidateID {
+			return ErrProposalChanged
 		}
 		if p.Status != "pending" {
 			return ErrConflict

@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34} {
 			version := i + 1
 			if version == pageBodySchemaVersion {
 				if err := migratePageBodies(ctx, tx); err != nil {
@@ -518,4 +518,17 @@ var schemaV32 = []string{
 	)`,
 	`CREATE INDEX page_posts_visible ON page_posts (page_id, board, created_at DESC, id DESC) WHERE NOT hidden`,
 	`CREATE INDEX page_posts_rate ON page_posts (author_id, created_at DESC)`,
+}
+
+var schemaV34 = []string{
+	`ALTER TABLE proposals DROP CONSTRAINT proposals_status_check`,
+	`ALTER TABLE proposals ADD CONSTRAINT proposals_status_check CHECK (status IN ('pending', 'approved', 'rejected', 'superseded'))`,
+	// Preserve links, revisions and discussion for older duplicate proposals.
+	`WITH ranked AS (
+		SELECT id, row_number() OVER (PARTITION BY page_id, author_id ORDER BY created_at DESC, id DESC) AS position
+		FROM proposals WHERE status = 'pending'
+	) UPDATE proposals p SET status = 'superseded' FROM ranked r WHERE p.id = r.id AND r.position > 1`,
+	`DROP INDEX proposals_pending_revision`,
+	`CREATE UNIQUE INDEX proposals_pending_draft ON proposals (page_id, author_id) WHERE status = 'pending'`,
+	`ALTER TABLE proposals ADD COLUMN updated_at timestamptz`,
 }

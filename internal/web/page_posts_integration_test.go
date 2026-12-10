@@ -137,7 +137,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Decide(ctx, p.ID, proposal.ID, admin.ID, true); err != nil {
+	if err := st.Decide(ctx, p.ID, proposal.ID, admin.ID, proposal.CandidateID, true); err != nil {
 		t.Fatal(err)
 	}
 	current, err := st.GetPage(ctx, p.ID)

@@ -90,7 +90,7 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	}
 	latest = get(admin)
 	pr := submit(latest)
-	if err := st.Decide(ctx, p.ID, pr.ID, admin.ID, true); err != nil {
+	if err := st.Decide(ctx, p.ID, pr.ID, admin.ID, pr.CandidateID, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []store.User{admin, clean} {
@@ -276,11 +276,15 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	if got, err := st.GetPage(ctx, p.ID); err != nil || got.LiveID != latest.HeadID {
 		t.Fatal("rebase changed publication", err)
 	}
+	updated := submit(d)
+	if updated.ID != pinned.ID || updated.BaseID != latest.HeadID || updated.CandidateID != d.HeadID {
+		t.Fatalf("explicit resubmission did not update the same proposal after rebase: %+v", updated)
+	}
 	// The next publication only changes a separate file. No manual choices or
 	// provider calls should be needed to fold it into the member's draft.
 	upstream := edit(admin, map[string]string{"index.html": "<h1>Live version</h1>", "live-only.css": "main{color:blue}"})
 	next := submit(upstream)
-	if err := st.Decide(ctx, p.ID, next.ID, admin.ID, true); err != nil {
+	if err := st.Decide(ctx, p.ID, next.ID, admin.ID, next.CandidateID, true); err != nil {
 		t.Fatal(err)
 	}
 	form = url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "live_id": {latest.HeadID}}

@@ -471,11 +471,43 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	post(member, reviewPath(other.ID)+"/"+queue[0].ID+"/comments", comment, 404)
-	post("", review, url.Values{"decision": {"approve"}}, 401)
-	if err := st.Decide(ctx, p.ID, queue[0].ID, adminUser.ID, true); err != nil {
+	oldDecision := url.Values{"decision": {"approve"}, "candidate_id": {d.HeadID}}
+	post("", review, oldDecision, 401)
+	original, err := st.Revision(ctx, p.ID, d.HeadID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	assertDocument(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+d.HeadID+"/", true)
+	original.Files["review-update.txt"] = "This edit needs a fresh review."
+	updated, err := st.CommitAIEdit(ctx, d, original.Files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := get(admin, review, 200); !strings.Contains(body, `name="candidate_id" value="`+d.HeadID+`"`) || strings.Contains(body, "review-update.txt") {
+		t.Fatal("private edits changed the proposal before resubmission")
+	}
+	form.Set("head_id", updated.ID)
+	submitPath := "/pages/" + p.ID + "/draft/submit?from=board"
+	post(admin, submitPath, form, 303)
+	post(admin, submitPath, form, 409) // The exact revision is already submitted.
+	queue, err = st.Proposals(ctx, p.ID)
+	if err != nil || len(queue) != 1 || review != proposals+"/"+queue[0].ID || queue[0].CandidateID != updated.ID || queue[0].UpdatedAt.IsZero() {
+		t.Fatalf("resubmission did not update the same proposal: %+v, %v", queue, err)
+	}
+	if body := get(admin, review, 200); !strings.Contains(body, `name="candidate_id" value="`+updated.ID+`"`) ||
+		!strings.Contains(body, "review-update.txt") || !strings.Contains(body, "Likes: 1") || !strings.Contains(body, "Public feedback") {
+		t.Fatal("updated proposal lost its new preview or existing discussion")
+	}
+	if body := request(admin, "POST", review, "application/x-www-form-urlencoded", oldDecision.Encode(), "", 409).Body.String(); !strings.Contains(body, "This proposal changed since you opened it") {
+		t.Fatal("an admin's previously opened approval did not ask for a new review")
+	}
+	oldDecision.Set("decision", "reject")
+	post(admin, review, oldDecision, 409)
+	post(admin, review, url.Values{"decision": {"approve"}}, 400)
+	if page, err := st.GetPage(ctx, p.ID); err != nil || page.LiveID != p.LiveID {
+		t.Fatal("an old review or resubmission changed the live page", err)
+	}
+	post(admin, review, url.Values{"decision": {"approve"}, "candidate_id": {updated.ID}}, 303)
+	assertDocument(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+updated.ID+"/", true)
 	if body := get("", review, 200); !strings.Contains(body, "Likes: 1") || !strings.Contains(body, "Public feedback") {
 		t.Fatal("discussion did not survive approval")
 	}
