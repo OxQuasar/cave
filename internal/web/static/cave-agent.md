@@ -8,13 +8,15 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
    Edit `index.html` and its CSS/JS to build the full body, not Cave's navigation, chat, or account controls. Load `<script src="./.cave/data.js"></script>` before your script and call `await cave.data.list(name, {limit:25, cursor})` to get `{items, nextCursor}`. Omit `cursor` on the first call; pass back `nextCursor` until it is `null`. Render public records with `textContent` instead of hardcoding them.
 
 - `page`: `kind`, `title`, `about`, and `alias` on personal pages.
-- Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
+- Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`, `alias`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.
 - Forum `forum-posts`: `title`, `body`, `url`, `alias`, `likes`, `comments`.
 
    In real click handlers, `cave.open('projects')`, `cave.open('members')`, and `cave.open('forum')` open trusted Cave screens for posting, membership, and forum actions. `cave.openLink(url)` opens a profile, thread, or public link. The draft cannot bypass normal permissions.
 
    For posting, call `await cave.posts.compose(board, {title, body, fields})` from a real click on a `type="button"` button (native form submission is blocked). Cave confirms before publishing to the live board. On `{status:"published", id}`, refresh `await cave.posts.list(board, {limit:25})` (`{items,nextCursor}`); keep unsent text after cancellation or error. Built-in `projects` takes title, description as body, `fields.needs`, and `fields.contact`; built-in `forum` takes title and body. For a custom board on any page, add a root `boards.json`, e.g. `{"ideas":{"label":"Ideas","fields":[{"key":"topic","label":"Topic","required":true}]}}`. A custom post needs a body, an optional title (`titleRequired: true` makes it mandatory), and only declared text fields. A new board goes live when its declaring revision is published. Drafts can only post to current live boards.
+
+   `await cave.posts.delete(board, id)` from a real click asks Cave to confirm author-only deletion. Use the actual post ID and refresh the feed when `status === 'deleted'`. Show the public `alias` as the byline, not as a permission check.
 
    For browser-local app state, load `<script src="./.cave/storage.js"></script>` before your script. Use `await cave.storage.get(key)`, `await cave.storage.set(key, jsonValue)`, or `await cave.storage.delete(key)`. Keys are up to 128 characters; the page budget is 256 KiB. Draft and published data are separate. Handle storage errors; native `localStorage` is blocked. Do not store secrets.
 

@@ -197,10 +197,11 @@ func (s *Server) listProjects(ctx context.Context, page store.Page, limit, offse
 		Description string `json:"description"`
 		Needs       string `json:"needs"`
 		ContactURL  string `json:"contactURL"`
+		Alias       string `json:"alias,omitempty"`
 	}
 	items := make([]project, 0, min(len(projects), limit))
 	for _, p := range projects[:min(len(projects), limit)] {
-		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, projectContactLink(p.Contact)})
+		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, projectContactLink(p.Contact), p.Alias})
 	}
 	return items, len(projects) > limit, nil
 }

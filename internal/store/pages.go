@@ -221,32 +221,33 @@ func scanProject(row scanner) (Project, error) {
 	return p, err
 }
 
+const readProjects = `SELECT ` + projectColumns + `, created_at,
+	(SELECT alias FROM users WHERE users.id=projects.author_id) FROM projects WHERE page_id=$1
+	AND EXISTS (SELECT 1 FROM pages WHERE id=$1 AND kind='shared')`
+
+func scanProjectWithAuthor(row scanner) (Project, error) {
+	var p Project
+	var alias string
+	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.Title, &p.Description, &p.Needs, &p.Contact, &p.Hidden, &p.CreatedAt, &alias)
+	p.Alias = (Profile{ID: p.AuthorID, Alias: alias}).DisplayAlias()
+	return p, err
+}
+
 // Projects lists projects on a shared page. The caller must authorize hidden reads.
 func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects
-		WHERE page_id = $1 AND ($2 OR NOT hidden) AND EXISTS (SELECT 1 FROM pages p WHERE p.id = $1 AND p.kind = 'shared')
-		ORDER BY created_at, id`, pageID, includeHidden)
+	rows, err := s.db.QueryContext(ctx, readProjects+` AND ($2 OR NOT hidden) ORDER BY created_at,id`, pageID, includeHidden)
 	if err != nil {
 		return nil, lookupError(err)
 	}
-	projects, err := collect(rows, scanProject)
-	return projects, lookupError(err)
+	return collect(rows, scanProjectWithAuthor)
 }
 
 func (s *Store) PublicProjects(ctx context.Context, pageID string, limit, offset int) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+`, created_at,
-		(SELECT alias FROM users WHERE users.id=projects.author_id) FROM projects WHERE page_id=$1 AND NOT hidden
-		AND EXISTS (SELECT 1 FROM pages WHERE id=$1 AND kind='shared') ORDER BY created_at,id LIMIT $2 OFFSET $3`, pageID, limit, offset)
+	rows, err := s.db.QueryContext(ctx, readProjects+` AND NOT hidden ORDER BY created_at,id LIMIT $2 OFFSET $3`, pageID, limit, offset)
 	if err != nil {
 		return nil, lookupError(err)
 	}
-	return collect(rows, func(row scanner) (Project, error) {
-		var p Project
-		var alias string
-		err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.Title, &p.Description, &p.Needs, &p.Contact, &p.Hidden, &p.CreatedAt, &alias)
-		p.Alias = (Profile{ID: p.AuthorID, Alias: alias}).DisplayAlias()
-		return p, err
-	})
+	return collect(rows, scanProjectWithAuthor)
 }
 
 // PublicProjectTitles is the bounded public projection used by chat. Never

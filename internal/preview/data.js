@@ -28,33 +28,42 @@
             return list(dataset, options);
         },
     });
+    function postDialog(type, board, details) {
+        requireName(board);
+        if (!nonce || parent === window || !navigator.userActivation.isActive) {
+            throw new Error("Open this page inside Cave and start from a click.");
+        }
+        return new Promise((resolve, reject) => {
+            const {port1, port2} = new MessageChannel();
+            const timer = setTimeout(() => {
+                port1.close();
+                reject(new Error("Cave did not open a post dialog."));
+            }, 4000);
+            port1.onmessage = ({data}) => {
+                clearTimeout(timer);
+                if (data?.status === "opened") return;
+                port1.close();
+                if (data?.status) resolve(data);
+                else reject(new Error(data?.error || "Could not open the post dialog."));
+            };
+            parent.postMessage({type, board, ...details, nonce, path}, appOrigin, [port2]);
+        });
+    }
     const posts = Object.freeze({
         async list(board, options) {
             requireName(board);
             return list("posts/" + board, options);
         },
         async compose(board, content = {}) {
-            requireName(board);
-            if (!nonce || parent === window || !navigator.userActivation.isActive) {
-                throw new Error("Open this page inside Cave and start posting from a click.");
-            }
             const payload = JSON.stringify(content);
             if (typeof payload !== "string" || payload.length > 40 * 1024) throw new TypeError("Invalid post content.");
-            return new Promise((resolve, reject) => {
-                const {port1, port2} = new MessageChannel();
-                const timer = setTimeout(() => {
-                    port1.close();
-                    reject(new Error("Cave did not open a posting dialog."));
-                }, 4000);
-                port1.onmessage = ({data}) => {
-                    clearTimeout(timer);
-                    if (data?.status === "opened") return;
-                    port1.close();
-                    if (data?.status) resolve(data);
-                    else reject(new Error(data?.error || "Could not open the posting dialog."));
-                };
-                parent.postMessage({type: "cave:compose-post", board, payload, nonce, path}, appOrigin, [port2]);
-            });
+            return postDialog("cave:compose-post", board, {payload});
+        },
+        async delete(board, id) {
+            if (typeof id !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) {
+                throw new TypeError("Use the post ID returned by Cave.");
+            }
+            return postDialog("cave:delete-post", board, {id});
         },
     });
     function open(action) {

@@ -65,7 +65,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 		}
 		r.Header.Set("Origin", requestOrigin)
 		r.Header.Set("Content-Type", "application/json")
-		if strings.HasSuffix(route, "/hide") {
+		if strings.HasPrefix(body, "confirm=") {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		w := httptest.NewRecorder()
@@ -138,7 +138,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	post(authorToken, current, "ideas", `"body":"Spoof author","authorId":"`+admin.ID+`"`, 400)
 	post(authorToken, current, "forum", `"title":"Wrong board","body":"Nope"`, 404)
 	idea := post(authorToken, current, "ideas", `"body":"An idea"`, 201)
-	post(authorToken, current, "offers", `"body":"An offer","fields":{"role":"Designer"}`, 201)
+	offer := post(authorToken, current, "offers", `"body":"An offer","fields":{"role":"Designer"}`, 201)
 	shown := live(p.Slug, "ideas", 200)
 	if !strings.Contains(shown, `"body":"An idea"`) || !strings.Contains(shown, `"alias":"Test Author"`) || strings.Contains(shown, "An offer") || strings.Contains(shown, "@cave.test") {
 		t.Fatal(shown)
@@ -155,6 +155,37 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	forumPost := post(authorToken, forum, "forum", `"title":"Real thread","body":"A discussion"`, 201)
 	if record, err := st.ForumPost(ctx, forum.ID, "", forumPost); err != nil || record.Author.ID != author.ID {
 		t.Fatalf("legacy forum: %+v %v", record, err)
+	}
+	projectBoard := "/shared/" + p.Slug + "/projects"
+	if got := request("GET", projectBoard, authorToken, origin, "", 200).Body.String(); !strings.Contains(got, "Posted by Test Author") || !strings.Contains(got, "Delete my post") {
+		t.Fatal("missing project attribution or owner control", got)
+	}
+	if got := request("GET", projectBoard, adminToken, origin, "", 200).Body.String(); strings.Contains(got, "Delete my post") || !strings.Contains(got, "Hide from public board") {
+		t.Fatal("admin must only see moderation on someone else's project", got)
+	}
+	projectDelete := api(p.ID, "projects") + "/" + project + "/delete"
+	request("GET", projectDelete, "", origin, "", 401)
+	request("GET", projectDelete, adminToken, origin, "", 404)
+	if got := request("GET", projectDelete, authorToken, origin, "", 200).Body.String(); !strings.Contains(got, `"summary":"Real project"`) {
+		t.Fatal(got)
+	}
+	request("POST", projectDelete, authorToken, "null", `{"confirm":true}`, 403)
+	request("POST", projectDelete, authorToken, origin, `{}`, 400)
+	request("POST", projectDelete, adminToken, origin, `{"confirm":true}`, 404)
+	request("POST", projectBoard+"/"+project+"/delete", peerToken, origin, "confirm=delete", 404)
+	request("POST", api(forum.ID, "projects")+"/"+project+"/delete", authorToken, origin, `{"confirm":true}`, 404)
+	request("POST", projectBoard+"/"+project+"/delete", authorToken, origin, "confirm=delete", 303)
+	if got := live(p.Slug, "projects", 200); strings.Contains(got, "Real project") {
+		t.Fatal(got)
+	}
+	request("POST", api(forum.ID, "forum")+"/"+forumPost+"/delete", authorToken, origin, `{"confirm":true}`, 200)
+	if got := live(forum.Slug, "forum", 200); strings.Contains(got, "Real thread") {
+		t.Fatal(got)
+	}
+	request("POST", api(p.ID, "ideas")+"/"+offer+"/delete", authorToken, origin, `{"confirm":true}`, 404)
+	request("POST", api(p.ID, "offers")+"/"+offer+"/delete", authorToken, origin, `{"confirm":true}`, 200)
+	if got := live(p.Slug, "offers", 200); strings.Contains(got, "An offer") {
+		t.Fatal(got)
 	}
 	manage := pagePostsPath(p.ID)
 	if got := request("GET", manage, peerToken, origin, "", 200).Body.String(); strings.Contains(got, "An idea") {

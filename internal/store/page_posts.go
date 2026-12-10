@@ -132,6 +132,58 @@ func (s *Store) AddPagePost(ctx context.Context, pageID, userID, key, revision s
 	})
 }
 
+// OwnPostSummary lets the trusted confirmation show the actual post rather
+// than text provided by the page. The delete independently rechecks ownership.
+func (s *Store) OwnPostSummary(ctx context.Context, p Page, key, postID, userID string) (string, error) {
+	if _, err := s.PostBoard(ctx, p, key); err != nil {
+		return "", err
+	}
+	var summary string
+	var err error
+	switch key {
+	case postboard.Projects:
+		err = s.db.QueryRowContext(ctx, `SELECT title FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID).Scan(&summary)
+	case postboard.Forum:
+		err = s.db.QueryRowContext(ctx, `SELECT title FROM forum_posts WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID).Scan(&summary)
+	default:
+		err = s.db.QueryRowContext(ctx, `SELECT left(COALESCE(content->>'title',content->>'body'),160) FROM page_posts
+			WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key).Scan(&summary)
+	}
+	return summary, lookupError(err)
+}
+
+// DeletePagePost is author-only even for page owners and admins. Custom post
+// tombstones retain only metadata so deletion cannot reset the posting quota.
+func (s *Store) DeletePagePost(ctx context.Context, pageID, key, postID, userID string) error {
+	if !postboard.ValidName(key) {
+		return ErrNotFound
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		p, err := permittedPage(ctx, tx, pageID, userID, pagePin, `p.kind IN ('personal','shared') AND EXISTS (
+			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
+		if err != nil {
+			return err
+		}
+		var result sql.Result
+		switch key {
+		case postboard.Projects:
+			if !p.HasProjectBoard() {
+				return ErrNotFound
+			}
+			result, err = tx.ExecContext(ctx, `DELETE FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID)
+		case postboard.Forum:
+			if p.Kind != "shared" || p.Slug != ForumSlug {
+				return ErrNotFound
+			}
+			return deleteForumPost(ctx, tx, p.ID, postID, userID)
+		default:
+			result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true, content='{}'::jsonb
+				WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key)
+		}
+		return changed(result, err, ErrNotFound)
+	})
+}
+
 func (s *Store) ModeratePagePosts(ctx context.Context, p Page, userID string) (bool, error) {
 	if p.Kind == "personal" {
 		return p.OwnerID == userID, nil
