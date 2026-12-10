@@ -60,10 +60,10 @@ func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSp
 const ForumSlug = "forum"
 
 var forumFiles = map[string]string{
-	"index.html": `<!doctype html>
+	"index.html": darkForumIndex(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Forum</title>
 <main><h1>Forum</h1><p>The shared page for Cave's public discussion forum.</p></main></html>
-`,
+`),
 }
 
 // Seed is additive and idempotent: it doesn't overwrite shared files or create a
