@@ -142,7 +142,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`CAVE(1)`, `class="landing-action" href="/personal">Open my homepage</a>`}},
 		{"directory", view{Title: "Communities", Screen: "directory", Data: []communityLink{{Title: "Hacker House", Path: "/shared/hacker-house", About: "Build together."}}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-section" href="/directory" aria-current="page">Communities</a>`, `class="nav-section" href="/about">About Cave</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"about", view{}, []string{
-			`<h2>Mission</h2>`, `Builders&#39; community building personal and community pages together with AI. Our goal is to collect talent, connect projects, help founders connect and share projects and ideas.`,
+			`<h2>Mission</h2>`, `Builders&#39; community building personal and community pages together with AI. Our goal is to collect talent, connect projects, help creators connect and share projects and ideas.`,
 			`CAVE(1)`, `Support and abuse reports`, `href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>`, `approved Cave account to send a message`,
 			`Your personal page is your home to build what you like with AI.`, `<strong>Edit draft</strong>`, `<strong>Use Cave’s AI Chat.</strong>`, `href="/personal/ai-settings#credentials-heading">AI settings</a>`,
 			`href="/personal/ai-settings#local-agent-heading">AI settings → Pair an external agent</a>`, `<strong>Authorize and copy</strong>`,
@@ -152,7 +152,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 			`<h3>Proposing changes to community pages:</h3>`, `<strong>Submit for review</strong>`, `<strong>Approve and publish</strong>`,
 		}},
 		{"about", view{Lang: chinese, User: user}, []string{
-			`<h2>使命</h2>`, `这是一个为创作者和创业者打造的社区。我们一起用 AI 搭建个人主页和社区页面，汇聚人才、连接项目，也让创业者有机会认识彼此，分享项目和想法。`,
+			`<h2>使命</h2>`, `这是一个为创作者和创业者打造的社区。我们一起用 AI 搭建个人主页和社区页面，汇聚人才、连接项目，也让创作者有机会认识彼此，分享项目和想法。`,
 			`CAVE(1)`, `支持与滥用举报`, `请在 Cave 私信`, `href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>`,
 			`<strong>编辑草稿</strong>`, `<strong>使用 Cave 的 AI 对话。</strong>`, `<strong>授权并复制说明</strong>`, `<strong>私下保存</strong>`, `<strong>发布此版本</strong>`,
 			`<strong>取消修改</strong>`, `再点一次可恢复到已发布的版本`,
