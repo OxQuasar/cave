@@ -44,7 +44,7 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 		}
 		b.ID = id
 	}
-	invalid := lang.T("Enter an HTTP(S) link and an optional title of up to 120 characters.", "请输入 HTTP(S) 链接，标题可选，最多 120 个字符。")
+	invalid := lang.T("Enter a web address such as example.com and an optional title of up to 120 characters.", "请输入网址（例如 example.com），标题可选，最多 120 个字符。")
 	if !readForm(w, r) {
 		a.renderLinks(w, r, u, http.StatusBadRequest, invalid, b)
 		return
@@ -56,10 +56,12 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 		b.URL = strings.TrimSpace(r.PostForm.Get("url"))
 		b.Title = strings.Join(strings.Fields(r.PostForm.Get("title")), " ")
 		b.Public = r.PostForm.Get("public") == "yes"
-		if !validBookmarkURL(b.URL) || (b.Title != "" && !validText(b.Title, 120)) {
+		address, ok := normalizeBookmarkURL(b.URL)
+		if !ok || (b.Title != "" && !validText(b.Title, 120)) {
 			a.renderLinks(w, r, u, http.StatusBadRequest, invalid, b)
 			return
 		}
+		b.URL = address
 		if b.ID == 0 {
 			err = a.store.AddBookmark(r.Context(), u.ID, b)
 		} else {
@@ -78,14 +80,29 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 }
 
 // Bookmarks are ordinary links, not embeds. Cave never fetches their URLs.
-func validBookmarkURL(raw string) bool {
-	if len(raw) > 2048 || !utf8.ValidString(raw) || strings.ContainsRune(raw, '\\') || strings.ContainsFunc(raw, func(r rune) bool {
+func normalizeBookmarkURL(raw string) (string, bool) {
+	const maxBytes = 2048
+	if len(raw) > maxBytes || !utf8.ValidString(raw) || strings.ContainsRune(raw, '\\') || strings.ContainsFunc(raw, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) {
-		return false
+		return "", false
 	}
 	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme == "" {
+		raw = "https://" + raw
+		u, err = url.Parse(raw)
+		// Infer HTTPS for a bare domain, not for relative paths or single words.
+		if err != nil || !strings.Contains(strings.TrimSuffix(u.Hostname(), "."), ".") {
+			return "", false
+		}
+	}
+	if len(raw) > maxBytes || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
+		return "", false
+	}
+	return raw, true
 }
 
 // BookmarkForm keeps the stored link as the destination while showing an attempted edit.

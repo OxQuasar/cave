@@ -12,6 +12,28 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
+func TestNormalizeBookmarkURL(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"google.com", "https://google.com"},
+		{"example.com/path?q=https://example.org", "https://example.com/path?q=https://example.org"},
+		{"http://example.com:8080/path", "http://example.com:8080/path"},
+		{"https://example.com", "https://example.com"},
+		{"javascript:alert(1)", ""},
+		{"mailto:hello@example.com", ""},
+		{"ftp://example.com", ""},
+		{"/example.com", ""},
+		{"//example.com", ""},
+		{"example.com@other.example", ""},
+		{"example.com/a b", ""},
+		{"example.com/" + strings.Repeat("x", 2030), ""},
+	} {
+		got, ok := normalizeBookmarkURL(tc.input)
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("normalizeBookmarkURL(%q) = %q, %t; want %q", tc.input, got, ok, tc.want)
+		}
+	}
+}
+
 func TestBookmarksPrivacyPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	login := func(email string) (store.User, string) {
@@ -54,7 +76,7 @@ func TestBookmarksPrivacyPostgreSQL(t *testing.T) {
 	}
 	profile := "/members/" + owner.ID
 	const secret = "https://example.test/private-bookmark"
-	form := url.Values{"url": {secret}}
+	form := url.Values{"url": {strings.TrimPrefix(secret, "https://")}}
 	request("GET", personalLinksPath, "", nil, 303)
 	request("POST", personalLinksPath, "", form, 401)
 	request("POST", personalLinksPath, cookie, url.Values{"url": {"javascript:alert(1)"}}, 400)

@@ -32,7 +32,7 @@
 {{template "foot" .}}{{end}}
 
 {{define "bookmarkFields"}}
-  <label>{{.Lang.T "URL" "网址"}} <input type="url" name="url" placeholder="https://…" maxlength="2048" value="{{with .Data}}{{.URL}}{{end}}" required></label>
+  <label>{{.Lang.T "URL" "网址"}} <input type="text" name="url" inputmode="url" autocomplete="url" placeholder="example.com" maxlength="2048" value="{{with .Data}}{{.URL}}{{end}}" required></label>
   <label>{{.Lang.T "Title (optional)" "标题（可选）"}} <input name="title" maxlength="120" value="{{with .Data}}{{.Title}}{{end}}"></label>
   <label class="checkbox"><input type="checkbox" name="public" value="yes" {{if and .Data .Data.Public}}checked{{end}}> {{.Lang.T "Show on my public profile" "在我的公开资料上显示"}}</label>
 {{end}}
