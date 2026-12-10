@@ -1,8 +1,5 @@
 {{define "head"}}
 {{- $manual := or (not .PersonalTab) (eq .Screen "personal" "personalLinks" "personalSettings" "accountSettings") -}}
-{{- if eq .Screen "board" "proposals" "review" -}}
-  {{- $manual = ne .Data.Page.Slug "hacker-house" -}}
-{{- end -}}
 {{- $publishedHome := and (eq .Screen "memberProfile") .Data.Frame.URL -}}
 <!doctype html>
 <html lang="{{.Lang.T "en" "zh-CN"}}"{{if $manual}} class="manual-page"{{end}}>

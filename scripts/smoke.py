@@ -733,7 +733,7 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     my_home = author.page(HOME_DRAFT)
     check(my_home.link("Settings") == settings, "My Home is missing the alias settings tab")
     check(author.page(settings).attrs("html", **{"class": "manual-page"}), "personal settings should use the manual theme")
-    check(not admin.page(BOARD).attrs("html", **{"class": "manual-page"}), "Hacker House board should keep its existing theme")
+    check(admin.page(BOARD).attrs("html", **{"class": "manual-page"}), "Hacker House should use the manual theme")
     check(my_home.attrs("html", **{"class": "manual-page"}) and my_home.attrs("iframe", **{"data-draft-frame": None}),
           "personal editing should use the manual theme and a draft preview")
     check(author.page(BOARD + "?view=draft").attrs("iframe", **{"data-draft-frame": None}), "community draft frame is missing")
