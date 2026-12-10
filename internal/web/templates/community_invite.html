@@ -1,0 +1,22 @@
+{{define "communityInvite"}}{{template "head" .}}
+  <p><a href="{{.Data.Path}}?panel=admin"><span aria-hidden="true">← </span>{{.Data.Title}} · {{.Lang.T "Admin" "管理"}}</a></p>
+  <h1>{{.Lang.T "Add user" "添加成员"}}</h1>
+  <p>{{.Lang.T "Invite a Cave member by alias. They’ll join only if they accept in Notifications." "按昵称邀请 Cave 成员。他们在通知中接受邀请后才会加入。"}}</p>
+  {{if .Data.Sent}}<p class="notice" role="status">{{.Lang.T "Invitation sent." "邀请已发送。"}}</p>{{end}}
+  <form class="actions" method="get" action="{{.Data.Path}}/invite">
+    <label>{{.Lang.T "Alias" "昵称"}} <input type="search" name="q" maxlength="64" value="{{.Data.Query}}" required></label>
+    <button type="submit">{{.Lang.T "Search" "搜索"}}</button>
+  </form>
+  {{if .Data.Query}}
+    <ul class="plain-list index-list" role="list">
+      {{range .Data.Matches}}
+        <li><a href="/members/{{.ID}}">{{.DisplayAlias}}</a>
+          <form class="roster-admin-action" method="post" action="{{$.Data.Path}}/invite">
+            <input type="hidden" name="user_id" value="{{.ID}}">
+            <button type="submit" aria-label="{{printf ($.Lang.T "Invite %s" "邀请 %s") .DisplayAlias}}">{{$.Lang.T "Send invite" "发送邀请"}}</button>
+          </form>
+        </li>
+      {{else}}<li>{{.Lang.T "No eligible members match that alias." "没有符合条件且昵称匹配的成员。"}}</li>{{end}}
+    </ul>
+  {{end}}
+{{template "foot" .}}{{end}}

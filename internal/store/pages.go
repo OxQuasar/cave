@@ -13,7 +13,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, '')`
+const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -22,7 +22,7 @@ func scanPage(row scanner) (Page, error) {
 }
 
 func (p *Page) columns() []any {
-	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID}
+	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {

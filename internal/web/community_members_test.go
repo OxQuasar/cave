@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -155,4 +156,75 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	checkBody(public, true, "Roster Owner", `class="index-role">Creator admin</span>`)
 	rosterData("hacker-house", "Roster Visitor", false)
 	rosterData("hacker-house", "Roster Owner", true)
+
+	// Closing self-join changes neither the public roster nor the existing membership.
+	redirect(change(member, "join", http.StatusSeeOther), anchor)
+	policy, invitePath := path+"/membership", path+"/invite"
+	checkBody(request(path+"?panel=admin", admin, nil, http.StatusOK), true,
+		`name="open_join" value="yes" checked`, `href="`+invitePath+`">Add user`)
+	request(policy, member, url.Values{}, http.StatusForbidden)
+	request(policy, admin, url.Values{"open_join": {"invalid"}}, http.StatusBadRequest)
+	redirect(request(policy, admin, url.Values{}, http.StatusSeeOther), path+"?membership=saved&panel=admin")
+	checkBody(request(roster, nil, nil, http.StatusOK), true, "invite-only", "Roster Visitor")
+	redirect(change(member, "leave", http.StatusSeeOther), anchor)
+	checkBody(request(roster, member, nil, http.StatusOK), false, `value="join"`)
+	change(member, "join", http.StatusForbidden)
+
+	invitePage := invitePath + "?q=Roster+Visitor"
+	request(invitePage, member, nil, http.StatusForbidden)
+	request(invitePage, nil, nil, http.StatusSeeOther)
+	results := request(invitePage, admin, nil, http.StatusOK)
+	match := regexp.MustCompile(`name="user_id" value="([a-f0-9-]+)"`).FindStringSubmatch(results.Body.String())
+	if len(match) != 2 {
+		t.Fatal("invite search did not find an eligible user by alias")
+	}
+	checkBody(results, false, otherMail)
+	invite := url.Values{"user_id": {match[1]}}
+	request(invitePath, member, invite, http.StatusForbidden)
+	redirect(request(invitePath, admin, invite, http.StatusSeeOther), invitePath+"?sent=yes")
+	request(invitePath, admin, invite, http.StatusConflict)
+	checkBody(request(invitePage, admin, nil, http.StatusOK), false, `name="user_id"`)
+	checkBody(request(roster, nil, nil, http.StatusOK), false, "Roster Visitor")
+	change(member, "join", http.StatusForbidden) // An invitation doesn't bypass the roster POST.
+
+	noticePattern := regexp.MustCompile(`action="(/notifications/[0-9]+)"`)
+	findInvite := func() string {
+		t.Helper()
+		body := request(notificationsPath, member, nil, http.StatusOK)
+		checkBody(body, true, "invited you to join", "Notifications (1)", `value="accept"`, `value="decline"`)
+		m := noticePattern.FindStringSubmatch(body.Body.String())
+		if len(m) != 2 {
+			t.Fatal("missing action for pending community invitation")
+		}
+		return m[1]
+	}
+	answerPath := findInvite()
+	if findInvite() != answerPath {
+		t.Fatal("opening Notifications dismissed the pending invite")
+	}
+	checkBody(request(notificationsPath, admin, nil, http.StatusOK), false, "invited you to join", "Notifications (")
+	accept, decline := url.Values{"action": {"accept"}}, url.Values{"action": {"decline"}}
+	request(answerPath, admin, accept, http.StatusNotFound)
+	request(answerPath, nil, accept, http.StatusUnauthorized)
+	request(answerPath, member, decline, http.StatusSeeOther)
+	request(answerPath, member, accept, http.StatusConflict)
+	checkBody(request(roster, nil, nil, http.StatusOK), false, "Roster Visitor")
+	checkBody(request(notificationsPath, member, nil, http.StatusOK), true, "You declined this invitation.")
+	checkBody(request(notificationsPath, member, nil, http.StatusOK), false, "Notifications (")
+	request(invitePath, admin, invite, http.StatusSeeOther)
+	if nextInvite := findInvite(); nextInvite == answerPath {
+		t.Fatal("reinviting after decline reused the old record")
+	} else {
+		request(nextInvite, member, accept, http.StatusSeeOther)
+	}
+	checkBody(request(notificationsPath, member, nil, http.StatusOK), true, "You accepted this invitation.")
+	checkBody(request(notificationsPath, member, nil, http.StatusOK), false, "Notifications (")
+	checkBody(request(roster, member, nil, http.StatusOK), true, `value="leave"`, "Roster Visitor")
+	checkBody(request(roster, member, nil, http.StatusOK), false, `value="grant"`)
+	rosterData("hacker-house", "Roster Visitor", true)
+	rosterData("other-community", "Roster Visitor", false)
+	request(invitePath, admin, invite, http.StatusConflict)
+	redirect(change(member, "leave", http.StatusSeeOther), anchor)
+	request(policy, admin, url.Values{"open_join": {"yes"}}, http.StatusSeeOther)
+	redirect(change(member, "join", http.StatusSeeOther), anchor)
 }

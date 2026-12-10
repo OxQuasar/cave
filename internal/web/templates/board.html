@@ -58,6 +58,13 @@
           {{end}}
         </ul>
         {{if .Data.Deletion}}<p class="notice">{{.Lang.T "Admin changes are paused during community deletion." "社区删除流程进行期间，暂停更改管理员。"}}</p>{{else}}<p><a href="{{$path}}/members">{{.Lang.T "Add an admin from the Members roster" "从成员名单添加管理员"}}</a></p>{{end}}
+        <h3>{{.Lang.T "Membership" "社区成员资格"}}</h3>
+        {{if .Data.MembershipSaved}}<p role="status" class="notice">{{.Lang.T "Membership settings saved." "成员设置已保存。"}}</p>{{end}}
+        <form class="board-form" data-chat-return method="post" action="{{$path}}/membership{{if $editing}}?view=draft&amp;thread={{.Data.Editor.Active.ID}}{{end}}">
+          <label><span><input type="checkbox" name="open_join" value="yes"{{if .Data.Page.OpenJoin}} checked{{end}}> {{.Lang.T "Allow anyone to join" "允许所有成员自行加入"}}</span></label>
+          <p>{{.Lang.T "Turn this off to disable self-join. The page stays public." "关闭后，成员无法自行加入，页面仍然公开。"}}</p>
+          <div class="actions"><button type="submit">{{.Lang.T "Save membership settings" "保存成员设置"}}</button> <a href="{{$path}}/invite">{{.Lang.T "Add user" "添加成员"}}</a></div>
+        </form>
         {{if .Data.AboutSaved}}<p role="status" class="notice">{{.Lang.T "Description saved." "简介已保存。"}}</p>{{end}}
         <form class="board-form" data-chat-return method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}{{if $editing}}&amp;view=draft{{end}}">
           <label>{{.Lang.T "About" "简介"}}

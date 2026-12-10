@@ -105,19 +105,31 @@ func (a *app) notifications(w http.ResponseWriter, r *http.Request, u store.User
 	a.render(w, r, http.StatusOK, "notifications", view{Title: "Notifications", User: u, Data: list})
 }
 
-// answerNotification records an earlier admin's stay-or-step-down choice.
+// answerNotification records a decision on an actionable notice.
 func (a *app) answerNotification(w http.ResponseWriter, r *http.Request, u store.User) {
 	lang := requestLanguage(r)
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	action := ""
-	if err == nil && readForm(w, r) {
+	if err == nil && id > 0 && readForm(w, r) && len(r.PostForm["action"]) == 1 {
 		action = r.PostForm.Get("action")
 	}
-	if action != "stay" && action != "leave" {
+	back := notificationsPath + "#n-" + strconv.FormatInt(id, 10)
+	switch action {
+	case "accept", "decline":
+		err := a.store.AnswerCommunityInvite(r.Context(), id, u.ID, action == "accept")
+		if errors.Is(err, store.ErrConflict) {
+			a.problem(w, r, http.StatusConflict, u, lang.T("You already answered this invitation.", "你已回复此邀请。"), back)
+		} else if err != nil {
+			a.fail(w, r, u, err, back)
+		} else {
+			http.Redirect(w, r, back, http.StatusSeeOther)
+		}
+		return
+	case "stay", "leave":
+	default:
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid notification form.", "通知表单无效。"), notificationsPath)
 		return
 	}
-	back := notificationsPath + "#n-" + strconv.FormatInt(id, 10)
 	err = a.store.AnswerHandover(r.Context(), id, u.ID, action == "stay")
 	if errors.Is(err, store.ErrAdminChangesPaused) {
 		a.adminChangesPaused(w, r, u, back)

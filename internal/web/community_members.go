@@ -103,7 +103,10 @@ func (a *app) changeCommunityMembership(w http.ResponseWriter, r *http.Request, 
 		a.invalidCommunityMembership(w, r, u, back)
 		return
 	}
-	if err := a.store.SetCommunityMembership(r.Context(), p.ID, u.ID, action == "join"); err != nil {
+	if err := a.store.SetCommunityMembership(r.Context(), p.ID, u.ID, action == "join"); errors.Is(err, store.ErrInviteOnly) {
+		a.problem(w, r, http.StatusForbidden, u, requestLanguage(r).T("This community is invite-only. If you have an invitation, accept it in Notifications.", "此社区仅限受邀加入。如已收到邀请，请在通知中接受。"), back)
+		return
+	} else if err != nil {
 		a.fail(w, r, u, err, back)
 		return
 	}

@@ -4,6 +4,8 @@
   <section id="community-membership" aria-label="{{.Lang.T "Membership" "社区成员资格"}}" tabindex="-1">
     {{if .Data.Admin}}
       <p>{{.Lang.T "You’re listed automatically as a community admin." "你是社区管理员，已自动列入成员名单。"}}</p>
+    {{else if and (not .Data.Joined) (not .Data.Page.OpenJoin)}}
+      <p>{{.Lang.T "This community is invite-only." "此社区仅限受邀加入。"}}{{if .User.Approved}} {{.Lang.T "If you have an invitation, accept it in" "如已收到邀请，请前往"}} <a href="/notifications">{{.Lang.T "Notifications" "通知"}}</a>{{.Lang.T "." "接受。"}}{{end}}</p>
     {{else if .User.Approved}}
       <form method="post" action="{{.Data.Path}}/members">
         {{if .Data.Joined}}

@@ -35,7 +35,7 @@ type Deletion struct {
 // CanVolunteer reports whether the viewer may step up as admin, or withdraw.
 func (d Deletion) CanVolunteer() bool { return d.Status == "open" && d.Member && !d.Admin }
 
-// Notification is one notice to a member; Response records a handover answer.
+// Notification is one notice to a member; Response records their decision, if any.
 type Notification struct {
 	ID        int64
 	Kind      string
@@ -44,6 +44,7 @@ type Notification struct {
 	CreatedAt time.Time
 	Unread    bool
 	Deletion  Deletion
+	Community Page // Set for invitations; only slug, title and kind are needed.
 }
 
 // $1 is the viewer's user ID, or "" for a signed-out visitor.
@@ -292,17 +293,26 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 			n          Notification
 			deletionID string
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT n.id, n.kind, coalesce(n.actor_id::text, ''), coalesce(ac.alias, ''), coalesce(n.response, ''),
-			n.created_at, n.id > u.notifications_seen, coalesce(n.deletion_id::text, '')
-			FROM users u JOIN notifications n ON n.user_id = u.id OR (n.user_id IS NULL AND u.approved)
-			LEFT JOIN users ac ON ac.id = n.actor_id
-			WHERE u.id = $1 ORDER BY n.id DESC LIMIT 50`, userID)
+		// Always include open invitations, even after more than 50 newer notices.
+		rows, err := tx.QueryContext(ctx, `WITH recent AS (
+			SELECT id FROM notifications WHERE user_id = $1 OR user_id IS NULL ORDER BY id DESC LIMIT 50
+		), pending AS (
+			SELECT n.id FROM notifications n JOIN pages p ON p.id = n.community_id AND p.kind = 'shared'
+			WHERE n.user_id = $1 AND n.kind = 'community-invite' AND n.response IS NULL
+		), displayed AS (SELECT id FROM recent UNION SELECT id FROM pending)
+		SELECT n.id, n.kind, coalesce(n.actor_id::text, ''), coalesce(ac.alias, ''), coalesce(n.response, ''),
+			n.created_at, n.id > u.notifications_seen, coalesce(n.deletion_id::text, ''),
+			coalesce(p.slug, ''), coalesce(p.title, ''), coalesce(p.kind, '')
+		FROM displayed d JOIN notifications n ON n.id = d.id JOIN users u ON u.id = $1 AND u.approved
+		LEFT JOIN users ac ON ac.id = n.actor_id LEFT JOIN pages p ON p.id = n.community_id
+		ORDER BY (n.id IN (SELECT id FROM pending)) DESC, n.id DESC`, userID)
 		if err != nil {
 			return nil, lookupError(err)
 		}
 		found, err := collect(rows, func(sc scanner) (row, error) {
 			var r row
-			err := sc.Scan(&r.n.ID, &r.n.Kind, &r.n.Actor.ID, &r.n.Actor.Alias, &r.n.Response, &r.n.CreatedAt, &r.n.Unread, &r.deletionID)
+			err := sc.Scan(&r.n.ID, &r.n.Kind, &r.n.Actor.ID, &r.n.Actor.Alias, &r.n.Response, &r.n.CreatedAt, &r.n.Unread,
+				&r.deletionID, &r.n.Community.Slug, &r.n.Community.Title, &r.n.Community.Kind)
 			r.n.CreatedAt = r.n.CreatedAt.UTC()
 			return r, err
 		})
@@ -318,8 +328,12 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 				}
 			}
 		}
-		if len(list) > 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE users SET notifications_seen = greatest(notifications_seen, $2) WHERE id = $1`, userID, list[0].ID); err != nil {
+		var latest int64
+		for _, notice := range list {
+			latest = max(latest, notice.ID)
+		}
+		if latest > 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET notifications_seen = greatest(notifications_seen, $2) WHERE id = $1`, userID, latest); err != nil {
 				return nil, err
 			}
 		}
@@ -328,20 +342,22 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 }
 
 type NotificationCounts struct {
-	Unread, PendingEntries int
+	Unread, PendingEntries, PendingInvites int
 }
 
-// CountNotifications keeps unread notices separate from entry requests, which
-// stay actionable until reviewed and are visible only to root admins.
+// CountNotifications separates unread notices from invitations and entry
+// requests, which stay in the badge until resolved.
 func (s *Store) CountNotifications(ctx context.Context, userID string) (NotificationCounts, error) {
 	var counts NotificationCounts
 	err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM notifications n WHERE n.id > u.notifications_seen
-			AND (n.user_id = u.id OR n.user_id IS NULL)),
+			AND (n.user_id = u.id OR n.user_id IS NULL) AND n.kind <> 'community-invite'),
 		CASE WHEN EXISTS (SELECT 1 FROM root_admin_emails r WHERE r.email = u.email)
 			THEN (SELECT count(*) FROM entry_applications WHERE status = 'pending' AND mail_sent_at IS NULL)
-			ELSE 0 END
-		FROM users u WHERE u.id = $1 AND u.approved AND NOT u.suspended`, userID).Scan(&counts.Unread, &counts.PendingEntries)
+			ELSE 0 END,
+		(SELECT count(*) FROM notifications n JOIN pages p ON p.id = n.community_id AND p.kind = 'shared'
+			WHERE n.user_id = u.id AND n.kind = 'community-invite' AND n.response IS NULL)
+		FROM users u WHERE u.id = $1 AND u.approved AND NOT u.suspended`, userID).Scan(&counts.Unread, &counts.PendingEntries, &counts.PendingInvites)
 	return counts, lookupError(err)
 }
 

@@ -77,7 +77,7 @@ type view struct {
 	Message              string
 	Back                 string
 	PersonalTab          string
-	NotificationCount    int  // Unread notices plus pending entries, for the header.
+	NotificationCount    int  // Unread notices and pending actions, for the header.
 	PendingEntries       int  // Entry requests awaiting review, visible only to root admins.
 	ExternalApps         bool // The page hosts a Cave preview with app launchers.
 	Data                 any
@@ -135,6 +135,9 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/members", a.route(true, a.changeCommunityMembership))
 	mux.HandleFunc("POST /shared/{slug}/admins/{userID}", a.route(true, a.changeCommunityAdmin))
 	mux.HandleFunc("GET /shared/{slug}/join", a.route(false, a.communityJoin))
+	mux.HandleFunc("POST /shared/{slug}/membership", a.route(true, a.saveCommunityOpenJoin))
+	mux.HandleFunc("GET /shared/{slug}/invite", a.route(true, a.communityInviteForm))
+	mux.HandleFunc("POST /shared/{slug}/invite", a.route(true, a.inviteCommunityMember))
 	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
 	for _, c := range []struct {
 		path string
@@ -361,7 +364,7 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		if err != nil {
 			a.config.Log.Error("count notifications", "error", err)
 		} else {
-			v.NotificationCount = counts.Unread + counts.PendingEntries
+			v.NotificationCount = counts.Unread + counts.PendingEntries + counts.PendingInvites
 			v.PendingEntries = counts.PendingEntries
 		}
 	}

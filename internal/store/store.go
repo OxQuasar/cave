@@ -35,7 +35,10 @@ func (p Profile) DisplayAlias() string {
 	return "member-" + p.ID[:min(len(p.ID), 12)]
 }
 
-type Page struct{ ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string }
+type Page struct {
+	ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string
+	OpenJoin                                                              bool
+}
 
 func (p Page) HasProjectBoard() bool { return p.Kind == "shared" && p.Slug != ForumSlug }
 

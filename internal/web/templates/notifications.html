@@ -20,7 +20,18 @@
 {{template "foot" .}}{{end}}
 
 {{define "notice"}}{{$n := .Data}}{{$d := $n.Deletion}}
-  {{if eq $n.Kind "deletion-proposed"}}
+  {{if eq $n.Kind "community-invite"}}
+    <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "invited you to join" "邀请你加入"}} {{if $n.Community.HasProjectBoard}}<a href="/shared/{{$n.Community.Slug}}">{{$n.Community.Title}}</a>{{else}}<strong>{{$n.Community.Title}}</strong>{{end}}{{.Lang.T "." "。"}}</p>
+    {{if eq $n.Response "accepted"}}<p>{{.Lang.T "You accepted this invitation." "你已接受此邀请。"}}</p>
+    {{else if eq $n.Response "declined"}}<p>{{.Lang.T "You declined this invitation." "你已拒绝此邀请。"}}</p>
+    {{else if $n.Community.HasProjectBoard}}
+      <form class="actions" method="post" action="/notifications/{{$n.ID}}">
+        <button type="submit" name="action" value="accept">{{.Lang.T "Accept" "接受"}}</button>
+        <button type="submit" class="secondary" name="action" value="decline">{{.Lang.T "Decline" "拒绝"}}</button>
+      </form>
+    {{else}}<p>{{.Lang.T "This community is no longer available." "此社区已不可用。"}}</p>
+    {{end}}
+  {{else if eq $n.Kind "deletion-proposed"}}
     <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "proposed deleting" "提议删除"}} {{template "communityName" $d}}{{.Lang.T ". Every admin must agree before members are asked to step up." "。所有管理员同意后，才会请成员站出来接任管理员。"}}</p>
     {{template "deletionState" (pair .Lang $d)}}
     {{template "deletionActions" (deletionForm .Lang $d "notifications")}}

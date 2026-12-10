@@ -24,19 +24,20 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page          store.Page
-	Admin         bool // Can approve proposals, edit About, propose deletion.
-	Admins        []store.Profile
-	Editing       bool // An approved member is previewing their draft.
-	PublishedOnly bool // Honor old links to the visitor view without admin controls.
-	LiveURL       string
-	Path          string
-	Editor        editorView
-	Settings      settingsView
-	Proposals     []store.Proposal
-	OpenPanel     string
-	AboutSaved    bool
-	Deletion      *store.Deletion // The community's deletion in voting or open, if any.
+	Page            store.Page
+	Admin           bool // Can approve proposals, edit About, propose deletion.
+	Admins          []store.Profile
+	Editing         bool // An approved member is previewing their draft.
+	PublishedOnly   bool // Honor old links to the visitor view without admin controls.
+	LiveURL         string
+	Path            string
+	Editor          editorView
+	Settings        settingsView
+	Proposals       []store.Proposal
+	OpenPanel       string
+	AboutSaved      bool
+	MembershipSaved bool
+	Deletion        *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -179,6 +180,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 				return
 			}
 			v.AboutSaved = r.URL.Query().Get("about") == "saved"
+			v.MembershipSaved = r.URL.Query().Get("membership") == "saved"
 		}
 	}
 	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, viewerID); err == nil {
