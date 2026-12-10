@@ -1,14 +1,20 @@
 {{define "notifications"}}{{template "head" .}}
   <h1>{{.Lang.T "Notifications" "通知"}}</h1>
-  <p>{{.Lang.T "Notices for every member, and for the communities you help run. Opening this page marks them read." "面向所有成员的通知，以及你参与管理的社区的通知。打开此页面即标记为已读。"}}</p>
   <div class="notification-list">
+    {{if .PendingEntries}}
+      <article class="notification">
+        <p><a href="/admin/entry">{{if eq .PendingEntries 1}}{{.Lang.T "1 entry request awaiting review" "1 份加入申请待审核"}}{{else}}{{printf (.Lang.T "%d entry requests awaiting review" "%d 份加入申请待审核") .PendingEntries}}{{end}}</a></p>
+        <p>{{.Lang.T "Entry requests stay here until approved or declined." "加入申请在批准或拒绝后才会从这里移除。"}}</p>
+      </article>
+    {{end}}
+    <p>{{.Lang.T "Opening this page marks your regular notices read." "打开此页面即将普通通知标记为已读。"}}</p>
     {{range .Data}}
       <article id="n-{{.ID}}" class="notification{{if .Unread}} unread{{end}}">
         <p class="notification-meta"><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z"}}">{{utc .CreatedAt}}</time>{{if .Unread}} · <strong>{{$.Lang.T "New" "新"}}</strong>{{end}}</p>
         {{template "notice" (pair $.Lang .)}}
       </article>
     {{else}}
-      <p>{{.Lang.T "No notifications yet." "暂无通知。"}}</p>
+      {{if not .PendingEntries}}<p>{{.Lang.T "No notifications yet." "暂无通知。"}}</p>{{end}}
     {{end}}
   </div>
 {{template "foot" .}}{{end}}

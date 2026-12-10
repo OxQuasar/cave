@@ -327,12 +327,22 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 	})
 }
 
-// UnreadNotifications counts a member's notifications since they last looked.
-func (s *Store) UnreadNotifications(ctx context.Context, userID string) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users u JOIN notifications n
-		ON (n.user_id = u.id OR (n.user_id IS NULL AND u.approved)) AND n.id > u.notifications_seen WHERE u.id = $1`, userID).Scan(&n)
-	return n, lookupError(err)
+type NotificationCounts struct {
+	Unread, PendingEntries int
+}
+
+// CountNotifications keeps unread notices separate from entry requests, which
+// stay actionable until reviewed and are visible only to root admins.
+func (s *Store) CountNotifications(ctx context.Context, userID string) (NotificationCounts, error) {
+	var counts NotificationCounts
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM notifications n WHERE n.id > u.notifications_seen
+			AND (n.user_id = u.id OR n.user_id IS NULL)),
+		CASE WHEN EXISTS (SELECT 1 FROM root_admin_emails r WHERE r.email = u.email)
+			THEN (SELECT count(*) FROM entry_applications WHERE status = 'pending' AND mail_sent_at IS NULL)
+			ELSE 0 END
+		FROM users u WHERE u.id = $1 AND u.approved AND NOT u.suspended`, userID).Scan(&counts.Unread, &counts.PendingEntries)
+	return counts, lookupError(err)
 }
 
 // lockDeletion locks the deletion's page, then the deletion. Every deletion

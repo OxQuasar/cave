@@ -77,7 +77,8 @@ type view struct {
 	Message              string
 	Back                 string
 	PersonalTab          string
-	Unread               int  // The member's unread notifications, for the header.
+	NotificationCount    int  // Unread notices plus pending entries, for the header.
+	PendingEntries       int  // Entry requests awaiting review, visible only to root admins.
 	ExternalApps         bool // The page hosts a Cave preview with app launchers.
 	Data                 any
 }
@@ -356,11 +357,13 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 	}
 	v.Message = v.Lang.Message(v.Message)
 	if v.User.Approved {
-		n, err := a.store.UnreadNotifications(r.Context(), v.User.ID)
+		counts, err := a.store.CountNotifications(r.Context(), v.User.ID)
 		if err != nil {
-			a.config.Log.Error("count unread notifications", "error", err)
+			a.config.Log.Error("count notifications", "error", err)
+		} else {
+			v.NotificationCount = counts.Unread + counts.PendingEntries
+			v.PendingEntries = counts.PendingEntries
 		}
-		v.Unread = n
 	}
 	w.Header().Set("Content-Language", string(v.Lang))
 	var buf bytes.Buffer
