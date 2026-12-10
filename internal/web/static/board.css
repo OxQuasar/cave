@@ -39,6 +39,15 @@
 .board-form p { margin: 0; color: var(--muted); font-size: .94rem; }
 
 .review-main { width: min(calc(100% - 2 * var(--gutter)), 94rem); }
+.merge-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-block: 1rem; }
+.merge-sources .preview, [data-merge-result] .preview { height: max(23rem, 65dvh); }
+.merge-sources h2, [data-merge-result] h2 { margin-block: .5rem; }
+.merge-file { min-width: 0; border: 1px solid var(--border); overflow-wrap: anywhere; }
+[data-merge-chat-status] { margin-block: .35rem; }
+.merge-chat [data-chat-path] { overflow-wrap: anywhere; }
+[data-merge-result] { margin-block: 1rem; }
+[data-merge-result] > p { margin-block: .5rem; }
+@media (max-width: 45rem) { .merge-sources { grid-template-columns: minmax(0, 1fr); } }
 .proposal-preview, .proposal-diff, .proposal-discussion { margin-block: 1.2rem; min-width: 0; }
 .proposal-preview > header { justify-content: space-between; margin-bottom: .55rem; }
 .proposal-preview .preview { height: max(26rem, 82dvh); }

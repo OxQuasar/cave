@@ -1,42 +1,69 @@
 {{define "rebase"}}{{template "head" .}}
-  <h1>{{.Lang.T "Rebase draft" "草稿变基"}}</h1>
-  <p>{{.Lang.T "Cave will keep non-overlapping changes from both versions. Resolve these files, then save a new private draft. Nothing will be published." "Cave 会保留两边不冲突的修改。解决以下文件冲突后，保存新的私有草稿。不会发布任何内容。"}}</p>
-  {{with .Data.Notice}}<p class="warning" role="alert">{{.}}</p>{{end}}
   {{$v := .Data}}
+  <h1>{{.Lang.T "Rebase draft" "草稿变基"}}</h1>
+  <p>{{.Lang.T "Compare your draft with the latest published page. Cave keeps edits that don’t overlap. Review the combined page before saving it privately." "对比你的草稿和最新发布页面。Cave 会保留两边不冲突的修改。请在保存私有草稿前预览合并结果。"}}</p>
+  <div class="merge-sources">
+    <section><h2>{{.Lang.T "Your draft" "你的草稿"}}</h2>{{template "pageDocument" (pair .Lang $v.DraftFrame)}}</section>
+    <section><h2>{{.Lang.T "Latest published" "最新发布版本"}}</h2>{{template "pageDocument" (pair .Lang $v.LiveFrame)}}</section>
+  </div>
+  {{with $v.Notice}}<p class="warning" role="alert">{{.}}</p>{{end}}
   <form class="stack" method="post" action="{{$v.Action}}" data-rebase-form data-ai-selection="{{$v.Selection}}"
-        data-ai-wait="{{.Lang.T "Asking AI…" "正在请求 AI…"}}" data-ai-done="{{.Lang.T "Suggestion ready. Review and edit it before saving." "建议已生成。保存前请检查并编辑。"}}"
-        data-ai-error="{{.Lang.T "Could not get an AI suggestion. Your draft is unchanged." "未能获取 AI 建议。草稿未更改。"}}"
-        data-ai-changed="{{.Lang.T "You changed this resolution while AI was working, so your edits were kept." "AI 处理期间你更改了解决方案，已保留你的修改。"}}">
+        data-error="{{.Lang.T "Could not complete the request. Your draft is unchanged." "请求未完成。草稿未更改。"}}"
+        data-changed="{{.Lang.T "The page or your draft changed. Return to your draft and start rebase again." "线上页面或草稿已变更。请返回草稿重新变基。"}}"
+        data-updated="{{.Lang.T "Choices changed. Preview again before saving." "合并选项已变更。请重新预览后再保存。"}}">
     <input type="hidden" name="base_id" value="{{$v.Draft.BaseID}}">
     <input type="hidden" name="head_id" value="{{$v.Draft.HeadID}}">
     <input type="hidden" name="live_id" value="{{$v.Plan.LiveID}}">
     <input type="hidden" name="thread_id" value="{{$v.ThreadID}}">
+    <input type="hidden" name="receipt" value="{{$v.Receipt}}">
     {{range $v.Choices}}
-      <fieldset class="stack merge-file">
+      <fieldset class="stack merge-file" data-merge-file="{{.Number}}" data-path="{{.Path}}">
         <legend><code>{{.Path}}</code></legend>
-        <div class="merge-sources">
-          <div><strong>{{$.Lang.T "Your draft" "你的草稿"}}</strong>{{if .Draft.Exists}}<pre>{{.Draft.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</div>
-          <div><strong>{{$.Lang.T "Latest live" "最新线上版本"}}</strong>{{if .Live.Exists}}<pre>{{.Live.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</div>
+        <div class="actions">
+          <label class="checkbox"><input type="radio" name="choice-{{.Number}}" value="draft" {{if eq .Choice "draft"}}checked{{end}} required> {{$.Lang.T "Keep my draft" "保留我的草稿"}}</label>
+          <label class="checkbox"><input type="radio" name="choice-{{.Number}}" value="live" {{if eq .Choice "live"}}checked{{end}}> {{$.Lang.T "Keep published version" "保留发布版本"}}</label>
+          <label class="checkbox" data-choice-ai {{if ne .Choice "edit"}}hidden{{end}}><input type="radio" name="choice-{{.Number}}" value="edit" {{if eq .Choice "edit"}}checked{{end}}> {{$.Lang.T "Use AI suggestion" "采用 AI 建议"}}</label>
+          {{if and $v.AI .CanSuggest}}<button type="button" class="secondary" data-merge-ai>{{$.Lang.T "Suggest with AI" "与 AI 讨论合并"}}</button>{{end}}
         </div>
-        <details><summary>{{$.Lang.T "Original base" "原始基础版本"}}</summary>{{if .Base.Exists}}<pre>{{.Base.Text}}</pre>{{else}}<p>{{$.Lang.T "File absent" "文件不存在"}}</p>{{end}}</details>
-        <label>{{$.Lang.T "Resolution" "解决方式"}}
-          <select name="choice-{{.Number}}" required>
-            <option value="">{{$.Lang.T "Choose…" "请选择…"}}</option>
-            <option value="draft"{{if eq .Choice "draft"}} selected{{end}}>{{$.Lang.T "Keep draft version" "保留草稿版本"}}</option>
-            <option value="live"{{if eq .Choice "live"}} selected{{end}}>{{$.Lang.T "Keep live version" "保留线上版本"}}</option>
-            <option value="edit"{{if eq .Choice "edit"}} selected{{end}}>{{$.Lang.T "Use edited source below" "使用下方编辑后的源码"}}</option>
-          </select>
-        </label>
-        {{if and $v.AI .CanSuggest}}<div><button type="button" class="secondary" data-merge-ai="{{.Number}}">{{$.Lang.T "Suggest with AI" "使用 AI 生成建议"}}</button> <span data-merge-status role="status"></span></div>{{end}}
-        <label>{{$.Lang.T "Edited source" "编辑后的源码"}} <textarea name="text-{{.Number}}" rows="8" spellcheck="false">{{.Text}}</textarea></label>
+        <input type="hidden" name="text-{{.Number}}" value="{{.Text}}">
       </fieldset>
     {{end}}
-    {{if $v.Choices}}
-      {{if $v.AI}}<p>{{.Lang.T "Asking AI sends the three versions of that file to your selected provider." "请求 AI 会将该文件的三个版本发送给所选模型服务。"}}</p>
-      {{else}}<p>{{.Lang.T "Connect an AI credential to get suggestions, or resolve the files manually." "连接 AI 凭据以获取建议，或手动解决文件冲突。"}}</p>{{end}}
-      <div><button type="submit" name="action" value="apply">{{.Lang.T "Save rebased draft" "保存变基后的草稿"}}</button></div>
-    {{end}}
+    {{if not $v.AI}}<p>{{.Lang.T "Connect an AI credential in AI settings to discuss the merge, or choose a version above." "请在 AI 设置中连接凭据以讨论合并，或在上方选择版本。"}}</p>{{end}}
+    <div class="actions">
+      {{if $v.DraftFrame.Available}}<button type="button" class="secondary" data-refresh-frames>{{.Lang.T "Refresh comparison" "刷新对比预览"}}</button>{{end}}
+      {{if $v.CanPreview}}<button type="submit" class="secondary" name="action" value="preview">{{.Lang.T "Preview combined page" "预览合并页面"}}</button>{{end}}
+      <button type="submit" name="action" value="apply" {{if and $v.CanPreview (not $v.ResultFrame.Available)}}disabled{{end}}>{{.Lang.T "Save rebased draft" "保存变基后的草稿"}}</button>
+    </div>
+    <p data-rebase-status role="status"></p>
   </form>
+  <section data-merge-result {{if not $v.ResultFrame.Available}}hidden{{end}}>
+    <h2>{{.Lang.T "Combined preview" "合并结果预览"}}</h2>
+    <p>{{.Lang.T "This is only a preview. Saving updates your private draft, not the published page." "这只是预览。保存仅更新你的私有草稿，不会改动公开页面。"}}</p>
+    <iframe class="preview" data-result-frame title="{{.Lang.T "Combined preview" "合并结果预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" {{with $v.ResultFrame.URL}}src="{{.}}"{{end}}></iframe>
+  </section>
   <p><a href="{{$v.Back}}">{{.Lang.T "Back to draft" "返回草稿"}}</a></p>
-  {{if $v.AI}}<script type="module" src="/static/draft-rebase.js"></script>{{end}}
+  {{if $v.AI}}
+    <details class="chat-dock merge-chat" data-merge-chat hidden data-you="{{.Lang.T "You" "你"}}" data-assistant="{{.Lang.T "Assistant" "助手"}}"
+      data-ready="{{.Lang.T "I have the original, your draft, and the published version of this conflict. Tell me what should stay, or ask me to suggest a merge." "我已获得此冲突的原始、草稿和已发布版本。你可以告诉我该保留什么，也可以让我直接建议如何合并。"}}"
+      data-example="{{.Lang.T "Explain the conflict and suggest a resolution that preserves both sides where possible." "解释这个冲突，并给出尽可能保留双方修改的解决方案。"}}"
+      data-wait="{{.Lang.T "Asking AI…" "正在请求 AI…"}}"
+      data-suggestion="{{.Lang.T "Suggestion selected. Preview the combined page when all conflicts are resolved." "已采用建议。解决全部冲突后可预览合并页面。"}}">
+      <summary><span>{{.Lang.T "Rebase chat" "变基对话"}}</span><span class="chat-dock-disclosure" aria-hidden="true"></span></summary>
+      <div class="chat-dock-content">
+        <strong data-chat-path></strong>
+        <p><small>{{.Lang.T "Only the selected file’s versions, file names, and this conversation are sent to your AI provider. This chat can’t save or publish." "只会将所选文件的版本、文件名和本次对话发送给 AI 服务。此对话不能保存或发布内容。"}}</small></p>
+        <div class="transcript" data-merge-transcript aria-live="polite"></div>
+        <p data-merge-chat-status role="status"></p>
+        <form class="stack chat-compose" data-merge-chat-form>
+          <label>{{.Lang.T "Message" "消息"}} <textarea name="prompt" rows="3" maxlength="4000" required></textarea></label>
+          <div class="actions">
+            <button type="submit">{{.Lang.T "Send" "发送"}}</button>
+            <button type="button" class="secondary" data-merge-example>{{.Lang.T "Suggest a merge" "建议如何合并"}}</button>
+            <button type="button" class="secondary" data-use-suggestion hidden>{{.Lang.T "Use suggestion" "采用建议"}}</button>
+          </div>
+        </form>
+      </div>
+    </details>
+  {{end}}
+  <script type="module" src="/static/draft-rebase.js"></script>
 {{template "foot" .}}{{end}}

@@ -19,12 +19,39 @@ var (
 type DraftMerge struct {
 	LiveID    string
 	Conflicts []draft.Conflict
+	Automatic []string // Paths changed without a conflict, relative to the old base.
+	Candidate *MergeCandidate
 }
 
-// RebaseDraft plans or applies a merge, checking the exact draft and live
-// revisions on every request. A plan never modifies the draft. Resolutions
-// from different versions are not accepted, even if the file paths match.
+// MergeCandidate is an unsaved snapshot. Image paths point to the exact
+// authorized revision from which the preview can read each upload.
+type MergeCandidate struct {
+	Files  map[string]string
+	Images map[string]string
+}
+
+type rebaseMode int
+
+const (
+	rebasePlan rebaseMode = iota
+	rebasePreview
+	rebaseApply
+)
+
+// RebaseDraft checks the exact draft and published revisions on every request.
 func (s *Store) RebaseDraft(ctx context.Context, expected Draft, liveID string, apply bool, resolutions map[string]draft.File) (DraftMerge, error) {
+	mode := rebasePlan
+	if apply {
+		mode = rebaseApply
+	}
+	return s.rebase(ctx, expected, liveID, mode, resolutions)
+}
+
+func (s *Store) PreviewRebase(ctx context.Context, expected Draft, liveID string, resolutions map[string]draft.File) (DraftMerge, error) {
+	return s.rebase(ctx, expected, liveID, rebasePreview, resolutions)
+}
+
+func (s *Store) rebase(ctx context.Context, expected Draft, liveID string, mode rebaseMode, resolutions map[string]draft.File) (DraftMerge, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (DraftMerge, error) {
 		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePin, `p.kind='shared' AND EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
 		if err != nil {
@@ -69,7 +96,22 @@ func (s *Store) RebaseDraft(ctx context.Context, expected Draft, liveID string, 
 		}
 		merged, conflicts := draft.Merge(base, local, live)
 		plan := DraftMerge{LiveID: liveID, Conflicts: conflicts}
-		if !apply {
+		if mode == rebasePlan {
+			for path, content := range merged {
+				if before, ok := base[path]; !ok || before != content {
+					plan.Automatic = append(plan.Automatic, path)
+				}
+			}
+			unresolved := make(map[string]bool, len(conflicts))
+			for _, c := range conflicts {
+				unresolved[c.Path] = true
+			}
+			for path := range base {
+				if _, ok := merged[path]; !ok && !unresolved[path] {
+					plan.Automatic = append(plan.Automatic, path)
+				}
+			}
+			slices.Sort(plan.Automatic)
 			return plan, nil
 		}
 		if len(resolutions) != len(conflicts) {
@@ -103,6 +145,17 @@ func (s *Store) RebaseDraft(ctx context.Context, expected Draft, liveID string, 
 		images = slices.Compact(images)
 		if len(images) > maxDraftImages {
 			return DraftMerge{}, ErrImageLimit
+		}
+		if mode == rebasePreview {
+			candidate := &MergeCandidate{Files: merged, Images: make(map[string]string, len(images))}
+			for _, path := range mine {
+				candidate.Images[path] = d.HeadID
+			}
+			for _, path := range latest {
+				candidate.Images[path] = liveID
+			}
+			plan.Candidate = candidate
+			return plan, nil
 		}
 		head := liveID
 		if !maps.Equal(merged, live) || !slices.Equal(images, latest) {

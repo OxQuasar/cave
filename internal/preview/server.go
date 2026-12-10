@@ -46,6 +46,7 @@ type Server struct {
 	dataScript    string
 	key           []byte
 	now           func() time.Time
+	candidates    candidates
 }
 
 const basePolicy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; " +
@@ -145,7 +146,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	route, rest, _ := strings.Cut(r.URL.Path[1:], "/")
 	scope, file, hasSlash := strings.Cut(rest, "/")
-	if !hasSlash || (route != "p" && route != "live") {
+	if !hasSlash || (route != "p" && route != "live" && route != "merge") {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
@@ -172,12 +173,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var pageID, revisionID string
 	var page store.Page
-	if route == "p" {
+	var candidate store.MergeCandidate
+	if route != "live" {
 		var ok bool
-		pageID, revisionID, ok = s.verifyGrant(scope)
+		pageID, revisionID, ok = s.verifySnapshot(route, scope)
 		if !ok {
 			respondError(w, r, http.StatusNotFound)
 			return
+		}
+		if route == "merge" {
+			candidate, ok = s.candidate(revisionID)
+			if !ok {
+				respondError(w, r, http.StatusNotFound)
+				return
+			}
 		}
 	} else {
 		if !slug.MatchString(scope) {
@@ -198,7 +207,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isData {
-		s.serveData(w, r, page, pageID, dataset)
+		// Named public data stays public. A temporary snapshot may also declare
+		// a new custom board; preview it with an empty feed, not live writes.
+		manifest := candidate.Files[postboard.Manifest]
+		if key, ok := strings.CutPrefix(dataset, "posts/"); route == "p" && ok && postboard.ValidName(key) && key != postboard.Projects && key != postboard.Forum {
+			if rev, err := s.source.Revision(r.Context(), pageID, revisionID); err == nil && rev.PageID == pageID && rev.ID == revisionID {
+				manifest = rev.Files[postboard.Manifest]
+			}
+		}
+		s.serveData(w, r, page, pageID, dataset, manifest)
 		return
 	}
 	if isHelper {
@@ -211,7 +228,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isImage {
-		mime, body, err := s.source.RevisionImage(r.Context(), pageID, revisionID, file)
+		imageRevision := revisionID
+		if route == "merge" {
+			imageRevision = candidate.Images[file]
+			if imageRevision == "" {
+				respondError(w, r, http.StatusNotFound)
+				return
+			}
+		}
+		mime, body, err := s.source.RevisionImage(r.Context(), pageID, imageRevision, file)
 		if err != nil {
 			respondSourceError(w, r, err)
 			return
@@ -219,13 +244,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, http.StatusOK, mime, string(body))
 		return
 	}
-	rev, err := s.source.Revision(r.Context(), pageID, revisionID)
-	if err != nil {
-		respondSourceError(w, r, err)
-		return
+	files := candidate.Files
+	if route != "merge" {
+		rev, err := s.source.Revision(r.Context(), pageID, revisionID)
+		if err != nil {
+			respondSourceError(w, r, err)
+			return
+		}
+		if rev.PageID == pageID && rev.ID == revisionID {
+			files = rev.Files
+		}
 	}
-	body, ok := rev.Files[file]
-	if !ok || rev.PageID != pageID || rev.ID != revisionID {
+	body, ok := files[file]
+	if !ok {
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
@@ -236,6 +267,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Sandbox gives the page an opaque origin. 'self' is not the asset
 		// scope: use the configured origin plus the authenticated prefix.
 		prefix := s.origin + prefixPath
+		if route == "merge" && r.Method == http.MethodHead {
+			// The rebase shell can check availability, without reading HTML.
+			h.Set("Access-Control-Allow-Origin", s.appOrigin)
+		}
 		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
 			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/ https:")
 	default:

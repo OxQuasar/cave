@@ -21,12 +21,26 @@ func (s *Server) Link(pageID, revisionID string) string {
 	if !uuid.MatchString(pageID) || !uuid.MatchString(revisionID) {
 		return ""
 	}
-	expiry := strconv.FormatInt(s.now().Add(grantTTL).Unix(), 10)
-	payload := pageID + "." + revisionID + "." + expiry
-	return s.origin + "/p/" + payload + "." + s.sign(payload) + "/index.html"
+	return s.snapshotLink("p", pageID, revisionID, s.now().Add(grantTTL))
+}
+
+func (s *Server) snapshotLink(route, pageID, id string, expiry time.Time) string {
+	payload := pageID + "." + id + "." + strconv.FormatInt(expiry.Unix(), 10)
+	return s.origin + "/" + route + "/" + payload + "." + s.sign(grantPayload(route, payload)) + "/index.html"
+}
+
+func grantPayload(route, payload string) string {
+	if route == "p" {
+		return payload
+	}
+	return route + "/" + payload
 }
 
 func (s *Server) verifyGrant(grant string) (pageID, revisionID string, ok bool) {
+	return s.verifySnapshot("p", grant)
+}
+
+func (s *Server) verifySnapshot(route, grant string) (pageID, revisionID string, ok bool) {
 	const uuidLen = 36
 	// Two UUIDs, up to 19 decimal digits for a positive Unix second, three
 	// separators, and an unpadded base64url SHA-256 tag (43 bytes).
@@ -42,7 +56,7 @@ func (s *Server) verifyGrant(grant string) (pageID, revisionID string, ok bool) 
 		return "", "", false
 	}
 	payload := grant[:len(grant)-len(parts[3])-1]
-	if !hmac.Equal([]byte(parts[3]), []byte(s.sign(payload))) {
+	if !hmac.Equal([]byte(parts[3]), []byte(s.sign(grantPayload(route, payload)))) {
 		return "", "", false
 	}
 	return parts[0], parts[1], true

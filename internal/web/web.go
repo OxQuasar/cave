@@ -27,6 +27,7 @@ type Config struct {
 	Mailer             func(to, subject, body string) error
 	Log                *slog.Logger
 	PreviewLink        func(pageID, revisionID string) string
+	CandidateLink      func(pageID string, candidate store.MergeCandidate) string
 	// Chat runs a thread with the member's own provider, labelled by its usage
 	// source, or with the default provider when that is nil.
 	Chat             func(w http.ResponseWriter, r *http.Request, u store.User, t store.Thread, provider ai.Provider, source string)
@@ -369,6 +370,10 @@ func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name st
 		return
 	}
 	csp := a.csp
+	if name == "rebase" && a.preview != "" {
+		// The compare screen checks that its temporary preview can be loaded.
+		csp = strings.Replace(csp, "connect-src 'self';", "connect-src 'self' "+a.preview+";", 1)
+	}
 	if v.ExternalApps && a.preview != "" {
 		// Only views with a Cave preview can open the external-app panel.
 		// HTTPS is added to the final, frame-src directive, not to script-src or connect-src.

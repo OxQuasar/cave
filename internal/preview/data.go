@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -26,7 +27,7 @@ const (
 
 // Only explicitly named public datasets are served. The page comes from the
 // live slug or verified grant, never from a dataset argument or app session.
-func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Page, pageID, dataset string) {
+func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Page, pageID, dataset, manifest string) {
 	var list func(context.Context, store.Page, int, int) (any, bool, error)
 	switch dataset {
 	case "members":
@@ -46,7 +47,15 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 			return
 		}
 		list = func(ctx context.Context, p store.Page, limit, offset int) (any, bool, error) {
-			return s.listPagePosts(ctx, p, key, limit, offset)
+			items, more, err := s.listPagePosts(ctx, p, key, limit, offset)
+			if errors.Is(err, store.ErrNotFound) && manifest != "" {
+				if boards, parseErr := postboard.Parse(manifest); parseErr == nil {
+					if _, ok := boards[key]; ok {
+						return []store.PagePost{}, false, nil
+					}
+				}
+			}
+			return items, more, err
 		}
 	}
 	limit, offset, ok := dataPagination(r.URL.RawQuery)

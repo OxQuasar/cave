@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
+	"github.com/OxQuasar/cave/internal/preview"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -47,7 +49,7 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	}
 	_, admin := login(adminEmail)
 	cookie, member := login("rebase-member@example.test")
-	_, clean := login("rebase-clean@example.test")
+	other, clean := login("rebase-clean@example.test")
 	p, err := st.GetPageBySlug(ctx, "hacker-house")
 	if err != nil {
 		t.Fatal(err)
@@ -96,16 +98,37 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 			t.Fatal("unchanged or exact published draft did not fast-forward")
 		}
 	}
-	const origin = "https://cave.example"
+	const origin, previews = "https://cave.example", "https://preview.example"
 	const resolution = "<h1>Combined version</h1>"
+	pv, err := preview.New(st, origin, previews, bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
-	h := New(st, Config{AppURL: origin, providerFor: func(c aiCredential) ai.Provider {
+	h := New(st, Config{AppURL: origin, PreviewURL: previews, PreviewLink: pv.Link, CandidateLink: pv.CandidateLink, providerFor: func(c aiCredential) ai.Provider {
 		return turnFunc(func(_ context.Context, req ai.Request) (ai.Turn, error) {
 			calls++
-			if len(req.Tools) != 0 || len(req.Messages) != 1 || !strings.Contains(req.Messages[0].Content, "Draft version") || !strings.Contains(req.Messages[0].Content, "Live version") || strings.Contains(req.Messages[0].Content, "private work") {
-				t.Fatal("AI should only receive the conflict's three versions")
+			if len(req.Tools) != 0 || len(req.Messages) < 2 || !strings.Contains(req.System, "three-way") {
+				t.Fatal("missing rebase-only context")
 			}
-			text, _ := json.Marshal(map[string]string{"text": resolution})
+			data := req.Messages[0].Content
+			for _, marker := range []string{"Base", "Draft version", "Live version", "draft-only.txt", "live-only.css", "Hacker House"} {
+				if !strings.Contains(data, marker) {
+					t.Fatalf("missing rebase context %q", marker)
+				}
+			}
+			if strings.Contains(data, "private work") {
+				t.Fatal("AI received another file's contents")
+			}
+			answer := mergeAnswer{Reply: "The headings overlap. Both other edits will be kept."}
+			if calls == 2 {
+				if len(req.Messages) != 4 || req.Messages[1].Content != "What changed?" || req.Messages[2].Content != answer.Reply || req.Messages[3].Content != "Keep both please" {
+					t.Fatal("follow-up did not include the conversation")
+				}
+				code := resolution
+				answer.Text = &code
+			}
+			text, _ := json.Marshal(answer)
 			return ai.Turn{Text: string(text), Usage: &ai.Usage{Model: "fixture", Input: 1300, CacheRead: 1000, Output: 50}}, nil
 		})
 	}})
@@ -115,6 +138,9 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("X-Cave-AI-Selection", selection)
+		if form.Get("action") == "preview" || form.Get("action") == "frames" {
+			r.Header.Set("Accept", "application/json")
+		}
 		if session != "" {
 			r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: session})
 		}
@@ -130,8 +156,14 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	form := url.Values{"base_id": {private.BaseID}, "head_id": {private.HeadID}, "live_id": {latest.HeadID}}
 	request("POST", path, "", "", form, 401)
 	conflict := request("POST", path, cookie, "", form, 200).Body.String()
-	if !strings.Contains(conflict, "Suggest with AI") || !strings.Contains(conflict, "Keep live version") || !strings.Contains(conflict, "&lt;h1&gt;Draft version&lt;/h1&gt;") {
-		t.Fatal("conflict UI missing")
+	if !strings.Contains(conflict, "Suggest with AI") || !strings.Contains(conflict, "Keep published version") || strings.Contains(conflict, "Draft version&lt;/h1&gt;") || strings.Count(conflict, `sandbox="allow-scripts"`) != 3 {
+		t.Fatal("missing read-only compare frames or raw source was rendered")
+	}
+	form.Set("action", "frames")
+	request("POST", path, other, "", form, 409)
+	frames := request("POST", path, cookie, "", form, 200).Body.String()
+	if !strings.Contains(frames, private.HeadID) || !strings.Contains(frames, latest.HeadID) {
+		t.Fatal("comparison did not pin the two revisions")
 	}
 	form.Set("action", "apply")
 	request("POST", path, cookie, "", form, 422)
@@ -139,25 +171,65 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	selection, _, _ = strings.Cut(selection, `"`)
 	form.Set("action", "suggest")
 	form.Set("file", "0")
+	form.Set("prompt", "What changed?")
 	request("POST", path, cookie, "wrong-selection", form, 412)
+	var answer mergeAnswer
 	r := request("POST", path, cookie, selection, form, 200)
-	var answer struct {
-		Text     string `json:"text"`
-		ThreadID string `json:"thread_id"`
+	if err := json.Unmarshal(r.Body.Bytes(), &answer); err != nil || answer.Text != nil || answer.Reply == "" || answer.ThreadID == "" {
+		t.Fatalf("unexpected first reply: %+v %v", answer, err)
 	}
-	if err := json.Unmarshal(r.Body.Bytes(), &answer); err != nil || answer.Text != resolution || answer.ThreadID == "" || calls != 1 {
-		t.Fatalf("unexpected AI result: %+v %v", answer, err)
+	form.Set("thread_id", answer.ThreadID)
+	form.Set("prompt", "Keep both please")
+	history, _ := json.Marshal([]map[string]string{{"role": "user", "content": "What changed?"}, {"role": "assistant", "content": answer.Reply}})
+	form.Set("history", string(history))
+	r = request("POST", path, cookie, selection, form, 200)
+	if err := json.Unmarshal(r.Body.Bytes(), &answer); err != nil || answer.Text == nil || *answer.Text != resolution || calls != 2 {
+		t.Fatalf("unexpected follow-up reply: %+v %v", answer, err)
 	}
-	if d := get(member); d.HeadID != private.HeadID || d.BaseID != private.BaseID {
-		t.Fatal("suggestion changed the draft")
-	}
-	if usage, err := st.ThreadUsage(ctx, answer.ThreadID); err != nil || usage.Calls != 1 || usage.Input != 1300 {
+	if usage, err := st.ThreadUsage(ctx, answer.ThreadID); err != nil || usage.Calls != 2 || usage.Input != 2600 {
 		t.Fatal("merge assistance was not metered", err)
 	}
-	form.Set("action", "apply")
-	form.Set("thread_id", answer.ThreadID)
+	form.Del("prompt")
+	form.Del("history")
+	form.Del("file")
+	form.Set("action", "preview")
 	form.Set("choice-0", "edit")
-	form.Set("text-0", answer.Text)
+	form.Set("text-0", *answer.Text)
+	var result map[string]string
+	r = request("POST", path, cookie, "", form, 200)
+	if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || !strings.HasPrefix(result["url"], previews+"/merge/") || result["receipt"] == "" {
+		t.Fatalf("combined preview URL missing: %v", err)
+	}
+	getPreview := func(link string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		path, _ := strings.CutPrefix(link, previews)
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "preview.example"
+		pv.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("preview status: %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if got := getPreview(result["url"]); got != resolution {
+		t.Fatal("combined preview did not render chosen resolution", got)
+	}
+	for id, body := range map[string]string{private.HeadID: "GIF89a draft", latest.HeadID: "GIF89a live"} {
+		paths, err := st.RevisionImagePaths(ctx, p.ID, id)
+		if err != nil || len(paths) != 1 || getPreview(strings.TrimSuffix(result["url"], "index.html")+paths[0]) != body {
+			t.Fatal("combined preview lost an authorized upload", err)
+		}
+	}
+	if d := get(member); d.HeadID != private.HeadID || d.BaseID != private.BaseID {
+		t.Fatal("chat or preview changed the draft")
+	}
+	form.Set("action", "apply")
+	request("POST", path, cookie, "", form, 422)
+	form.Set("receipt", result["receipt"])
+	form.Set("text-0", "<h1>Not previewed</h1>")
+	request("POST", path, cookie, "", form, 422)
+	form.Set("text-0", *answer.Text)
 	request("POST", path, cookie, "", form, 303)
 	request("POST", path, cookie, "", form, 409)
 	d := get(member)
@@ -191,7 +263,7 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 	request("POST", path, cookie, "", form, 303)
 	d = get(member)
 	rev, err = st.Revision(ctx, p.ID, d.HeadID)
-	if err != nil || d.BaseID != upstream.HeadID || rev.Files["index.html"] != resolution || rev.Files["live-only.css"] != "main{color:blue}" || calls != 1 {
+	if err != nil || d.BaseID != upstream.HeadID || rev.Files["index.html"] != resolution || rev.Files["live-only.css"] != "main{color:blue}" || calls != 2 {
 		t.Fatal("clean rebase did not preserve both sides", err)
 	}
 }
