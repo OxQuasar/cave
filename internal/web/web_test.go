@@ -140,7 +140,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		want []string
 	}{
 		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">Let&#39;s Build.</h1>`, `Build your home page on Cave.`, `Whatever we want. Let&#39;s go.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/users"`}},
-		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">一起开工。</h1>`, `在 Cave 搭建你的主页。`, `class="landing-action" href="/login">登录</a>`}},
+		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">同劳同乐</h1>`, `在 Cave 搭建你的主页。`, `class="landing-action" href="/login">登录</a>`}},
 		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`CAVE(1)`, `class="landing-action" href="/personal">Open my homepage</a>`}},
 		{"directory", view{Title: "Communities", Screen: "directory", Data: []communityLink{{Title: "Hacker House", Path: "/shared/hacker-house", About: "Build together."}}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-section" href="/directory" aria-current="page">Communities</a>`, `class="nav-section" href="/about">About Cave</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"about", view{}, []string{`CAVE(1)`, `Support and abuse reports`, `href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>`, `approved Cave account to send a message`}},
