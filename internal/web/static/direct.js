@@ -3,6 +3,8 @@ const aiTab = dock.querySelector("[data-dock-ai]");
 const dmTab = dock.querySelector("[data-dock-dm]");
 const aiPane = dock.querySelector("[data-ai-pane]");
 const dmPane = dock.querySelector("[data-dm-pane]");
+const unreadCounts = dock.querySelectorAll("[data-dm-count]");
+const collapsedNotice = dock.querySelector("[data-dm-collapsed]");
 const get = selector => dmPane.querySelector(selector);
 const heading = get("#dm-heading");
 const inbox = get("[data-dm-inbox]");
@@ -40,7 +42,7 @@ async function request(url, form) {
         peers.replaceChildren();
         heading.textContent = defaultHeading;
         compose.hidden = back.hidden = older.hidden = inbox.hidden = true;
-        dock.querySelectorAll("[data-dm-badge]").forEach(badge => { badge.hidden = true; });
+        renderUnreadCount(0);
         const err = new Error(t("Sign in and reload to use Messages.", "请登录并重新载入以使用私信。"));
         showError(err);
         throw err;
@@ -86,13 +88,19 @@ function renderPeers(list, isSearch) {
     empty.hidden = list.length > 0;
 }
 
+function renderUnreadCount(total) {
+    const label = total ? `(${total})` : "";
+    for (const count of unreadCounts) {
+        count.textContent = label;
+        count.hidden = !total;
+    }
+    if (collapsedNotice) collapsedNotice.hidden = !total;
+}
+
 async function refreshInbox() {
     const result = await request(path);
     inboxPeers = result.peers;
-    dock.querySelectorAll("[data-dm-badge]").forEach(badge => {
-        badge.hidden = !result.unread;
-        badge.textContent = result.unread > 99 ? "99+" : String(result.unread);
-    });
+    renderUnreadCount(result.unread);
     if (!searchActive) renderPeers(inboxPeers, false);
 }
 

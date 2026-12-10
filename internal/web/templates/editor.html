@@ -1,12 +1,12 @@
 {{define "editorDock"}}
   <details class="chat-dock"{{if not .Board}} data-home-chat{{end}} open>
     <summary aria-label="{{$.Lang.T "Toggle chat panel" "展开或收起对话面板"}}">
-      <span class="chat-dock-label">{{$.Lang.T "Chat" "对话"}} <span data-dm-badge class="badge" hidden></span></span>
+      <span class="chat-dock-label">{{$.Lang.T "Chat" "对话"}}<span data-dm-collapsed hidden> · {{$.Lang.T "Messages" "私信"}} <span data-dm-count></span></span></span>
       <span class="chat-dock-disclosure" aria-hidden="true"></span>
     </summary>
     <div class="chat-switch" role="group" aria-label="{{$.Lang.T "Chat views" "对话视图"}}" hidden>
       <button type="button" data-dock-ai aria-pressed="true">{{$.Lang.T "AI Chat" "AI 对话"}}</button>
-      <button type="button" data-dock-dm aria-pressed="false">{{$.Lang.T "Messages" "私信"}} <span data-dm-badge class="badge" hidden></span></button>
+      <button type="button" data-dock-dm aria-pressed="false">{{$.Lang.T "Messages" "私信"}} <span data-dm-count hidden></span></button>
     </div>
     <div class="chat-dock-content" data-message-user="{{.UserID}}">
       <section class="chat-pane" data-ai-pane aria-labelledby="chat-heading" @click="openChat" @submit="chatAction">
@@ -21,7 +21,7 @@
 
 {{define "messagesDock"}}
   <details class="chat-dock">
-    <summary><span>{{.Lang.T "Messages" "私信"}} <span data-dm-badge class="badge" hidden></span></span><span class="chat-dock-disclosure" aria-hidden="true"></span></summary>
+    <summary><span>{{.Lang.T "Messages" "私信"}} <span data-dm-count hidden></span></span><span class="chat-dock-disclosure" aria-hidden="true"></span></summary>
     <div class="chat-dock-content" data-message-user="{{.User.ID}}">
       {{template "directMessages" .Lang}}
     </div>

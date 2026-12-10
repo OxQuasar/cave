@@ -174,7 +174,7 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .chat-switch { position: absolute; inset: 0 var(--chat-summary-height) auto 0; display: flex; align-items: stretch; gap: .15rem; height: var(--chat-summary-height); padding-inline: .45rem; background: var(--surface); }
 .chat-dock .chat-switch button { padding: 0 .55rem; min-height: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font: 600 .82rem/1.2 var(--mono); }
 .chat-dock .chat-switch button[aria-pressed="true"] { border-bottom-color: var(--signal, var(--accent)); color: var(--text); }
-.chat-switch .badge { margin-inline-start: 0; padding-inline: .25rem; }
+.chat-dock [data-dm-count] { color: var(--accent); font-variant-numeric: tabular-nums; }
 .chat-pane { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
 .chat-pane > * { flex-shrink: 0; }
 .chat-pane > p, .chat-pane > details { margin-top: .5rem; }
