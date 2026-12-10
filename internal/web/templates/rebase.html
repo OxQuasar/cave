@@ -7,7 +7,7 @@
     <section><h2>{{.Lang.T "Latest published" "最新发布版本"}}</h2>{{template "pageDocument" (pair .Lang $v.LiveFrame)}}</section>
   </div>
   {{with $v.Notice}}<p class="warning" role="alert">{{.}}</p>{{end}}
-  <form class="stack" method="post" action="{{$v.Action}}" data-rebase-form data-ai-selection="{{$v.Selection}}"
+  <form class="stack" method="post" action="{{$v.Action}}" data-rebase-form data-ai-selection="{{$v.Chat.Selection}}"
         data-error="{{.Lang.T "Could not complete the request. Your draft is unchanged." "请求未完成。草稿未更改。"}}"
         data-changed="{{.Lang.T "The page or your draft changed. Return to your draft and start rebase again." "线上页面或草稿已变更。请返回草稿重新变基。"}}"
         data-updated="{{.Lang.T "Choices changed. Preview again before saving." "合并选项已变更。请重新预览后再保存。"}}">
@@ -23,12 +23,11 @@
           <label class="checkbox"><input type="radio" name="choice-{{.Number}}" value="draft" {{if eq .Choice "draft"}}checked{{end}} required> {{$.Lang.T "Keep my draft" "保留我的草稿"}}</label>
           <label class="checkbox"><input type="radio" name="choice-{{.Number}}" value="live" {{if eq .Choice "live"}}checked{{end}}> {{$.Lang.T "Keep published version" "保留发布版本"}}</label>
           <label class="checkbox" data-choice-ai {{if ne .Choice "edit"}}hidden{{end}}><input type="radio" name="choice-{{.Number}}" value="edit" {{if eq .Choice "edit"}}checked{{end}}> {{$.Lang.T "Use AI suggestion" "采用 AI 建议"}}</label>
-          {{if and $v.AI .CanSuggest}}<button type="button" class="secondary" data-merge-ai>{{$.Lang.T "Suggest with AI" "与 AI 讨论合并"}}</button>{{end}}
+          <button type="button" class="secondary" data-merge-ai{{if not .CanSuggest}} data-merge-large{{end}}>{{$.Lang.T "Suggest with AI" "与 AI 讨论合并"}}</button>
         </div>
         <input type="hidden" name="text-{{.Number}}" value="{{.Text}}">
       </fieldset>
     {{end}}
-    {{if not $v.AI}}<p>{{.Lang.T "Connect an AI credential in AI settings to discuss the merge, or choose a version above." "请在 AI 设置中连接凭据以讨论合并，或在上方选择版本。"}}</p>{{end}}
     <div class="actions">
       {{if $v.DraftFrame.Available}}<button type="button" class="secondary" data-refresh-frames>{{.Lang.T "Refresh comparison" "刷新对比预览"}}</button>{{end}}
       {{if $v.CanPreview}}<button type="submit" class="secondary" name="action" value="preview">{{.Lang.T "Preview combined page" "预览合并页面"}}</button>{{end}}
@@ -42,8 +41,8 @@
     <iframe class="preview" data-result-frame title="{{.Lang.T "Combined preview" "合并结果预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" {{with $v.ResultFrame.URL}}src="{{.}}"{{end}}></iframe>
   </section>
   <p><a href="{{$v.Back}}">{{.Lang.T "Back to draft" "返回草稿"}}</a></p>
-  {{if $v.AI}}
-    <details class="chat-dock merge-chat" data-merge-chat hidden data-you="{{.Lang.T "You" "你"}}" data-assistant="{{.Lang.T "Assistant" "助手"}}"
+  {{if $v.Choices}}
+    <details class="chat-dock merge-chat" data-merge-chat hidden data-mode="{{$v.Chat.Mode}}" data-you="{{.Lang.T "You" "你"}}" data-assistant="{{.Lang.T "Assistant" "助手"}}"
       data-ready="{{.Lang.T "I have the original, your draft, and the published version of this conflict. Tell me what should stay, or ask me to suggest a merge." "我已获得此冲突的原始、草稿和已发布版本。你可以告诉我该保留什么，也可以让我直接建议如何合并。"}}"
       data-example="{{.Lang.T "Explain the conflict and suggest a resolution that preserves both sides where possible." "解释这个冲突，并给出尽可能保留双方修改的解决方案。"}}"
       data-wait="{{.Lang.T "Asking AI…" "正在请求 AI…"}}"
@@ -51,10 +50,19 @@
       <summary><span>{{.Lang.T "Rebase chat" "变基对话"}}</span><span class="chat-dock-disclosure" aria-hidden="true"></span></summary>
       <div class="chat-dock-content">
         <strong data-chat-path></strong>
-        <p><small>{{.Lang.T "Only the selected file’s versions, file names, and this conversation are sent to your AI provider. This chat can’t save or publish." "只会将所选文件的版本、文件名和本次对话发送给 AI 服务。此对话不能保存或发布内容。"}}</small></p>
-        <div class="transcript" data-merge-transcript aria-live="polite"></div>
+        <div data-merge-message="setup" hidden>
+          <p>{{.Lang.T "No AI Selected, Please Set Key Or Pair Agent" "尚未选择 AI，请设置密钥或连接 Agent"}}</p>
+          <p><a href="{{$v.AISettings}}" target="_blank" rel="noopener">{{.Lang.T "Open AI settings (new tab)" "在新标签页打开 AI 设置"}}</a></p>
+        </div>
+        <div data-merge-message="paired" hidden>
+          <p>{{.Lang.T "Agent paired. It runs in your external chat and can resume editing once you finish the rebase. To use this rebase chat, set a key in AI settings." "Agent 已连接。它在外部对话中运行，完成变基后可继续编辑。如需在这里讨论变基，请在 AI 设置中添加密钥。"}}</p>
+          <p><a href="{{$v.AISettings}}" target="_blank" rel="noopener">{{.Lang.T "Open AI settings (new tab)" "在新标签页打开 AI 设置"}}</a></p>
+        </div>
+        <p data-merge-message="large" hidden>{{.Lang.T "This file is too large for AI suggestions. Choose a version instead." "此文件太大，无法获取 AI 建议。请选择要保留的版本。"}}</p>
+        <p data-merge-provider-note hidden><small>{{.Lang.T "Only the selected file’s versions, file names, and this conversation are sent to your AI provider. This chat can’t save or publish." "只会将所选文件的版本、文件名和本次对话发送给 AI 服务。此对话不能保存或发布内容。"}}</small></p>
+        <div class="transcript" data-merge-transcript aria-live="polite" hidden></div>
         <p data-merge-chat-status role="status"></p>
-        <form class="stack chat-compose" data-merge-chat-form>
+        <form class="stack chat-compose" data-merge-chat-form hidden>
           <label>{{.Lang.T "Message" "消息"}} <textarea name="prompt" rows="3" maxlength="4000" required></textarea></label>
           <div class="actions">
             <button type="submit">{{.Lang.T "Send" "发送"}}</button>

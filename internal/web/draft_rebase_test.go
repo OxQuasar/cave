@@ -151,10 +151,36 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 		}
 		return w
 	}
-	request("POST", openAIKeyPath, cookie, "", url.Values{"api_key": {"sk-proj-fixture-rebase-key"}}, 303)
 	path := "/pages/" + p.ID + "/draft/rebase"
 	form := url.Values{"base_id": {private.BaseID}, "head_id": {private.HeadID}, "live_id": {latest.HeadID}}
 	request("POST", path, "", "", form, 401)
+	setup := request("POST", path, cookie, "", form, 200).Body.String()
+	for _, marker := range []string{"Suggest with AI", `data-mode="setup"`, "No AI Selected, Please Set Key Or Pair Agent", "/shared/hacker-house?panel=settings&amp;view=draft"} {
+		if !strings.Contains(setup, marker) {
+			t.Errorf("rebase without a key is missing %q", marker)
+		}
+	}
+	form.Set("action", "chat-status")
+	assertMode := func(want string) {
+		t.Helper()
+		var state rebaseChatState
+		r := request("POST", path, cookie, "", form, 200)
+		if err := json.Unmarshal(r.Body.Bytes(), &state); err != nil || state.Mode != want {
+			t.Fatalf("rebase chat mode = %q, want %q (%v)", state.Mode, want, err)
+		}
+	}
+	pair, token := []byte("rebase pairing fixture"), []byte("rebase agent fixture")
+	if err := st.PairAgent(ctx, p.ID, member.ID, pair); err != nil {
+		t.Fatal(err)
+	}
+	assertMode("setup") // An unused pairing code does not connect an agent.
+	if err := st.ExchangeAgent(ctx, pair, token); err != nil {
+		t.Fatal(err)
+	}
+	assertMode("paired")
+	request("POST", openAIKeyPath, cookie, "", url.Values{"api_key": {"sk-proj-fixture-rebase-key"}}, 303)
+	assertMode("chat")
+	form.Del("action")
 	conflict := request("POST", path, cookie, "", form, 200).Body.String()
 	if !strings.Contains(conflict, "Suggest with AI") || !strings.Contains(conflict, "Keep published version") || strings.Contains(conflict, "Draft version&lt;/h1&gt;") || strings.Count(conflict, `sandbox="allow-scripts"`) != 3 {
 		t.Fatal("missing read-only compare frames or raw source was rendered")

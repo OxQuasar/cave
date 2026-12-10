@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,13 +16,14 @@ import (
 )
 
 type rebaseView struct {
-	Draft                                     store.Draft
-	Plan                                      store.DraftMerge
-	Action, Back, ThreadID, Selection, Notice string
-	Receipt                                   string
-	Choices                                   []mergeChoice
-	DraftFrame, LiveFrame, ResultFrame        pageFrame
-	AI, CanPreview                            bool
+	Draft                              store.Draft
+	Plan                               store.DraftMerge
+	Action, Back, ThreadID, Notice     string
+	Receipt, AISettings                string
+	Chat                               rebaseChatState
+	Choices                            []mergeChoice
+	DraftFrame, LiveFrame, ResultFrame pageFrame
+	CanPreview                         bool
 }
 
 type mergeChoice struct {
@@ -75,10 +77,25 @@ func (a *app) rebaseDraft(w http.ResponseWriter, r *http.Request, u store.User) 
 		return
 	}
 	back = draftPath(p, t.ID)
+	settings, _ := url.Parse(back)
+	settingsQuery := settings.Query()
+	settingsQuery.Set("panel", "settings")
+	settings.RawQuery = settingsQuery.Encode()
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
 	live := r.PostForm.Get("live_id")
 	if !revisionID(d.BaseID) || !revisionID(d.HeadID) || !revisionID(live) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid rebase revisions.", back)
+		return
+	}
+	lang, action := requestLanguage(r), r.PostForm.Get("action")
+	if action == "chat-status" {
+		chat, err := a.rebaseChatAvailability(r, u, p.ID)
+		if err != nil {
+			a.fail(w, r, u, err, back)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(chat)
 		return
 	}
 	plan, err := a.store.RebaseDraft(r.Context(), d, live, false, nil)
@@ -86,8 +103,8 @@ func (a *app) rebaseDraft(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, back)
 		return
 	}
-	lang, action := requestLanguage(r), r.PostForm.Get("action")
-	v := rebaseView{Draft: d, Plan: plan, Action: "/pages/" + p.ID + "/draft/rebase", Back: back, ThreadID: t.ID, CanPreview: a.config.CandidateLink != nil}
+	v := rebaseView{Draft: d, Plan: plan, Action: "/pages/" + p.ID + "/draft/rebase", Back: back, ThreadID: t.ID,
+		AISettings: settings.String(), CanPreview: a.config.CandidateLink != nil}
 	v.DraftFrame, v.LiveFrame = a.rebaseFrames(p, d, live, lang)
 	if action == "frames" {
 		w.Header().Set("Content-Type", "application/json")
@@ -183,14 +200,12 @@ func (a *app) renderRebase(w http.ResponseWriter, r *http.Request, u store.User,
 	lang := requestLanguage(r)
 	back := v.Back
 	if len(v.Choices) != 0 {
-		c, selection, err := a.chatSelection(r.Context(), requestSession(r), u)
+		var err error
+		v.Chat, err = a.rebaseChatAvailability(r, u, v.Draft.PageID)
 		if err != nil {
 			a.fail(w, r, u, err, back)
 			return
 		}
-		v.Selection = selection
-		// Demo AI only returns canned edits; it cannot resolve a merge.
-		v.AI = c.kind != "" && !c.expired() && (!c.remembered || a.config.RememberedKeys != nil)
 	}
 	a.render(w, r, status, "rebase", view{Title: lang.T("Rebase draft", "草稿变基"), User: u, Data: v})
 }

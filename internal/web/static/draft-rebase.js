@@ -88,8 +88,18 @@ if (chat) {
     const use = chat.querySelector('[data-use-suggestion]');
     const sessions = new Map();
     let current, busy = false;
+    let availability = 0;
 
+    function mode() {
+        return chat.dataset.mode === 'chat' && current?.large ? 'large' : chat.dataset.mode;
+    }
     function render() {
+        const state = mode();
+        const ready = state === 'chat';
+        for (const element of chat.querySelectorAll('[data-merge-message]')) {
+            element.hidden = element.dataset.mergeMessage !== state;
+        }
+        compose.hidden = log.hidden = chat.querySelector('[data-merge-provider-note]').hidden = !ready;
         chat.querySelector('[data-chat-path]').textContent = current.field.dataset.path;
         log.replaceChildren();
         for (const m of [{role:'assistant', content:chat.dataset.ready}, ...current.messages]) {
@@ -106,16 +116,35 @@ if (chat) {
         log.scrollTop = log.scrollHeight;
         use.hidden = typeof current.suggestion !== 'string';
     }
+    async function checkAvailability() {
+        const check = ++availability;
+        try {
+            const state = await request(params('chat-status'));
+            if (check !== availability) return;
+            const wasBlocked = mode() !== 'chat';
+            chat.dataset.mode = state.mode;
+            form.dataset.aiSelection = state.selection;
+            render();
+            if (wasBlocked && mode() === 'chat' && chat.open) input.focus();
+        } catch (err) {
+            if (check === availability && chat.open) note.textContent = err.message;
+        }
+    }
+    window.addEventListener('focus', () => {
+        if (chat.open && !busy) void checkAvailability();
+    });
     for (const button of form.querySelectorAll('[data-merge-ai]')) button.addEventListener('click', () => {
         const field = button.closest('[data-merge-file]');
-        if (!sessions.has(field)) sessions.set(field, {field, messages: []});
+        if (!sessions.has(field)) sessions.set(field, {field, messages: [], large: button.hasAttribute('data-merge-large')});
         if (current?.field !== field) input.value = '';
         current = sessions.get(field);
         chat.hidden = false;
         chat.open = true;
         note.textContent = '';
         render();
-        input.focus();
+        if (mode() === 'chat') input.focus();
+        else chat.querySelector('summary').focus();
+        void checkAvailability();
     });
     use.addEventListener('click', () => {
         if (typeof current?.suggestion !== 'string') return;
@@ -142,7 +171,9 @@ if (chat) {
     compose.addEventListener('submit', async event => {
         event.preventDefault();
         const prompt = input.value.trim();
-        if (!prompt || busy || !current) return;
+        if (!prompt || busy || !current || mode() !== 'chat') return;
+        // Send using the selection displayed when this turn began.
+        availability++;
         const session = current;
         const file = session.field.dataset.mergeFile;
         const body = params('suggest');

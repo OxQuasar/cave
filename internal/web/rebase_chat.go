@@ -23,6 +23,30 @@ func mergeSuggestible(c draft.Conflict) bool {
 	return len(c.Base.Text)+len(c.Draft.Text)+len(c.Live.Text) <= maxMergeAIBytes
 }
 
+type rebaseChatState struct {
+	Mode      string `json:"mode"`
+	Selection string `json:"selection"`
+}
+
+func (a *app) rebaseChatAvailability(r *http.Request, u store.User, pageID string) (rebaseChatState, error) {
+	ctx := r.Context()
+	c, selection, err := a.chatSelection(ctx, requestSession(r), u)
+	state := rebaseChatState{Mode: "setup", Selection: selection}
+	if err != nil {
+		return state, err
+	}
+	// Demo AI only returns canned edits; it cannot resolve a merge.
+	if c.kind != "" && !c.expired() && (!c.remembered || a.config.RememberedKeys != nil) {
+		state.Mode = "chat"
+		return state, nil
+	}
+	connection, err := a.store.AgentConnection(ctx, pageID, u.ID)
+	if connection.Paired {
+		state.Mode = "paired"
+	}
+	return state, err
+}
+
 type mergeAnswer struct {
 	Reply    string  `json:"reply"`
 	Text     *string `json:"text"` // nil when the user is only discussing the merge.
