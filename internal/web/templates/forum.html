@@ -4,6 +4,10 @@
     <nav class="community-nav" aria-label="{{.Lang.T "Forum controls" "论坛操作"}}">
       <a href="/forum/discussions">{{.Lang.T "Browse or post discussions" "浏览或发布讨论"}}</a>
       {{if .User.Approved}}{{with (.Data.Frame .Lang).PageID}}<a href="{{pagePostsPath .}}">{{$.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>{{end}}{{end}}
+      {{if .User.Approved}}
+        {{if $workspace.Editing}}{{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "draft"))}}
+        {{else}}{{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "published"))}}{{end}}
+      {{end}}
       {{template "forumEditorLinks" .}}
     </nav>
     <section class="community-preview" aria-label="{{.Lang.T "Forum" "论坛"}}">

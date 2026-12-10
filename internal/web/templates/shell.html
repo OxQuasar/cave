@@ -64,6 +64,8 @@
 </body>
 </html>{{end}}
 
+{{define "downloadSource"}}<a href="{{.Data}}" download>{{.Lang.T "Download source" "下载源代码"}}</a>{{end}}
+
 {{define "personal"}}{{template "head" .}}
   {{if .Data.Previewing}}<script type="module" src="/static/editor.js"></script>{{end}}
   <div class="personal-workspace" {{if .Data.Previewing}}{{template "editorState" .Data}}{{end}}>
@@ -79,11 +81,13 @@
             {{template "imageUpload" .Data}}
           {{end}}
           <a href="/personal">{{$.Lang.T "View published page" "查看已发布页面"}}</a>
+          {{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "draft"))}}
           <span x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></span>
         {{else}}
           <strong>{{if .Data.Public.Frame.URL}}{{.Lang.T "Published page" "已发布页面"}}{{else}}{{.Lang.T "Public profile" "公开资料"}}{{end}}</strong>
           <a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a>
           <a href="/personal?view=draft">{{.Lang.T "Edit draft" "编辑草稿"}}</a>
+          {{if .Data.Public.Frame.Available}}{{template "downloadSource" (pair .Lang (sourcePath .Data.Public.Frame.PageID "published"))}}{{end}}
         {{end}}
         {{if .Data.Public.Frame.PageID}}<a href="{{pagePostsPath .Data.Public.Frame.PageID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>{{end}}
         {{if .User.RootAdmin}}<a href="/admin">{{.Lang.T "Root admin" "站点管理"}}</a> <a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a>{{end}}

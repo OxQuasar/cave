@@ -16,8 +16,10 @@
           {{if $editing}}
             <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
             <a href="{{$path}}">{{.Lang.T "View published page" "查看已发布页面"}}</a>
+            {{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "draft"))}}
           {{else}}
             <a href="{{.Data.DraftPath}}">{{.Lang.T "Edit draft" "编辑草稿"}}</a>
+            {{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "published"))}}
           {{end}}
         </div>
       {{end}}

@@ -225,12 +225,11 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .chat-dock-content .transcript { flex: 1 0 4rem; max-height: none; margin-block: .65rem; align-content: start; overscroll-behavior: contain; }
 @media (max-width: 31rem) { .chat-dock[open] { width: calc(100% - 2rem); } }
 
-/* Home's editor dock is viewport-sized, not clipped to the draft canvas. */
-.chat-dock[data-home-chat][open] {
+/* Fill the draft canvas vertically without covering the editor toolbar. */
+.personal-canvas .chat-dock[data-home-chat][open] {
   --chat-summary-height: 2.5rem;
   --chat-edge: .55rem;
-  position: fixed;
-  inset: max(clamp(.55rem, 4dvh, 2.5rem), env(safe-area-inset-top)) max(var(--chat-edge), env(safe-area-inset-right)) max(var(--chat-edge), env(safe-area-inset-bottom)) auto;
+  inset: var(--chat-edge) max(var(--chat-edge), env(safe-area-inset-right)) max(var(--chat-edge), env(safe-area-inset-bottom)) auto;
   width: clamp(24rem, 37vw, 39rem);
   max-width: calc(100% - max(var(--chat-edge), env(safe-area-inset-left)) - max(var(--chat-edge), env(safe-area-inset-right)));
 }
@@ -262,7 +261,7 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 [data-home-chat] .chat-send { justify-content: flex-end; }
 [data-home-chat] .chat-send button { min-height: 1.85rem; padding: .15rem .65rem; }
 @media (max-width: 31rem) {
-  .chat-dock[data-home-chat][open] { width: 100%; }
+  .personal-canvas .chat-dock[data-home-chat][open] { width: 100%; }
   [data-home-chat] .chat-header h2, [data-home-chat] .active-chat-name {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }

@@ -44,7 +44,7 @@ var assets embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL, "pagePostsPath": pagePostsPath, "postEntry": postEntry,
-	"bookmarkHref": bookmarkHref, "blockedLinkSchemes": func() string { return link.BlockedSchemes },
+	"bookmarkHref": bookmarkHref, "blockedLinkSchemes": func() string { return link.BlockedSchemes }, "sourcePath": sourcePath,
 }).ParseFS(assets, "templates/*.html"))
 
 // tokens formats a token count compactly, like the chat status line.
@@ -170,6 +170,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /api/agent/rebase", a.rebaseAgentTurn)
 	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)
 	mux.HandleFunc("GET /pages/{pageID}/editor", a.route(true, a.editor))
+	mux.HandleFunc("GET /pages/{pageID}/source/{version}", a.route(true, a.downloadSource))
 	mux.HandleFunc("POST /pages/{pageID}/images", a.route(true, a.uploadImage))
 	mux.HandleFunc("GET /pages/{pageID}/threads", a.route(true, a.chatPanel))
 	mux.HandleFunc("POST /pages/{pageID}/threads", a.route(true, a.createThread))
