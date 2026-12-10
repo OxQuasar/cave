@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -37,6 +38,8 @@ type fakeSource struct {
 	profiles  map[string]store.Profile
 	bookmarks map[string][]store.Bookmark
 	posts     map[string][]store.ForumPost
+	boards    map[string]map[string]postboard.Board
+	pagePosts map[string]map[string][]store.PagePost
 	reads     []revisionRef
 	err       error
 }
@@ -71,6 +74,21 @@ func (f *fakeSource) PublicBookmarks(_ context.Context, id string) ([]store.Book
 
 func (f *fakeSource) ForumPosts(_ context.Context, id, _ string, limit, offset int) ([]store.ForumPost, error) {
 	rows := f.posts[id]
+	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
+}
+
+func (f *fakeSource) PostBoard(_ context.Context, p store.Page, key string) (postboard.Board, error) {
+	if (key == postboard.Projects && p.HasProjectBoard()) || (key == postboard.Forum && p.Slug == store.ForumSlug) {
+		return postboard.Builtin(key), nil
+	}
+	if b, ok := f.boards[p.ID][key]; ok {
+		return b, nil
+	}
+	return postboard.Board{}, store.ErrNotFound
+}
+
+func (f *fakeSource) PublicPagePosts(_ context.Context, id, key string, limit, offset int) ([]store.PagePost, error) {
+	rows := f.pagePosts[id][key]
 	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
 }
 

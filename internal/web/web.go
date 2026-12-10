@@ -42,7 +42,7 @@ type Config struct {
 var assets embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL,
+	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL, "pagePostsPath": pagePostsPath,
 	"bookmarkHref": bookmarkHref, "blockedLinkSchemes": func() string { return link.BlockedSchemes },
 }).ParseFS(assets, "templates/*.html"))
 
@@ -106,6 +106,7 @@ func New(s *store.Store, c Config) http.Handler {
 		a.render(w, r, http.StatusOK, "about", view{Title: requestLanguage(r).T("About Cave", "关于 Cave"), User: u})
 	}))
 	a.registerForum(mux)
+	a.registerPagePosts(mux)
 	a.registerDirectMessages(mux)
 	mux.HandleFunc("GET "+accountPath, a.route(true, a.accountSettings))
 	mux.HandleFunc("POST "+accountPath, a.route(true, a.saveProfile))

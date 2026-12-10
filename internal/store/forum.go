@@ -60,8 +60,12 @@ func (s *Store) ForumComments(ctx context.Context, pageID, postID string, limit,
 }
 
 func (s *Store) AddForumPost(ctx context.Context, pageID, userID, title, body string) (string, error) {
+	return insertForumPost(ctx, s.db, pageID, userID, title, body)
+}
+
+func insertForumPost(ctx context.Context, q queryer, pageID, userID, title, body string) (string, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `INSERT INTO forum_posts (page_id, author_id, title, body)
+	err := q.QueryRowContext(ctx, `INSERT INTO forum_posts (page_id, author_id, title, body)
 		VALUES ($1, $2, $3, $4) RETURNING id::text`, pageID, userID, title, body).Scan(&id)
 	return id, lookupError(err)
 }

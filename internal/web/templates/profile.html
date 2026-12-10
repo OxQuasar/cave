@@ -31,7 +31,7 @@
 
 {{define "publicHome"}}
   {{if .Data.Frame.URL}}
-    {{if and .User.Approved (ne .User.ID .Data.ID)}}<nav class="member-summary"><a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a></nav>{{end}}
+    {{if .User.Approved}}<nav class="member-summary actions">{{if ne .User.ID .Data.ID}}<a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a>{{end}}<a href="{{pagePostsPath .Data.Frame.PageID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a></nav>{{end}}
     <section class="member-home" aria-label="{{.Lang.T "Published homepage" "已发布的个人主页"}}">
       {{template "pageDocument" (pair .Lang .Data.Frame)}}
     </section>

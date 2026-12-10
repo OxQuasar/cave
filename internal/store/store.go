@@ -53,6 +53,8 @@ func (p Page) PublicRevisionID() string {
 type Project struct {
 	ID, PageID, AuthorID, Title, Description, Needs, Contact string
 	Hidden                                                   bool
+	Alias                                                    string
+	CreatedAt                                                time.Time
 }
 type Draft struct {
 	PageID, UserID, BaseID, HeadID string

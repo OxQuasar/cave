@@ -1,0 +1,45 @@
+{{define "pagePostDialog"}}
+<script type="module" src="/static/page-posts.js"></script>
+<dialog id="cave-post-dialog" class="external-app post-dialog" aria-labelledby="cave-post-title"
+  data-error="{{.Lang.T "Could not complete the request. Try again." "未能完成请求，请重试。"}}"
+  data-missing="{{.Lang.T "This board is not available on the published page." "已发布页面上没有此板块。"}}"
+  data-signed-out="{{.Lang.T "Sign in to publish a post." "请先登录再发帖。"}}"
+  data-unapproved="{{.Lang.T "Cave membership is required to publish." "只有 Cave 成员可以发帖。"}}">
+  <h2 id="cave-post-title">{{.Lang.T "Publish a post" "发布帖子"}}</h2>
+  <p data-post-destination hidden>{{.Lang.T "Live destination:" "发布到："}} <strong data-post-board></strong> · <span data-post-page-title></span></p>
+  <p data-post-loading>{{.Lang.T "Loading board…" "正在载入板块…"}}</p>
+  <p data-post-status role="alert" hidden></p>
+  <p data-post-signin hidden><a href="/login">{{.Lang.T "Sign in" "登录"}}</a></p>
+  <p data-post-enter hidden><a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a></p>
+  <form data-post-form class="post-fields" hidden>
+    <p>{{.Lang.T "This post and all fields will be public. Publishing a post does not publish page edits." "帖子及其所有字段都会公开。发布帖子不会发布页面修改。"}}</p>
+    <label>{{.Lang.T "Title" "标题"}} <input name="title" maxlength="120"></label>
+    <label>{{.Lang.T "Post" "正文"}} <textarea name="body" rows="5" maxlength="2500" required></textarea></label>
+    <div data-post-fields class="post-fields"></div>
+    <button type="submit">{{.Lang.T "Publish post" "发布帖子"}}</button>
+  </form>
+  <form method="dialog"><button type="submit" class="secondary">{{.Lang.T "Close" "关闭"}}</button></form>
+</dialog>
+{{end}}
+
+{{define "pagePosts"}}{{template "head" .}}
+  <a href="{{.Data.Back}}">{{.Lang.T "Back to page" "返回页面"}}</a>
+  <h1>{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</h1>
+  <p>{{.Lang.T "Remove posts you wrote, or moderate posts on a page you own or administer." "移除你发布的帖子，或管理你拥有或负责的页面上的帖子。"}}</p>
+  {{range .Data.Posts}}
+    <article class="custom-post">
+      <p><code>{{.Board}}</code> · {{.Alias}} · {{utc .CreatedAt}}</p>
+      {{if .Title}}<h2>{{.Title}}</h2>{{end}}
+      <div class="post-text">{{.Body}}</div>
+      {{if .Fields}}<dl>{{range $name, $value := .Fields}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}</dl>{{end}}
+      <form method="post" action="{{$.Data.Path}}/{{.Board}}/{{.ID}}/hide">
+        <label><input type="checkbox" name="confirm" value="hide" required> {{$.Lang.T "Confirm removal" "确认移除"}}</label>
+        <button type="submit" class="secondary">{{$.Lang.T "Remove post" "移除帖子"}}</button>
+      </form>
+    </article>
+  {{else}}<p>{{.Lang.T "No custom posts to manage." "没有可管理的自定义帖子。"}}</p>{{end}}
+  <nav class="actions" aria-label="{{.Lang.T "Post pages" "帖子分页"}}">
+    {{if .Data.Prev}}<a href="{{.Data.Prev}}">{{.Lang.T "Previous" "上一页"}}</a>{{end}}
+    {{if .Data.Next}}<a href="{{.Data.Next}}">{{.Lang.T "Next" "下一页"}}</a>{{end}}
+  </nav>
+{{template "foot" .}}{{end}}

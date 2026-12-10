@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -288,24 +289,6 @@ func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.U
 	}
 }
 
-func validContact(contact string) bool {
-	if len(contact) > 2048 || strings.ContainsAny(contact, " \\\t\r\n") {
-		return false
-	}
-	u, err := url.Parse(contact)
-	if err != nil || u.User != nil {
-		return false
-	}
-	switch u.Scheme {
-	case "https", "http":
-		return u.Hostname() != ""
-	case "mailto":
-		return u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(contact, "#%") && validEmail(u.Opaque)
-	default:
-		return false
-	}
-}
-
 func validText(s string, maxRunes int) bool {
 	return s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00') && utf8.RuneCountInString(s) <= maxRunes
 }
@@ -355,8 +338,9 @@ func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) 
 		Needs:       strings.TrimSpace(r.PostForm.Get("needs")),
 		Contact:     strings.TrimSpace(r.PostForm.Get("contact")),
 	}
-	if !validText(project.Title, 100) || !validText(project.Description, 1000) ||
-		!validText(project.Needs, 500) || !validContact(project.Contact) {
+	if _, err := postboard.Builtin(postboard.Projects).Normalize(postboard.Projects, postboard.Content{
+		Title: project.Title, Body: project.Description, Fields: map[string]string{"needs": project.Needs, "contact": project.Contact},
+	}); err != nil {
 		a.problem(w, r, http.StatusBadRequest, u, "Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.", back)
 		return
 	}

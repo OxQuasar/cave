@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/OxQuasar/cave/internal/draft"
+	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -31,6 +32,8 @@ type Source interface {
 	PublicProfile(context.Context, string) (store.Profile, error)
 	PublicBookmarks(context.Context, string) ([]store.Bookmark, error)
 	ForumPosts(context.Context, string, string, int, int) ([]store.ForumPost, error)
+	PostBoard(context.Context, store.Page, string) (postboard.Board, error)
+	PublicPagePosts(context.Context, string, string, int, int) ([]store.PagePost, error)
 }
 
 // Server is the root handler for the dedicated preview listener.
@@ -40,6 +43,7 @@ type Server struct {
 	appOrigin     string
 	policy        string
 	storageScript string
+	dataScript    string
 	key           []byte
 	now           func() time.Time
 }
@@ -70,6 +74,7 @@ func New(source Source, appURL, previewURL string, key []byte) (*Server, error) 
 	return &Server{
 		source: source, origin: preview.String(), host: preview.Host, appOrigin: app.String(), policy: basePolicy + app.String(),
 		storageScript: "((appOrigin) => {\n" + storageClient + "\n})(" + strconv.Quote(app.String()) + ");\n",
+		dataScript:    "((appOrigin) => {\n" + dataClient + "\n})(" + strconv.Quote(app.String()) + ");\n",
 		key:           append([]byte(nil), key...), now: time.Now,
 	}, nil
 }
@@ -199,7 +204,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if isHelper {
 		body := s.storageScript
 		if file == draft.DataScriptPath {
-			body = dataClient
+			body = s.dataScript
 		}
 		h.Set("Access-Control-Allow-Origin", "*")
 		respond(w, r, http.StatusOK, contentType(".js"), body)

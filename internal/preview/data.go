@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/OxQuasar/cave/internal/link"
+	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -39,8 +40,14 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 	case "forum-posts":
 		list = s.listForumPosts
 	default:
-		respondError(w, r, http.StatusNotFound)
-		return
+		key, ok := strings.CutPrefix(dataset, "posts/")
+		if !ok || !postboard.ValidName(key) {
+			respondError(w, r, http.StatusNotFound)
+			return
+		}
+		list = func(ctx context.Context, p store.Page, limit, offset int) (any, bool, error) {
+			return s.listPagePosts(ctx, p, key, limit, offset)
+		}
 	}
 	limit, offset, ok := dataPagination(r.URL.RawQuery)
 	if !ok {
@@ -122,6 +129,44 @@ func (s *Server) listPage(ctx context.Context, page store.Page, _, offset int) (
 		m.Title, m.Alias, m.About = p.DisplayAlias(), p.DisplayAlias(), p.AboutMe
 	}
 	return []metadata{m}, false, nil
+}
+
+func (s *Server) listPagePosts(ctx context.Context, page store.Page, key string, limit, offset int) (any, bool, error) {
+	if _, err := s.source.PostBoard(ctx, page, key); err != nil {
+		return nil, false, err
+	}
+	var items []store.PagePost
+	switch key {
+	case postboard.Projects:
+		rows, err := s.source.PublicProjects(ctx, page.ID, limit+1, offset)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, p := range rows {
+			items = append(items, store.PagePost{ID: p.ID, Alias: p.Alias, CreatedAt: p.CreatedAt.UTC(),
+				Content: postboard.Content{Title: p.Title, Body: p.Description,
+					Fields: map[string]string{"needs": p.Needs, "contact": projectContactLink(p.Contact)}}})
+		}
+	case postboard.Forum:
+		rows, err := s.source.ForumPosts(ctx, page.ID, "", limit+1, offset)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, p := range rows {
+			items = append(items, store.PagePost{ID: p.ID, Alias: p.Author.DisplayAlias(), CreatedAt: p.Created.UTC(),
+				Content: postboard.Content{Title: p.Title, Body: p.Body}})
+		}
+	default:
+		var err error
+		items, err = s.source.PublicPagePosts(ctx, page.ID, key, limit+1, offset)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if items == nil {
+		items = []store.PagePost{}
+	}
+	return items[:min(len(items), limit)], len(items) > limit, nil
 }
 
 func projectContactLink(raw string) string {

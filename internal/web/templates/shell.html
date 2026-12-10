@@ -59,6 +59,7 @@
 
 {{define "foot"}}</main>
 {{if .ExternalApps}}{{template "externalApp" .}}{{end}}
+{{if .PageStorage}}{{template "pagePostDialog" .}}{{end}}
 </body>
 </html>{{end}}
 
@@ -83,6 +84,7 @@
           <a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a>
           <a href="/personal?view=draft">{{.Lang.T "Edit draft" "编辑草稿"}}</a>
         {{end}}
+        {{if .Data.Public.Frame.PageID}}<a href="{{pagePostsPath .Data.Public.Frame.PageID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>{{end}}
         {{if .User.RootAdmin}}<a href="/admin">{{.Lang.T "Root admin" "站点管理"}}</a> <a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a>{{end}}
         {{with .Data.Notice}}<span role="status" class="notice">{{$.Lang.Message .}}</span>{{end}}
       </div>

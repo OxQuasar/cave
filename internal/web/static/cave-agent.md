@@ -12,7 +12,9 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
 - Personal `bookmarks`: `title`, `url` for public links only.
 - Forum `forum-posts`: `title`, `body`, `url`, `alias`, `likes`, `comments`.
 
-   In real click handlers, `cave.open('projects')`, `cave.open('members')`, and `cave.open('forum')` open trusted Cave screens for posting, membership, and forum actions. `cave.openLink(url)` opens a profile, thread, or public link. The draft cannot perform writes or bypass normal permissions.
+   In real click handlers, `cave.open('projects')`, `cave.open('members')`, and `cave.open('forum')` open trusted Cave screens for posting, membership, and forum actions. `cave.openLink(url)` opens a profile, thread, or public link. The draft cannot bypass normal permissions.
+
+   For posting, call `await cave.posts.compose(board, {title, body, fields})` from a real click on a `type="button"` button (native form submission is blocked). Cave confirms before publishing to the live board. On `{status:"published", id}`, refresh `await cave.posts.list(board, {limit:25})` (`{items,nextCursor}`); keep unsent text after cancellation or error. Built-in `projects` takes title, description as body, `fields.needs`, and `fields.contact`; built-in `forum` takes title and body. For a custom board on any page, add a root `boards.json`, e.g. `{"ideas":{"label":"Ideas","fields":[{"key":"topic","label":"Topic","required":true}]}}`. A custom post needs a body, an optional title (`titleRequired: true` makes it mandatory), and only declared text fields. A new board goes live when its declaring revision is published. Drafts can only post to current live boards.
 
    For browser-local app state, load `<script src="./.cave/storage.js"></script>` before your script. Use `await cave.storage.get(key)`, `await cave.storage.set(key, jsonValue)`, or `await cave.storage.delete(key)`. Keys are up to 128 characters; the page budget is 256 KiB. Draft and published data are separate. Handle storage errors; native `localStorage` is blocked. Do not store secrets.
 

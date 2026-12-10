@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
+	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -238,12 +239,12 @@ func TestTrustedHeadersAndVendorArtifact(t *testing.T) {
 
 func TestProjectContactValidation(t *testing.T) {
 	for _, good := range []string{"https://team.example/contact?src=board", "http://team.example", "mailto:person@example.com"} {
-		if !validContact(good) {
+		if !postboard.ValidContact(good) {
 			t.Errorf("rejected %q", good)
 		}
 	}
 	for _, bad := range []string{"", "/local", "//external.example", "javascript:alert(1)", "data:text/html,hi", "https:external.example", "https://trusted.example@elsewhere.example", `https:\\example.test`, "mailto:person@example.com?bcc=x"} {
-		if validContact(bad) {
+		if postboard.ValidContact(bad) {
 			t.Errorf("accepted %q", bad)
 		}
 	}

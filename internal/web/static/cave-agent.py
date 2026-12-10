@@ -65,7 +65,7 @@ def post(config, route, payload, *, retry=True):
 
 def valid_path(name):
     parts = name.split("/")
-    return (len(name) <= 255 and name.endswith((".html", ".css", ".js", ".txt"))
+    return (len(name) <= 255 and (name == "boards.json" or name.endswith((".html", ".css", ".js", ".txt")))
             and all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]*", p)
                     and not p.endswith(".") for p in parts))
 
@@ -204,7 +204,10 @@ def hook(root, event):
               + {"community": "page, projects, members", "personal": "page, bookmarks", "forum": "page, forum-posts"}
               .get(snapshot.get("page_kind"), "page") + ". See /help/agent for API fields. "
               "Use cave.open('projects'/'members'/'forum') from a real click to open trusted Cave controls. "
-              "Chat, private data and write permissions are not part of the page.")
+              "Build custom post forms with cave.posts.compose(board, {title, body, fields}) from a click; "
+              "Cave confirms before writing. Read the live board with cave.posts.list(board). "
+              "Use projects or forum where available, or declare custom boards in root boards.json. "
+              "See /static/cave-agent.md for the manifest and fields. The page cannot bypass write permissions.")
         if snapshot.get("image_paths"):
             print("Available uploaded image paths (reference them in HTML/CSS): " + ", ".join(snapshot["image_paths"]))
     elif kind in ("Stop", "StopFailure") and old:

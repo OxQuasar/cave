@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/OxQuasar/cave/internal/postboard"
 )
 
 const (
@@ -31,7 +33,7 @@ func ValidPath(path string) bool {
 		}
 	}
 	switch {
-	case strings.HasSuffix(path, ".html"), strings.HasSuffix(path, ".css"), strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".txt"):
+	case path == postboard.Manifest, strings.HasSuffix(path, ".html"), strings.HasSuffix(path, ".css"), strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".txt"):
 		return true
 	default:
 		return false
@@ -55,6 +57,11 @@ func Validate(files map[string]string) error {
 		remaining -= len(body)
 		if !utf8.ValidString(body) || strings.ContainsRune(body, '\x00') {
 			return fmt.Errorf("snapshot file %q is not UTF-8 text without NUL bytes", path)
+		}
+		if path == postboard.Manifest {
+			if _, err := postboard.Parse(body); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
 		}
 		// Don't allow one path to refer to both a file and a directory.
 		for end := strings.IndexByte(path, '/'); end >= 0; {

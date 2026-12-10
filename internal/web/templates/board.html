@@ -12,6 +12,7 @@
       </div>
       {{if .User.Approved}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
+          <a href="{{pagePostsPath .Data.Page.ID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>
           {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
           {{if $editing}}
             <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
