@@ -107,6 +107,7 @@ type adminView struct {
 	AutoGrant   bool
 	Members     []store.MemberUsage
 	RootAdmins  []store.RootAdmin
+	OnlineCount int
 	Notice      string
 }
 
@@ -124,6 +125,9 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request, u store.User) {
 	v := adminView{Shared: a.config.Shared, Members: members, Notice: r.URL.Query().Get("result")}
 	if err == nil {
 		v.RootAdmins, err = a.store.RootAdmins(r.Context())
+	}
+	if err == nil {
+		v.OnlineCount, err = a.store.OnlineMembers(r.Context(), time.Now().UTC())
 	}
 	if err == nil {
 		v.DefaultCap, err = a.store.SharedDefaultCap(r.Context())

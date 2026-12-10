@@ -122,6 +122,7 @@ func New(s *store.Store, c Config) http.Handler {
 	a.registerAuth(mux)
 	a.registerEntry(mux)
 	a.registerAdmin(mux)
+	a.registerPresence(mux)
 	a.registerDeletions(mux)
 	mux.HandleFunc("GET /hacker-house", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, sharedPath("hacker-house"), http.StatusPermanentRedirect)

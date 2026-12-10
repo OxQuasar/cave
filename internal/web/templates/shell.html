@@ -60,6 +60,7 @@
 {{define "foot"}}</main>
 {{if .ExternalApps}}{{template "externalApp" .}}{{end}}
 {{if .PageStorage}}{{template "pagePostDialog" .}}{{end}}
+{{if .User.Approved}}<script defer src="/static/presence.js" data-member="{{.User.ID}}"></script>{{end}}
 </body>
 </html>{{end}}
 
