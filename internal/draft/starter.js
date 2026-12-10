@@ -1,4 +1,4 @@
-(() => {
+(async () => {
     const make = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
     const link = (name, url) => {
         const a = make('a', name);
@@ -8,10 +8,19 @@
         });
         return a;
     };
-    const zh = (navigator.language || '').startsWith('zh');
+    const zh = (await cave.getLanguage()) === 'zh-CN';
     const error = zh ? '无法加载，请重试。' : 'Could not load. Try again.';
+    if (zh) {
+        const labels = {projects: '项目面板', forum: '论坛帖子'};
+        for (const node of document.querySelectorAll('[data-cave-label]')) {
+            if (Object.hasOwn(labels, node.dataset.caveLabel)) node.textContent = labels[node.dataset.caveLabel];
+        }
+    }
     for (const node of document.querySelectorAll('[data-cave-action]')) {
-        node.addEventListener('click', () => cave.open(node.dataset.caveAction));
+        const action = node.dataset.caveAction;
+        if (zh && action === 'forum') node.textContent = '浏览或发布讨论';
+        if (zh && action === 'projects') node.textContent = '发布或管理项目';
+        node.addEventListener('click', () => cave.open(action));
     }
     const fields = document.querySelectorAll('[data-cave-field]');
     if (fields.length) cave.data.list('page').then(({items:[page]}) => {

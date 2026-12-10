@@ -6,6 +6,25 @@
     const path = location.pathname;
     const draft = path.startsWith('/p/') && !!nonce;
     const changes = new Map();
+    let language;
+
+    function getLanguage() {
+        return language ??= new Promise(resolve => {
+            const fallback = new URLSearchParams(location.search).get('lang') === 'zh-CN' ? 'zh-CN' : 'en';
+            if (parent === window) { resolve(fallback); return; }
+            const {port1, port2} = new MessageChannel();
+            const timer = setTimeout(() => {
+                port1.close();
+                resolve(fallback);
+            }, 1000);
+            port1.onmessage = ({data}) => {
+                clearTimeout(timer);
+                port1.close();
+                resolve(data === 'en' || data === 'zh-CN' ? data : fallback);
+            };
+            parent.postMessage({type: 'cave:page-language'}, appOrigin, [port2]);
+        });
+    }
 
     function requireName(value) {
         if (typeof value !== 'string' || !name.test(value)) throw new TypeError('Use a named Cave dataset or board.');
@@ -105,5 +124,5 @@
     function enter() {
         if (nonce && navigator.userActivation.isActive) parent.postMessage({type: 'cave:post-entry', nonce, path}, appOrigin);
     }
-    window.cave = {...window.cave, data, posts, open, openLink, enter};
+    window.cave = {...window.cave, data, posts, open, openLink, enter, getLanguage};
 })();

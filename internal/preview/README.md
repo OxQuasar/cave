@@ -16,6 +16,10 @@ Include `<script src="./.cave/data.js"></script>` before your own script. `await
 
 The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('members')` or `cave.open('forum')` in a real click handler to navigate to a page-scoped trusted screen; `cave.openLink(url)` opens public profile and thread destinations or prompts to open an external link. Cave still checks sign-in, authorization, and any required confirmation there.
 
+## Visitor language
+
+After loading `./.cave/data.js`, call `const lang = await cave.getLanguage()`. Inside Cave this returns the same effective `en` or `zh-CN` as the surrounding interface, including in draft and proposal previews. A standalone preview can use `?lang=zh-CN`; otherwise it defaults to `en`. Save both translations in the page files and select the matching copy at render time. The SDK does not translate text or change the page's saved source. Keep member-written content as written.
+
 ## Posting boards
 
 Load `./.cave/data.js` and build the form, cards, controls, and feedback in editable page files.

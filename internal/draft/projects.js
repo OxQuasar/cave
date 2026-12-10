@@ -1,4 +1,4 @@
-(() => {
+(async () => {
     const root = document.querySelector('[data-project-board]');
     if (!root) return;
     const find = s => root.querySelector(s);
@@ -6,7 +6,7 @@
     const list = find('[data-project-list]'), more = find('[data-project-more]');
     const compose = find('[data-project-compose]'), status = find('[data-project-status]');
     const entry = find('[data-project-entry]');
-    const zh = document.documentElement.lang.startsWith('zh') || navigator.language.startsWith('zh');
+    const zh = (await cave.getLanguage()) === 'zh-CN';
     const t = (en, cn) => zh ? cn : en;
     if (zh) {
         for (const [s, text] of Object.entries({

@@ -10,6 +10,8 @@ For data that should survive reloads (notes, preferences, games), load `<script 
 
 Load `<script src="./.cave/data.js"></script>` before your script. `await cave.data.list(name, {limit:25, cursor})` returns `{items, nextCursor}`. Omit `cursor` on the first request; pass back `nextCursor` until it is `null`. Fetch at page load or on refresh, and show empty and error states. Render user text with `textContent`, not `innerHTML`.
 
+For bilingual pages, save both English and Simplified Chinese copy in the draft at edit time. At runtime, use `const lang = await cave.getLanguage()` (from `./.cave/data.js`) to select `en` or `zh-CN` for page-authored copy, controls, and date formats. Use English as a fallback if a translation is missing. Do not infer Cave's language from `navigator.language` or the draft's HTML `lang` attribute. Do not call a translation service at runtime or translate live member content (such as posts, names, and bios). Set HTML `lang` to describe the rendered content, not to detect the site setting.
+
 - `page`: `kind`, `title`, `about`, and `alias` on personal pages.
 - Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`, `alias`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.

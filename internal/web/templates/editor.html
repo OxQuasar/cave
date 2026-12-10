@@ -272,7 +272,7 @@
       {{if .Data.PreviewURL}}
         <button class="secondary" type="button" data-preview-fullscreen hidden
           data-enter-label="{{$.Lang.T "Go fullscreen" "进入全屏"}}" data-exit-label="{{$.Lang.T "Exit fullscreen" "退出全屏"}}">{{$.Lang.T "Go fullscreen" "进入全屏"}}</button>
-        <a data-preview-tab href="{{.Data.PreviewURL}}" target="_blank" rel="noopener noreferrer">{{$.Lang.T "Open preview in a new tab" "在新标签页打开预览"}}</a>
+        <a data-preview-tab href="{{$.Lang.PreviewURL .Data.PreviewURL}}" target="_blank" rel="noopener noreferrer">{{$.Lang.T "Open preview in a new tab" "在新标签页打开预览"}}</a>
         <script type="module" src="/static/proposal-preview.js"></script>
       {{end}}
     </header>

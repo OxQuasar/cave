@@ -181,6 +181,10 @@
       </dl>
       <p>{{.Lang.T "To end an interrupted turn, call finish with turn_id, the latest revision_id and failed set to true. If access returns 401, get a new pairing code in AI settings." "如需结束中断的操作，请调用 finish，提交 turn_id、最近读取的 revision_id，并将 failed 设为 true。如收到 401，请在 AI 设置中重新获取配对码。"}}</p>
     </section>
+    <section>
+      <h2>{{.Lang.T "Bilingual pages" "双语页面"}}</h2>
+      <p>{{.Lang.T "Save both translations in the draft. Load" "将两种语言的文案保存在草稿中。加载"}} <code>./.cave/data.js</code> {{.Lang.T "and use" "后，使用"}} <code>await cave.getLanguage()</code> {{.Lang.T "to select English or Simplified Chinese based on the visitor’s Cave language setting. Leave member-written content as written." "根据访客在 Cave 中的语言设置选择英文或简体中文。成员撰写的内容保留原文。"}}</p>
+    </section>
     <a class="entry-followup" href="/static/cave-agent.md">{{.Lang.T "Read the agent protocol (Markdown, English)" "阅读 Agent 协议原文（英文 Markdown）"}}</a>
   </article>
 {{template "foot" .}}{{end}}

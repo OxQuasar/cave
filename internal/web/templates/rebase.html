@@ -38,7 +38,7 @@
   <section data-merge-result {{if not $v.ResultFrame.Available}}hidden{{end}}>
     <h2>{{.Lang.T "Combined preview" "合并结果预览"}}</h2>
     <p>{{.Lang.T "This is only a preview. Saving updates your private draft, not the published page." "这只是预览。保存仅更新你的私有草稿，不会改动公开页面。"}}</p>
-    <iframe class="preview" data-result-frame title="{{.Lang.T "Combined preview" "合并结果预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" {{with $v.ResultFrame.URL}}src="{{.}}"{{end}}></iframe>
+    <iframe class="preview" data-cave-preview data-result-frame title="{{.Lang.T "Combined preview" "合并结果预览"}}" sandbox="allow-scripts" referrerpolicy="no-referrer" {{with $v.ResultFrame.URL}}src="{{.}}"{{end}}></iframe>
   </section>
   <p><a href="{{$v.Back}}">{{.Lang.T "Back to draft" "返回草稿"}}</a></p>
   {{if $v.Choices}}

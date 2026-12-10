@@ -7,6 +7,8 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
 3. Edit the returned HTML, CSS, JS and text files. Use relative paths for scripts and stylesheets. For images, use an uploaded path from `image_paths` or a direct HTTPS image URL. Return all text files including `index.html` (5 MiB total for paths and source); omitted text files are deleted. Do not include image bytes as files. For a conversation without edits, return the original files.
    Edit `index.html` and its CSS/JS to build the full body, not Cave's navigation, chat, or account controls. Load `<script src="./.cave/data.js"></script>` before your script and call `await cave.data.list(name, {limit:25, cursor})` to get `{items, nextCursor}`. Omit `cursor` on the first call; pass back `nextCursor` until it is `null`. Render public records with `textContent` instead of hardcoding them.
 
+   For bilingual pages, write and save both English and Simplified Chinese copy in the draft. Use `await cave.getLanguage()` from `./.cave/data.js` to select `en` or `zh-CN` at runtime. Follow Cave's setting, not `navigator.language` or the draft's HTML `lang`. Leave live member content as written and do not call a translation service on page load.
+
 - `page`: `kind`, `title`, `about`, and `alias` on personal pages.
 - Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`, `alias`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.

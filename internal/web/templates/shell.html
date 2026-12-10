@@ -14,6 +14,7 @@
   {{if eq .Screen "board" "review" "forum" "rebase"}}<link rel="stylesheet" href="/static/board.css">{{end}}
   {{if eq .Screen "forum" "forumDiscussions" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
   {{if .PageStorage}}<script src="/static/page-storage.js"></script>{{end}}
+  {{if or $publishedHome (eq .Screen "personal" "board" "review" "forum" "rebase")}}<script src="/static/page-language.js"></script>{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{else if $publishedHome}} class="member-home-body"{{end}}>
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>

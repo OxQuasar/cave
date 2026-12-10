@@ -69,6 +69,18 @@ func (lang language) Message(message string) string {
 	return message
 }
 
+// PreviewURL carries the current language to a preview opened outside the Cave shell.
+func (lang language) PreviewURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	q := u.Query()
+	q.Set("lang", lang.T("en", "zh-CN"))
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 func pair(lang language, data any) view {
 	return view{Lang: lang, Data: data}
 }
