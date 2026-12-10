@@ -242,11 +242,10 @@
 {{end}}
 
 {{define "proposals"}}{{template "head" .}}
-  <p class="kicker">{{$.Lang.T "Proposals" "提案"}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
+  <a class="auth-back" href="{{.Data.PagePath}}"><span aria-hidden="true">← </span>{{printf ($.Lang.T "Back to %s" "返回%s") .Data.Page.Title}}</a>
   <h1>{{$.Lang.T "Page proposals" "页面修改提案"}}</h1>
   <p>{{$.Lang.T "Members propose changes to this community’s page. Anyone can view the exact revision each member submitted. Only the community’s admins can approve one, and only while it is still based on the current live version." "成员可以提议修改此社区的页面。所有人都可以查看每份提交的版本。只有社区管理员可以批准，且仅限提案仍基于当前线上版本时。"}}</p>
   {{template "proposalList" .}}
-  <p><a href="{{.Data.PagePath}}">{{printf ($.Lang.T "Back to %s" "返回%s") .Data.Page.Title}}</a></p>
 {{template "foot" .}}{{end}}
 
 {{define "proposalList"}}
@@ -262,6 +261,7 @@
 
 {{define "review"}}{{template "head" .}}
   {{$p := .Data.Proposal}}
+  <a class="auth-back" href="{{.Data.BackURL}}"><span aria-hidden="true">← </span>{{$.Lang.T "Back to proposals" "返回提案列表"}}</a>
   <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
   <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}{{if not $p.UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc $p.UpdatedAt}}{{end}}</p>
@@ -307,5 +307,4 @@
     </form>
   {{end}}
   {{template "proposalDiscussion" .}}
-  <p><a href="{{.Data.BackURL}}">{{$.Lang.T "Back to proposals" "返回提案列表"}}</a></p>
 {{template "foot" .}}{{end}}
