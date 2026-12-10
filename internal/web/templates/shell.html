@@ -84,7 +84,7 @@
         {{else}}
           <strong>{{if .Data.Public.Frame.URL}}{{.Lang.T "Published page" "已发布页面"}}{{else}}{{.Lang.T "Public profile" "公开资料"}}{{end}}</strong>
           <a href="/members/{{.User.ID}}">{{.User.DisplayAlias}}</a>
-          <a href="/personal?view=draft">{{.Lang.T "Preview draft" "预览草稿"}}</a>
+          <a href="/personal?view=draft">{{.Lang.T "Edit draft" "编辑草稿"}}</a>
         {{end}}
         {{if .User.RootAdmin}}<a href="/admin">{{.Lang.T "Root admin" "站点管理"}}</a> <a href="/admin/entry">{{.Lang.T "Entry queue" "加入审核"}}</a>{{end}}
         {{with .Data.Notice}}<span role="status" class="notice">{{$.Lang.Message .}}</span>{{end}}

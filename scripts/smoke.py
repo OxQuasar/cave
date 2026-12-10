@@ -329,7 +329,7 @@ def private_flow(guest, admin, author, other, preview, label):
                if re.fullmatch(f"/threads/{UUID}/run", attrs.get("action", ""))], "ready homepage chat form")
     check(run in author.page(HOME_DRAFT).text, "homepage did not reuse its chat")
     published = author.page("/personal")
-    check(published.link("Preview draft") == HOME_DRAFT and personal.link("View published page") == "/personal" and
+    check(published.link("Edit draft") == HOME_DRAFT and personal.link("View published page") == "/personal" and
           not any("data-draft-frame" in attrs for attrs in published.attrs("iframe")), "My Home should open on the public view")
     page = one([action.removesuffix("/draft/apply?from=home") for action in personal.form_fields
                 if re.fullmatch(f"/pages/{UUID}/draft/apply\\?from=home", action or "")], "personal page")
@@ -643,7 +643,7 @@ def submit(app, thread, editor, page, revision):
 
 def proposal_flow(guest, admin, author, other, preview, live_url, label):
     board = author.page(BOARD)
-    editor = board.link("Preview draft")
+    editor = board.link("Edit draft")
     check(editor == BOARD + "?view=draft" and not any("data-draft-frame" in attrs for attrs in board.attrs("iframe")),
           "community should open on the public view")
     page = board.link("Proposals").removesuffix("/proposals")
@@ -737,10 +737,10 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     check(my_home.attrs("html", **{"class": "manual-page"}) and my_home.attrs("iframe", **{"data-draft-frame": None}),
           "personal editing should use the manual theme and a draft preview")
     check(author.page(BOARD + "?view=draft").attrs("iframe", **{"data-draft-frame": None}), "community draft frame is missing")
-    forum_draft = author.page(author.page(forum).link("Preview draft"))
+    forum_draft = author.page(author.page(forum).link("Edit draft"))
     check(forum_draft.attrs("iframe", **{"data-draft-frame": None}) and forum_draft.link("View published page") == forum,
           "forum should use the same draft and published flow")
-    for viewer, label_text in ((author, "Preview draft"), (admin, "Review page proposals")):
+    for viewer, label_text in ((author, "Edit draft"), (admin, "Review page proposals")):
         markup = viewer.page(viewer.page(forum).link(label_text))
         check(markup.attrs("html", **{"class": "manual-page"}),
               "Forum's shared-page tools should use the manual theme")
@@ -855,7 +855,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
         check(not page.attrs("a", href="/admin/entry"), "Entry queue link appeared outside root admin My Home")
     check(admin_board.attrs("dialog", id="board-admin") and not board.attrs("dialog", id="board-admin"),
           f"the seeded admin {admin_email} should have the Admin panel")
-    admin_draft = admin.page(admin_board.link("Preview draft"))
+    admin_draft = admin.page(admin_board.link("Edit draft"))
     check(admin_draft.attrs("dialog", id="board-ai-settings") and not admin_board.attrs("dialog", id="board-ai-settings")
           and admin_draft.attrs("details", **{"class": "chat-dock", "open": None})
           and not board.attrs("details", **{"class": "chat-dock"}), "board chat and AI settings should only appear in draft view")
@@ -864,7 +864,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     enter_member(author, mailpit, admin, author_email, require_approval=require_approval, verify=True)
     enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test", require_approval=require_approval)
     check(not author.page(HOME_DRAFT).attrs("a", href="/admin/entry"), "regular member can see Entry queue")
-    author_board = author.page(author.page(BOARD).link("Preview draft"))
+    author_board = author.page(author.page(BOARD).link("Edit draft"))
     check(author_board.attrs("details", **{"class": "chat-dock", "open": None})
           and author_board.attrs("dialog", id="board-ai-settings") and not author_board.attrs("dialog", id="board-admin"),
           "members should get the board chat and AI settings, but not the Admin panel")

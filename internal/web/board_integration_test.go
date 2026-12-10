@@ -387,7 +387,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	assertDocument(get(peer, board, 200), liveURL, false)
 	defaultView := get(admin, board, 200)
 	assertCanvas(defaultView, liveURL, false)
-	if !strings.Contains(defaultView, `href="`+draftPath(p, "")+`">Preview draft</a>`) || strings.Contains(defaultView, prompt) || strings.Contains(defaultView, d.HeadID) {
+	if !strings.Contains(defaultView, `href="`+draftPath(p, "")+`">Edit draft</a>`) || strings.Contains(defaultView, prompt) || strings.Contains(defaultView, d.HeadID) {
 		t.Fatal("default board should link to the draft without exposing it")
 	}
 	publishedPath := board + "?view=published"

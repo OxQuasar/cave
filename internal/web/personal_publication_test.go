@@ -130,7 +130,7 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		t.Fatal("Users does not link to the member's homepage")
 	}
 	profile("")
-	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") || !strings.Contains(body, `href="/personal?view=draft">Preview draft</a>`) || strings.Contains(body, "<iframe") || strings.Contains(body, "data-chat-panel") {
+	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") || !strings.Contains(body, `href="/personal?view=draft">Edit draft</a>`) || strings.Contains(body, "<iframe") || strings.Contains(body, "data-chat-panel") {
 		t.Fatal("unpublished My Home should show only the public profile and link to the draft")
 	}
 	d := getDraft()
