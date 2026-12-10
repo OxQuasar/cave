@@ -2,13 +2,12 @@ package web
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/OxQuasar/cave/internal/link"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -44,7 +43,7 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 		}
 		b.ID = id
 	}
-	invalid := lang.T("Enter a web address such as example.com and an optional title of up to 120 characters.", "请输入网址（例如 example.com），标题可选，最多 120 个字符。")
+	invalid := lang.T("Enter a web address or app link and an optional title of up to 120 characters.", "请输入网址或应用链接，标题可选，最多 120 个字符。")
 	if !readForm(w, r) {
 		a.renderLinks(w, r, u, http.StatusBadRequest, invalid, b)
 		return
@@ -56,8 +55,8 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 		b.URL = strings.TrimSpace(r.PostForm.Get("url"))
 		b.Title = strings.Join(strings.Fields(r.PostForm.Get("title")), " ")
 		b.Public = r.PostForm.Get("public") == "yes"
-		address, ok := normalizeBookmarkURL(b.URL)
-		if !ok || (b.Title != "" && !validText(b.Title, 120)) {
+		address := link.Bookmark(b.URL, true)
+		if address == "" || (b.Title != "" && !validText(b.Title, 120)) {
 			a.renderLinks(w, r, u, http.StatusBadRequest, invalid, b)
 			return
 		}
@@ -79,31 +78,9 @@ func (a *app) saveBookmark(w http.ResponseWriter, r *http.Request, u store.User)
 	http.Redirect(w, r, personalLinksPath, http.StatusSeeOther)
 }
 
-// Bookmarks are ordinary links, not embeds. Cave never fetches their URLs.
-func normalizeBookmarkURL(raw string) (string, bool) {
-	const maxBytes = 2048
-	if len(raw) > maxBytes || !utf8.ValidString(raw) || strings.ContainsRune(raw, '\\') || strings.ContainsFunc(raw, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}) {
-		return "", false
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", false
-	}
-	if u.Scheme == "" {
-		raw = "https://" + raw
-		u, err = url.Parse(raw)
-		// Infer HTTPS for a bare domain, not for relative paths or single words.
-		if err != nil || !strings.Contains(strings.TrimSuffix(u.Hostname(), "."), ".") {
-			return "", false
-		}
-	}
-	if len(raw) > maxBytes || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
-		return "", false
-	}
-	return raw, true
-}
+// Bypass Go's generic scheme filter only for a validated bookmark. The
+// template still escapes the URL for its HTML attribute context.
+func bookmarkHref(raw string) template.URL { return template.URL(link.Bookmark(raw, false)) }
 
 // BookmarkForm keeps the stored link as the destination while showing an attempted edit.
 func (v linksView) BookmarkForm(b store.Bookmark) store.Bookmark {

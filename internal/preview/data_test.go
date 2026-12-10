@@ -10,6 +10,18 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
+func TestPublishedBookmarkSchemes(t *testing.T) {
+	s, f := newFixture(t)
+	p := f.pages["personal"]
+	p.OwnerID, p.PublishedID = personalID, personalLive
+	f.pages["personal"] = p
+	f.bookmarks = map[string][]store.Bookmark{personalID: {
+		{Title: "App link", URL: "my-app://item", Public: true},
+		{Title: "Unsafe", URL: "javascript:alert(1)", Public: true},
+	}}
+	assertResponse(t, request(s, "GET", "/live/personal/.cave/data/bookmarks"), 200, `{"items":[{"title":"App link","url":"my-app://item"}],"nextCursor":null}`)
+}
+
 func TestPublicDataScopeAndPagination(t *testing.T) {
 	s, f := newFixture(t)
 	f.pages["another"] = store.Page{ID: "8c337d88-d99f-422e-8383-77ff30c11d50", Slug: "another", Kind: "shared", LiveID: liveID}

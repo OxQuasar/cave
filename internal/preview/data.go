@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/OxQuasar/cave/internal/link"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -123,7 +124,7 @@ func (s *Server) listPage(ctx context.Context, page store.Page, _, offset int) (
 	return []metadata{m}, false, nil
 }
 
-func publicLink(raw string, email bool) string {
+func projectContactLink(raw string) string {
 	if len(raw) > 2048 || strings.ContainsAny(raw, "\\ \t\r\n") {
 		return ""
 	}
@@ -131,7 +132,7 @@ func publicLink(raw string, email bool) string {
 	if err != nil || u.User != nil {
 		return ""
 	}
-	if (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" || email && u.Scheme == "mailto" && u.Opaque != "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "#%") {
+	if (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" || u.Scheme == "mailto" && u.Opaque != "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "#%") {
 		return u.String()
 	}
 	return ""
@@ -154,7 +155,7 @@ func (s *Server) listProjects(ctx context.Context, page store.Page, limit, offse
 	}
 	items := make([]project, 0, min(len(projects), limit))
 	for _, p := range projects[:min(len(projects), limit)] {
-		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, publicLink(p.Contact, true)})
+		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, projectContactLink(p.Contact)})
 	}
 	return items, len(projects) > limit, nil
 }
@@ -174,7 +175,7 @@ func (s *Server) listBookmarks(ctx context.Context, page store.Page, limit, offs
 	start, end := min(offset, len(links)), min(offset+limit, len(links))
 	items := make([]bookmark, 0, end-start)
 	for _, b := range links[start:end] {
-		if u := publicLink(b.URL, false); u != "" {
+		if u := link.Bookmark(b.URL, false); u != "" {
 			items = append(items, bookmark{b.Title, u})
 		}
 	}

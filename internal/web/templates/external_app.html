@@ -1,15 +1,15 @@
 {{define "externalApp"}}
 <script type="module" src="/static/external-app.js"></script>
-<dialog id="cave-external-app" class="external-app" aria-labelledby="cave-external-title">
+<dialog id="cave-external-app" class="external-app" aria-labelledby="cave-external-title" data-blocked-schemes="{{blockedLinkSchemes}}">
   <div class="actions external-app-header">
     <h2 id="cave-external-title">{{.Lang.T "External app" "外部应用"}}</h2>
     <form method="dialog"><button type="submit" class="secondary">{{.Lang.T "Close" "关闭"}}</button></form>
   </div>
-  <p>{{.Lang.T "Requested site:" "请求的网站："}} <code data-app-host></code></p>
-  <p>{{.Lang.T "This external app may redirect. Don’t enter Cave sign-in codes or AI keys here." "此外部应用可能会跳转。请勿在此输入 Cave 登录验证码或 AI 密钥。"}}</p>
+  <p>{{.Lang.T "Destination:" "目标地址："}} <code data-app-host></code></p>
+  <p>{{.Lang.T "This link may open another site or an installed app. Don’t enter Cave sign-in codes or AI keys there." "此链接可能打开其他网站或已安装的应用。请勿在那里输入 Cave 登录验证码或 AI 密钥。"}}</p>
   <div class="actions external-app-actions">
     <button type="button" data-load-app>{{.Lang.T "Load app here" "在此加载应用"}}</button>
-    <a data-open-app target="_blank" rel="noopener noreferrer">{{.Lang.T "Open app in a new tab" "在新标签页打开应用"}}</a>
+    <a data-open-app target="_blank" rel="noopener noreferrer">{{.Lang.T "Open link" "打开链接"}}</a>
   </div>
   <div data-app-frame></div>
 </dialog>

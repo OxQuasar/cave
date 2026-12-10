@@ -136,6 +136,7 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .external-app::backdrop { background: #0009; }
 .external-app-header { justify-content: space-between; margin-bottom: .45rem; }
 .external-app-actions { margin-block: .65rem; }
+.external-app [data-app-host] { overflow-wrap: anywhere; }
 .external-app iframe { display: block; width: 100%; height: min(67dvh, 42rem); border: 1px solid var(--border); background: white; }
 .image-upload { margin: .6rem 0; min-width: 0; overflow-wrap: anywhere; }
 .image-upload ul { max-height: 7rem; overflow-y: auto; }

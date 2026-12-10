@@ -3,6 +3,7 @@ const appHost = panel.querySelector("[data-app-host]");
 const openLink = panel.querySelector("[data-open-app]");
 const loadButton = panel.querySelector("[data-load-app]");
 const mount = panel.querySelector("[data-app-frame]");
+const blockedSchemes = new RegExp(panel.dataset.blockedSchemes);
 
 function externalURL(value) {
     if (typeof value !== "string" || value.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(value)) return null;
@@ -44,13 +45,15 @@ window.addEventListener("message", event => {
         if (typeof raw !== "string" || raw.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(raw)) return;
         let url;
         try { url = new URL(raw); } catch { return; }
-        if (url.username || url.password || !["https:", "http:", "mailto:"].includes(url.protocol)) return;
-        if (url.origin === location.origin && /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname) && !url.search) {
+        const scheme = url.protocol.slice(0, -1);
+        if (url.username || url.password || blockedSchemes.test(scheme) || raw.length <= url.protocol.length) return;
+        const web = scheme === "https" || scheme === "http";
+        if (web && url.origin === location.origin && /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname) && !url.search) {
             location.assign(url.href);
             return;
         }
         closeApp();
-        appHost.textContent = url.host || url.pathname;
+        appHost.textContent = web ? url.host : url.href;
         openLink.href = url.href;
         loadButton.hidden = true;
         panel.showModal();

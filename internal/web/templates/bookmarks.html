@@ -37,4 +37,4 @@
   <label class="checkbox"><input type="checkbox" name="public" value="yes" {{if and .Data .Data.Public}}checked{{end}}> {{.Lang.T "Show on my public profile" "在我的公开资料上显示"}}</label>
 {{end}}
 
-{{define "bookmarkLink"}}<a href="{{.URL}}" rel="noreferrer ugc nofollow">{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</a>{{end}}
+{{define "bookmarkLink"}}{{with bookmarkHref .URL}}<a href="{{.}}" rel="noreferrer ugc nofollow">{{or $.Title $.URL}}</a>{{else}}{{or .Title .URL}}{{end}}{{end}}

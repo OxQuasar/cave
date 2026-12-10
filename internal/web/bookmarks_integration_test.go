@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OxQuasar/cave/internal/link"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -18,18 +19,45 @@ func TestNormalizeBookmarkURL(t *testing.T) {
 		{"example.com/path?q=https://example.org", "https://example.com/path?q=https://example.org"},
 		{"http://example.com:8080/path", "http://example.com:8080/path"},
 		{"https://example.com", "https://example.com"},
-		{"javascript:alert(1)", ""},
-		{"mailto:hello@example.com", ""},
-		{"ftp://example.com", ""},
+		{"mailto:hello@example.com", "mailto:hello@example.com"},
+		{"tel:+15550123", "tel:+15550123"},
+		{"ftp://example.com", "ftp://example.com"},
+		{"magnet:?xt=urn:example:fixture", "magnet:?xt=urn:example:fixture"},
+		{"my-app://open/item", "my-app://open/item"},
+		{"JaVaScRiPt:alert(1)", ""},
+		{"data:text/plain,example", ""},
+		{"file:///tmp/example", ""},
+		{"chrome-extension://example", ""},
+		{"view-source:https://example.com", ""},
+		{"intent://open", ""},
+		{"my-app:", ""},
+		{"my-app://name@other.example", ""},
 		{"/example.com", ""},
 		{"//example.com", ""},
 		{"example.com@other.example", ""},
 		{"example.com/a b", ""},
 		{"example.com/" + strings.Repeat("x", 2030), ""},
 	} {
-		got, ok := normalizeBookmarkURL(tc.input)
-		if got != tc.want || ok != (tc.want != "") {
-			t.Errorf("normalizeBookmarkURL(%q) = %q, %t; want %q", tc.input, got, ok, tc.want)
+		if got := link.Bookmark(tc.input, true); got != tc.want {
+			t.Errorf("Bookmark(%q) = %q; want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestBookmarkLinkRendering(t *testing.T) {
+	for _, tc := range []struct{ address, href string }{
+		{"https://example.com/path", `href="https://example.com/path"`},
+		{"my-app:open?one=1&two=2", `href="my-app:open?one=1&amp;two=2"`},
+		{"javascript:alert(1)", ""},
+		{"/relative", ""},
+	} {
+		var out strings.Builder
+		if err := templates.ExecuteTemplate(&out, "bookmarkLink", store.Bookmark{URL: tc.address, Title: "<b>A link</b>"}); err != nil {
+			t.Fatal(err)
+		}
+		body := out.String()
+		if (tc.href == "" && strings.Contains(body, "href=")) || !strings.Contains(body, tc.href) || !strings.Contains(body, "&lt;b&gt;A link&lt;/b&gt;") {
+			t.Errorf("bookmark %q rendered as %s", tc.address, body)
 		}
 	}
 }
