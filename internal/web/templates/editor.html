@@ -1,5 +1,5 @@
 {{define "editorDock"}}
-  <details class="chat-dock" open>
+  <details class="chat-dock"{{if not .Board}} data-home-chat{{end}} open>
     <summary aria-label="{{$.Lang.T "Toggle chat panel" "展开或收起对话面板"}}">
       <span class="chat-dock-label">{{$.Lang.T "Chat" "对话"}} <span data-dm-badge class="badge" hidden></span></span>
       <span class="chat-dock-disclosure" aria-hidden="true"></span>
@@ -60,7 +60,7 @@
           <button type="submit" class="secondary" :disabled="chatLocked">{{$.Lang.T "New chat" "新建对话"}}</button>
         </form>
         {{with .Active.CreatedAt}}{{if not .IsZero}}<time class="active-chat-name" datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{chatTime .}}</time>{{end}}{{end}}
-      </div>
+      {{if .Board}}</div>{{end}}
       {{if .Threads}}
       <details data-chat-history>
         <summary>{{$.Lang.T "Chat history" "对话记录"}}</summary>
@@ -76,6 +76,7 @@
         </ul>
       </details>
       {{end}}
+      {{if not .Board}}</div>{{end}}
       {{if .Active.ID}}
         <div class="transcript" data-chat-transcript aria-live="polite">
         {{range .Messages}}
@@ -87,7 +88,10 @@
         </div>
         <div class="chat-controls">
           <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">{{$.Lang.T "Sign in to Cave" "登录 Cave"}}</a></p>
-          <p class="chat-activity" role="status" x-text="activityLine">{{$.Lang.T "Idle" "空闲"}}</p>
+          <div class="chat-activity">
+            <span class="chat-working" x-cloak x-show="busy" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span role="status" x-text="activityLine">{{$.Lang.T "Idle" "空闲"}}</span>
+          </div>
           <div class="chat-tools">
             {{if not .Stale}}
               <form :hidden="cannotUndo" {{if not .Draft.CanUndoAI}}hidden{{end}} method="post" action="/pages/{{$page.ID}}/draft/undo{{.SurfaceQuery}}">
@@ -119,8 +123,8 @@
                 <small>{{$.Lang.T "Optional. Sent to your AI provider for this message only. Crop out any private details." "可选。截图仅随本次消息发送给你的 AI 服务。请裁掉私人信息。"}}</small>
               </details>
             {{end}}
-            <label>{{$.Lang.T "Message" "消息"}} <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help" required></textarea></label>
-            <div class="actions">
+            <label class="chat-prompt"><span>{{$.Lang.T "Message" "消息"}}</span> <textarea x-model="prompt" @keydown.enter="sendOnEnter" rows="2" maxlength="4000" aria-describedby="chat-keyboard-help"{{if not .Board}} placeholder="{{$.Lang.T "Message" "消息"}}"{{end}} required></textarea></label>
+            <div class="actions chat-send">
               <button type="submit" {{if or .CodexExpired .Stale .NeedsCredential .SharedCapReached}}disabled{{else}}:disabled="chatLocked"{{end}}>{{$.Lang.T "Send" "发送"}}</button>
               <small id="chat-keyboard-help">{{$.Lang.T "Enter to send · Shift+Enter for a new line" "回车发送 · Shift+回车换行"}}</small>
             </div>
