@@ -129,12 +129,12 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 	}
 	wantFocus, wantSummary, wantOriginal = false, true, false
 	if stream := send("After manual"); strings.Contains(stream, "event: compaction") || edits != 2 ||
-		!strings.Contains(stream, `{"input":200000,"cached":0,"cum_new":200000}`) {
+		!strings.Contains(stream, `{"input":200000,"cached":0,"cum_new":200000,"output":3}`) {
 		t.Fatalf("first continuation did not use the checkpoint and reset cumnew: %s", stream)
 	}
 	input = 300
 	if stream := send("Automatic next prompt"); !strings.Contains(stream, `{"state":"done"}`) || !strings.Contains(stream, "event: ready") || edits != 3 || summaries != 4 ||
-		!strings.Contains(stream, `{"input":200,"cached":50,"cum_new":150}`) || !strings.Contains(stream, `{"input":300,"cached":0,"cum_new":450}`) {
+		!strings.Contains(stream, `{"input":200,"cached":50,"cum_new":150,"output":12}`) || !strings.Contains(stream, `{"input":300,"cached":0,"cum_new":450,"output":3}`) {
 		t.Fatalf("automatic compaction and the follow-up call did not share one cumnew counter: %s", stream)
 	}
 	if got := contextState(); got.SummarizedThrough <= checkpoint.SummarizedThrough || got.Input != 300 {

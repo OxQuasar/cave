@@ -99,7 +99,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 class ChatFailure extends Error {}
 
 function tokenCount(n) {
-    return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n / 1e3).toFixed(1) + "K";
+    return n < 1000 ? String(n) : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n / 1e3).toFixed(1) + "K";
 }
 
 // A count from the server; anything else reads as zero.
@@ -124,14 +124,13 @@ async function screenshotAttachment(file) {
 function editor() {
     let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
     let personalPublished, pendingRun, controller, disposed = false, scrollFrame = 0;
-    const encoder = new TextEncoder();
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         reconnectAvailable: false, continueAvailable: false, reconnecting: false,
         threadID: "", loadingChat: false, chatError: "",
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
-        usage: null, transcriptBytes: 0, activity: "", activityPending: false, sources: [], canUndo: false,
+        usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
             this.threadID = state.thread || "";
@@ -158,9 +157,8 @@ function editor() {
             this.watchAgent();
         },
         readChatPanel(panel) {
-            const [calls, cached, cumNew] = (panel?.dataset.usage || "").split(" ");
-            this.usage = count(calls) ? { cached: count(cached), cumNew: cumNew === "-" ? null : count(cumNew) } : null;
-            this.transcriptBytes = count(panel?.dataset.transcriptBytes);
+            const [calls, input, output, cached] = (panel?.dataset.usage || "").split(" ");
+            this.usage = count(calls) ? { total: count(input) + count(output), cached: count(cached) } : null;
             transcript = panel?.querySelector("[data-chat-transcript]");
         },
         get chatLocked() { return this.busy || this.loadingChat || this.reconnectAvailable; },
@@ -351,15 +349,9 @@ function editor() {
             }
         },
         get usageLine() {
-            const size = Math.ceil(this.transcriptBytes / 4);
-            const length = size < 1000 ? size : tokenCount(size);
-            const chat = uiText(`Chat: ~${length} tokens`, `对话：约 ${length} token`);
-            const u = this.usage;
-            if (!u) return chat;
-            const cached = tokenCount(u.cached);
-            const cumNew = u.cumNew === null ? "—" : tokenCount(u.cumNew);
-            return uiText(`${chat} · Last call: ${cached} cached · Run: ${cumNew} cumnew`,
-                `${chat} · 上次调用缓存 ${cached} · 本轮累计未缓存 ${cumNew}`);
+            if (!this.usage) return "";
+            const total = tokenCount(this.usage.total), cached = tokenCount(this.usage.cached);
+            return uiText(`Last call: ${total} tokens · ${cached} cached`, `上次调用：${total} token · 缓存 ${cached}`);
         },
         get activityLine() {
             if (this.reconnecting) return uiText("Reconnecting…", "正在重新连接…");
@@ -600,7 +592,6 @@ function editor() {
                                 searchPanel.open = false;
                             }
                             this.messages.push({ id: replyIndex - 1, role: uiText("You", "你"), text: prompt });
-                            this.transcriptBytes += encoder.encode(prompt).length;
                             this.scrollTranscript();
                             break;
                         }
@@ -615,7 +606,7 @@ function editor() {
                         }
                         case "usage": {
                             const u = JSON.parse(json);
-                            this.usage = { cached: count(u.cached), cumNew: count(u.cum_new) };
+                            this.usage = { total: count(u.input) + count(u.output), cached: count(u.cached) };
                             break;
                         }
                         case "text_delta": {
@@ -625,7 +616,6 @@ function editor() {
                                     this.messages.push({ id: replyIndex, role: uiText("Assistant", "助手"), text: "" });
                                 }
                                 this.messages[replyIndex].text += text;
-                                this.transcriptBytes += encoder.encode(text).length;
                                 this.scrollTranscript();
                             }
                             break;

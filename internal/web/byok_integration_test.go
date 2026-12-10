@@ -198,16 +198,15 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	}
 	chat("", 412)
 	if body := chat(selection, 200); !strings.Contains(body, "Fixture reply") || !strings.Contains(body, "event: done") ||
-		!strings.Contains(body, `event: usage`+"\n"+`data: {"input":1200,"cached":800,"cum_new":400}`) {
+		!strings.Contains(body, `event: usage`+"\n"+`data: {"input":1200,"cached":800,"cum_new":400,"output":7}`) {
 		t.Fatal("OpenAI reply or its usage did not stream to the client")
 	}
 	if usage, err := st.ThreadUsage(ctx, thread.ID); err != nil || usage.Calls != 1 || usage.Input != 1200 || usage.Output != 7 ||
 		usage.LastRunNew == nil || *usage.LastRunNew != 400 {
 		t.Fatalf("usage was not recorded for the thread: %+v, %v", usage, err)
 	}
-	if home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 800 400"`) ||
-		!strings.Contains(home, `data-transcript-bytes="34"`) { // "Reply to this fixture" + "Fixture reply"
-		t.Fatal("homepage chat does not show the transcript length and recorded cache usage")
+	if home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 7 800"`) {
+		t.Fatal("homepage chat does not show the latest call's input, output, and cache usage")
 	}
 	if body := chat(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
 		t.Fatal("OpenAI denial was not conveyed as a sanitized failed run")

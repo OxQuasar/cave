@@ -322,13 +322,14 @@ type usageEvent struct {
 	Input  int64 `json:"input"`
 	Cached int64 `json:"cached"`
 	CumNew int64 `json:"cum_new"`
+	Output int64 `json:"output"`
 }
 
 // recordUsage logs a call even if the client left; tokens were spent either way.
 func (s Service) recordUsage(ctx context.Context, stream eventStream, t store.Thread, userID, source string, usage ai.Usage, cumNew int64) error {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, CumNew: cumNew}
+	event := usageEvent{Input: usage.Input, Cached: usage.CacheRead, CumNew: cumNew, Output: usage.Output}
 	err := s.Store.RecordUsage(save, t.ID, userID, store.AIUsage{Source: source, Model: usage.Model,
 		Input: usage.Input, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output, RunNew: &cumNew})
 	if err != nil {
