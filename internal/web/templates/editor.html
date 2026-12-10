@@ -40,7 +40,8 @@
 {{define "chatPanel"}}
   <div class="chat-panel" data-chat-panel data-thread="{{.Active.ID}}" data-chat-user="{{.UserID}}"
        data-chat-url="{{.ThreadPath .Active.ID}}" data-chat-panel-url="{{.ThreadPanelPath .Active.ID}}"
-       data-usage="{{.Usage.Calls}} {{.Usage.LastInput}} {{.Usage.LastCached}} {{with .Usage.LastRunNew}}{{.}}{{else}}-{{end}}">
+       data-transcript-bytes="{{.Usage.TranscriptBytes}}"
+       data-usage="{{.Usage.Calls}} {{.Usage.LastCached}} {{with .Usage.LastRunNew}}{{.}}{{else}}-{{end}}">
     {{template "editorChat" .}}
   </div>
 {{end}}

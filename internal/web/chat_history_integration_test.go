@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,23 @@ func TestChatHistoryPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AppendMessage(ctx, first.ID, "user", "First private chat <script>"); err != nil {
+	// The full transcript counts even messages outside the rendered 200-row tail.
+	var transcriptBytes int
+	for i := range 201 {
+		msg := "历史🙂"
+		if i == 200 {
+			msg = "First private chat <script>"
+		}
+		role := "user"
+		if i%2 != 0 {
+			role = "assistant"
+		}
+		if err := st.AppendMessage(ctx, first.ID, role, msg); err != nil {
+			t.Fatal(err)
+		}
+		transcriptBytes += len(msg)
+	}
+	if err := st.AppendMessage(ctx, first.ID, "tool", "not part of the conversation"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.RecordUsage(ctx, first.ID, u.ID, store.AIUsage{Source: "shared", Model: "fixture", Input: 10, Output: 5}); err != nil {
@@ -89,13 +106,16 @@ func TestChatHistoryPostgreSQL(t *testing.T) {
 		t.Fatalf("could not select newly created chat: %v", err)
 	}
 	show(body, second)
-	if strings.Contains(body, "First private chat") {
-		t.Fatal("new chat inherited the previous transcript")
+	if strings.Contains(body, "First private chat") || !strings.Contains(body, `data-transcript-bytes="0"`) {
+		t.Fatal("new chat inherited the previous transcript or length")
 	}
 	body = request(http.MethodGet, base+"?from=home&thread="+first.ID, owner, 200)
 	show(body, first)
 	if !strings.Contains(body, "First private chat &lt;script&gt;") || !strings.Contains(body, `aria-current="page"`) {
 		t.Fatal("opening history did not render the selected private transcript")
+	}
+	if !strings.Contains(body, `data-transcript-bytes="`+strconv.Itoa(transcriptBytes)+`"`) {
+		t.Fatal("token estimate did not use full transcript length, independently of provider usage")
 	}
 	request(http.MethodGet, base+"?from=home&thread="+first.ID, peer, 404)
 	request(http.MethodPost, "/pages/"+q.ID+"/threads/"+first.ID+"/delete?from=home", peer, 404)

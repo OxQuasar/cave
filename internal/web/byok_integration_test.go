@@ -164,8 +164,9 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		usage.LastRunNew == nil || *usage.LastRunNew != 400 {
 		t.Fatalf("usage was not recorded for the thread: %+v, %v", usage, err)
 	}
-	if home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 400"`) {
-		t.Fatal("homepage chat does not show the recorded usage")
+	if home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 800 400"`) ||
+		!strings.Contains(home, `data-transcript-bytes="34"`) { // "Reply to this fixture" + "Fixture reply"
+		t.Fatal("homepage chat does not show the transcript length and recorded cache usage")
 	}
 	if body := chat(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
 		t.Fatal("OpenAI denial was not conveyed as a sanitized failed run")
