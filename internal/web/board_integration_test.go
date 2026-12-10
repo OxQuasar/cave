@@ -421,6 +421,11 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal("signed-out visitors should see each proposal and its author")
 	}
 	review := proposals + "/" + queue[0].ID
+	remove := review + "/remove"
+	if strings.Contains(get(admin, proposals, 200), remove) {
+		t.Fatal("pending proposals must not show a remove button")
+	}
+	post(admin, remove, nil, 409)
 	if body := get("", review, 200); strings.Contains(body, `value="approve"`) || !strings.Contains(body, "Waiting for an admin") {
 		t.Fatal("a public proposal should show no decision to non-admins")
 	}
@@ -519,6 +524,44 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if body := run(admin, adminRun, selection, 412); !strings.Contains(body, "Your AI provider changed") {
 		t.Fatal("removing the credential did not block further runs")
 	}
+
+	fresh, err := st.GetDraft(ctx, p.ID, adminUser.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := st.CommitAIEdit(ctx, fresh, map[string]string{"index.html": "A rejected version"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.HeadID = next.ID
+	rejected, err := st.Submit(ctx, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectedPath := proposals + "/" + rejected.ID
+	post(admin, rejectedPath, url.Values{"decision": {"reject"}, "candidate_id": {next.ID}}, 303)
+	for _, path := range []string{review, rejectedPath} {
+		action := path + "/remove"
+		if body := get(peer, proposals, 200); !strings.Contains(body, `action="`+action+`"`) || !strings.Contains(body, `aria-label="Remove proposal" title="Remove proposal">×`) {
+			t.Fatal("decided proposal is missing the community admin's remove button")
+		}
+		if strings.Contains(get(member, proposals, 200), action) || strings.Contains(get("", proposals, 200), action) {
+			t.Fatal("non-admin saw a proposal remove button")
+		}
+		post("", action, nil, 401)
+		post(member, action, nil, 403)
+		post(rootOnly, action, nil, 403)
+		if got := post(peer, action, nil, 303); got != proposals {
+			t.Fatalf("remove redirect = %q", got)
+		}
+		get("", path, 404)
+		post(member, path+"/comments", comment, 404)
+		post(peer, action, nil, 404)
+	}
+	if body := get("", proposals, 200); !strings.Contains(body, "No proposals yet.") || strings.Contains(body, updated.ID) || strings.Contains(body, next.ID) {
+		t.Fatal("removed proposals still appear in the public list")
+	}
+	assertDocument(get("", publishedPath, 200), previewOrigin+"/live/hacker-house/"+updated.ID+"/", true)
 }
 
 func TestCreateCommunityPostgreSQL(t *testing.T) {

@@ -302,4 +302,8 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .notification > * + *, .deletion-banner > * + * { margin-top: .5rem; }
 .deletion-banner { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--caution); }
 .deletion-banner h2 { margin: 0; font-size: 1.1rem; color: var(--caution); }
+.proposal-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.proposal-info { min-width: 0; }
+.proposal-remove { min-width: 2rem; min-height: 2rem; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.proposal-remove:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
 .proposal-meta { color: var(--muted); font-size: .875rem; }

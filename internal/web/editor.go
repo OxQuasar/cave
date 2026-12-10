@@ -961,6 +961,20 @@ func proposalNavigation(r *http.Request, p store.Page, proposalID string) (revie
 	return reviewURL + "?" + from.Encode(), pagePath(p) + "?" + back.Encode()
 }
 
+func (a *app) removeProposal(w http.ResponseWriter, r *http.Request, u store.User) {
+	pageID, proposalID := r.PathValue("pageID"), r.PathValue("proposalID")
+	if !revisionID(pageID) || !revisionID(proposalID) {
+		a.fail(w, r, u, store.ErrNotFound, "/directory")
+		return
+	}
+	back := reviewPath(pageID)
+	if err := a.store.RemoveProposal(r.Context(), pageID, proposalID, u.ID); err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
 func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", personalPath)

@@ -195,7 +195,8 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 // Proposals on community pages are public; only admins decide them.
 const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
 	u.alias, pr.created_at, pr.updated_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
-	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id`
+	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id
+	WHERE pr.removed_at IS NULL`
 
 func scanPublicProposal(row scanner) (Proposal, error) {
 	var p Proposal
@@ -207,7 +208,7 @@ func scanPublicProposal(row scanner) (Proposal, error) {
 
 // Proposals lists a community page's proposals, newest first, for anyone.
 func (s *Store) Proposals(ctx context.Context, pageID string) ([]Proposal, error) {
-	rows, err := s.db.QueryContext(ctx, publicProposals+` WHERE pr.page_id = $1 ORDER BY coalesce(pr.updated_at, pr.created_at) DESC, pr.id`, pageID)
+	rows, err := s.db.QueryContext(ctx, publicProposals+` AND pr.page_id = $1 ORDER BY coalesce(pr.updated_at, pr.created_at) DESC, pr.id`, pageID)
 	if err != nil {
 		return nil, lookupError(err)
 	}
@@ -215,7 +216,7 @@ func (s *Store) Proposals(ctx context.Context, pageID string) ([]Proposal, error
 }
 
 func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID string) (Proposal, error) {
-	return scanPublicProposal(s.db.QueryRowContext(ctx, publicProposals+` WHERE pr.page_id = $1 AND pr.id = $2`, pageID, proposalID))
+	return scanPublicProposal(s.db.QueryRowContext(ctx, publicProposals+` AND pr.page_id = $1 AND pr.id = $2`, pageID, proposalID))
 }
 
 // Decide binds the review decision to the candidate the admin actually saw.
@@ -243,6 +244,25 @@ func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID, expe
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, pageID, proposalID, status)
 		return changed(result, err, ErrConflict)
+	})
+}
+
+// RemoveProposal hides a decided proposal without touching its revision or discussion.
+func (s *Store) RemoveProposal(ctx context.Context, pageID, proposalID, adminID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish); err != nil {
+			return err
+		}
+		var status string
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM proposals
+			WHERE page_id=$1 AND id=$2 AND removed_at IS NULL`, pageID, proposalID).Scan(&status); err != nil {
+			return lookupError(err)
+		}
+		if status != "approved" && status != "rejected" {
+			return ErrConflict
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE proposals SET removed_at=clock_timestamp() WHERE page_id=$1 AND id=$2`, pageID, proposalID)
+		return changed(result, err, ErrNotFound)
 	})
 }
 

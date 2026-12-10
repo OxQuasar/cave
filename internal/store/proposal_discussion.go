@@ -16,7 +16,7 @@ func (s *Store) ProposalComments(ctx context.Context, pageID, proposalID string,
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id::text, c.body, u.id::text, u.alias, c.created_at
 		FROM proposal_comments c JOIN users u ON u.id=c.author_id
 		JOIN proposals pr ON pr.id=c.proposal_id JOIN pages p ON p.id=pr.page_id
-		WHERE p.kind='shared' AND p.id=$1 AND pr.id=$2 AND NOT c.hidden
+		WHERE p.kind='shared' AND p.id=$1 AND pr.id=$2 AND pr.removed_at IS NULL AND NOT c.hidden
 		ORDER BY c.created_at DESC, c.id DESC LIMIT $3 OFFSET $4`, pageID, proposalID, limit, offset)
 	if err != nil {
 		return nil, lookupError(err)
@@ -30,7 +30,8 @@ func (s *Store) ProposalComments(ctx context.Context, pageID, proposalID string,
 
 func (s *Store) ProposalLiked(ctx context.Context, proposalID, userID string) (bool, error) {
 	var liked bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM proposal_likes WHERE proposal_id=$1 AND user_id=$2)`, proposalID, userID).Scan(&liked)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM proposal_likes l JOIN proposals p ON p.id=l.proposal_id
+		WHERE l.proposal_id=$1 AND l.user_id=$2 AND p.removed_at IS NULL)`, proposalID, userID).Scan(&liked)
 	return liked, lookupError(err)
 }
 
@@ -49,7 +50,7 @@ func (s *Store) writeProposalDiscussion(ctx context.Context, pageID, proposalID,
 			return err
 		}
 		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT true FROM proposals WHERE page_id=$1 AND id=$2`, pageID, proposalID).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT true FROM proposals WHERE page_id=$1 AND id=$2 AND removed_at IS NULL`, pageID, proposalID).Scan(&exists); err != nil {
 			return lookupError(err)
 		}
 		return write(tx)

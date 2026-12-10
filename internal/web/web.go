@@ -185,6 +185,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /pages/{pageID}/proposals", a.route(false, a.proposals))
 	mux.HandleFunc("GET /pages/{pageID}/proposals/{proposalID}", a.route(false, a.review))
 	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}", a.route(true, a.decide))
+	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}/remove", a.route(true, a.removeProposal))
 	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}/like", a.route(true, a.proposalLike))
 	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}/comments", a.route(true, a.proposalComment))
 	mux.HandleFunc("POST /pages/{pageID}/proposals/{proposalID}/comments/{commentID}/hide", a.route(true, a.hideProposalComment))

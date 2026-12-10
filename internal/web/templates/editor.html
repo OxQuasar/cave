@@ -267,10 +267,19 @@
 {{define "proposalList"}}
   {{$page := .Data.Page}}
   {{$query := .Data.ReviewQuery}}
+  {{$canRemove := and .Data.Admin (not $query)}}
   <ul class="plain-list proposal-list">
     {{range .Data.Proposals}}
-      <li class="panel"><a {{if $query}}data-chat-return {{end}}href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
-        <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}{{if not .UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc .UpdatedAt}}{{end}} · {{$.Lang.T "Likes" "点赞"}}: {{.Likes}}</span></li>
+      <li class="panel proposal-row">
+        <div class="proposal-info"><a {{if $query}}data-chat-return {{end}}href="/pages/{{$page.ID}}/proposals/{{.ID}}{{$query}}">{{$.Lang.T "Review revision" "审核版本"}} <code>{{.CandidateID}}</code></a> <span class="badge">{{$.Lang.Message .Status}}</span>
+          <br><span class="proposal-meta">{{$.Lang.T "by" "提交者"}} <a href="/members/{{.Author.ID}}">{{.Author.DisplayAlias}}</a> · {{utc .CreatedAt}}{{if not .UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc .UpdatedAt}}{{end}} · {{$.Lang.T "Likes" "点赞"}}: {{.Likes}}</span>
+        </div>
+        {{if and $canRemove (or (eq .Status "approved") (eq .Status "rejected"))}}
+          <form method="post" action="/pages/{{$page.ID}}/proposals/{{.ID}}/remove">
+            <button class="proposal-remove" type="submit" aria-label="{{$.Lang.T "Remove proposal" "移除提案"}}" title="{{$.Lang.T "Remove proposal" "移除提案"}}">×</button>
+          </form>
+        {{end}}
+      </li>
     {{else}}<li>{{$.Lang.T "No proposals yet." "暂无提案。"}}</li>{{end}}
   </ul>
 {{end}}
