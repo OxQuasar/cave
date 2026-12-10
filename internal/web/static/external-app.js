@@ -35,7 +35,7 @@ window.addEventListener("message", event => {
         return;
     }
     if (type === "cave:page-action") {
-        const destinations = {projects: source.dataset.pageProjects, members: source.dataset.communityJoin, forum: source.dataset.pageForum};
+        const destinations = {members: source.dataset.communityJoin, forum: source.dataset.pageForum};
         const action = event.data.action;
         if (typeof action === "string" && Object.hasOwn(destinations, action) && destinations[action]) location.assign(destinations[action]);
         return;

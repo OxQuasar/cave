@@ -1,0 +1,31 @@
+<div class="cave-projects" data-project-board>
+  <p data-project-mode hidden>Draft test mode — project changes here are not public.</p>
+  <button type="button" data-project-entry hidden>Sign in to post a project</button>
+  <details data-project-compose hidden><summary>Post a project</summary></details>
+  <p role="status" data-project-status></p>
+  <div data-project-list></div>
+  <button type="button" data-project-more hidden>Load more</button>
+  <template data-project-form>
+    <div class="project-fields">
+      <label>Project name <input name="title" maxlength="100" required><small data-error="title"></small></label>
+      <label>Short description <textarea name="body" maxlength="1000" rows="3" required></textarea><small data-error="body"></small></label>
+      <label>What help do you need? <textarea name="needs" maxlength="500" rows="2" required></textarea><small data-error="fields.needs"></small></label>
+      <label>Public contact link <input name="contact" type="url" maxlength="2048" placeholder="https://…" required><small data-error="fields.contact"></small></label>
+      <button type="button" data-project-submit>Review and publish</button>
+    </div>
+  </template>
+  <template data-project-card>
+    <article class="project-card">
+      <h3 data-project-title></h3>
+      <p>Posted by <span data-project-alias></span></p>
+      <p data-project-body></p>
+      <strong>Help needed</strong><p data-project-needs></p>
+      <a data-project-contact hidden>Contact project</a>
+      <details data-project-actions hidden><summary>Actions</summary>
+        <button type="button" data-action="edit" hidden>Edit</button>
+        <button type="button" data-action="delete" hidden>Delete</button>
+        <button type="button" data-action="hide" hidden>Hide</button>
+      </details>
+    </article>
+  </template>
+</div>

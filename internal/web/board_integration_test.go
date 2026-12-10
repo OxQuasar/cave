@@ -394,9 +394,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if body := get(admin, draftPath(p, thread.ID), 200); !strings.Contains(body, `href="`+board+`">View published page</a>`) {
 		t.Fatal("draft page lost its published view link")
 	}
-	if !strings.Contains(get(admin, board+"/projects", 200), hiddenProject) || strings.Contains(get("", board+"/projects", 200), hiddenProject) {
-		t.Fatal("hidden project should only appear in trusted admin view")
-	}
+	get(admin, board+"/projects", 404)
+
 	for _, cookie := range []string{admin, ""} {
 		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
 		assertCanvas(body, liveURL, false)

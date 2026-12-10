@@ -139,12 +139,8 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .external-app [data-app-host] { overflow-wrap: anywhere; }
 .external-app iframe { display: block; width: 100%; height: min(67dvh, 42rem); border: 1px solid var(--border); background: white; }
 .post-dialog { width: min(36rem, calc(100% - 2rem)); }
-.post-dialog form[method="dialog"] { margin-top: .7rem; }
-.post-fields:not([hidden]) { display: grid; gap: .65rem; }
-.post-fields label { display: grid; gap: .25rem; }
-.post-fields button { justify-self: start; }
 .custom-post { padding-block: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.post-text { white-space: pre-wrap; }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .image-upload { margin: .6rem 0; min-width: 0; overflow-wrap: anywhere; }
 .image-upload ul { max-height: 7rem; overflow-y: auto; }
 .image-upload input[type="file"] { max-width: 100%; font-weight: 400; }

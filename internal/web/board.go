@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/OxQuasar/cave/internal/draft"
-	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -41,16 +40,6 @@ type boardView struct {
 }
 
 type communityLink struct{ Title, Path, About string }
-
-type projectBoardView struct {
-	Page        store.Page
-	Projects    []store.Project
-	PostAs      store.User
-	CanModerate bool
-	Blank       store.Project
-}
-
-func (v projectBoardView) Path() string { return sharedPath(v.Page.Slug) }
 
 func (v boardView) Frame(lang language) pageFrame {
 	if v.Editing {
@@ -140,7 +129,7 @@ func communityFiles(name string, lang language) (map[string]string, error) {
 <body></body>
 </html>
 `}
-	return files, draft.UpgradeBody(files, "community")
+	return files, draft.StarterCommunity(files, "community")
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
@@ -291,76 +280,4 @@ func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.U
 
 func validText(s string, maxRunes int) bool {
 	return s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00') && utf8.RuneCountInString(s) <= maxRunes
-}
-
-func (a *app) projectBoard(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.sharedPage(r)
-	if err != nil {
-		a.fail(w, r, u, err, "/directory")
-		return
-	}
-	admin, err := a.pageAdmin(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
-	projects, err := a.store.Projects(r.Context(), p.ID, admin)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
-	a.render(w, r, http.StatusOK, "projectBoard", view{Title: requestLanguage(r).T("Project board", "项目板"), User: u,
-		Data: projectBoardView{Page: p, Projects: projects, PostAs: u, CanModerate: admin}})
-}
-
-func projectReturn(r *http.Request, back string) string {
-	if r.URL.Query().Get("from") == "projects" {
-		return back + "/projects"
-	}
-	return back
-}
-
-func (a *app) saveProject(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.sharedPage(r)
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
-	}
-	back := projectReturn(r, sharedPath(p.Slug))
-	if !readForm(w, r) {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid project form.", back)
-		return
-	}
-	project := store.Project{
-		ID: r.PathValue("projectID"), PageID: p.ID, AuthorID: u.ID,
-		Title:       strings.TrimSpace(r.PostForm.Get("title")),
-		Description: strings.TrimSpace(r.PostForm.Get("description")),
-		Needs:       strings.TrimSpace(r.PostForm.Get("needs")),
-		Contact:     strings.TrimSpace(r.PostForm.Get("contact")),
-	}
-	if _, err := postboard.Builtin(postboard.Projects).Normalize(postboard.Projects, postboard.Content{
-		Title: project.Title, Body: project.Description, Fields: map[string]string{"needs": project.Needs, "contact": project.Contact},
-	}); err != nil {
-		a.problem(w, r, http.StatusBadRequest, u, "Enter a title (up to 100 characters), description (1,000), help needed (500), and an absolute HTTP(S) or email link.", back)
-		return
-	}
-	if _, err := a.store.SaveProject(r.Context(), project); err != nil {
-		a.fail(w, r, u, err, back)
-		return
-	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
-}
-
-func (a *app) hideProject(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.sharedPage(r)
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
-	}
-	back := projectReturn(r, sharedPath(p.Slug))
-	if err := a.store.HideProject(r.Context(), p.ID, r.PathValue("projectID"), u.ID); err != nil {
-		a.fail(w, r, u, err, back)
-		return
-	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
 }

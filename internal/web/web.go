@@ -42,7 +42,7 @@ type Config struct {
 var assets embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL, "pagePostsPath": pagePostsPath,
+	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL, "pagePostsPath": pagePostsPath, "postEntry": postEntry,
 	"bookmarkHref": bookmarkHref, "blockedLinkSchemes": func() string { return link.BlockedSchemes },
 }).ParseFS(assets, "templates/*.html"))
 
@@ -134,10 +134,6 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/admins/{userID}", a.route(true, a.changeCommunityAdmin))
 	mux.HandleFunc("GET /shared/{slug}/join", a.route(false, a.communityJoin))
 	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
-	mux.HandleFunc("GET /shared/{slug}/projects", a.route(false, a.projectBoard))
-	mux.HandleFunc("POST /shared/{slug}/projects", a.route(true, a.saveProject))
-	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}", a.route(true, a.saveProject))
-	mux.HandleFunc("POST /shared/{slug}/projects/{projectID}/hide", a.route(true, a.hideProject))
 	for _, c := range []struct {
 		path string
 		save userHandler

@@ -97,7 +97,7 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 		}
 	} else if err == nil {
 		files = maps.Clone(files)
-		if err = draft.UpgradeBody(files, bodyKind("shared", slug)); err == nil {
+		if err = draft.StarterCommunity(files, bodyKind("shared", slug)); err == nil {
 			err = seedRevision(ctx, tx, pageID, liveID, files)
 		}
 	}

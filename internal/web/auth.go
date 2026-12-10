@@ -128,7 +128,7 @@ var loginDestinations = map[string]string{
 	"links":    personalLinksPath + "#homepage-links",
 	"settings": aiSettings,
 	"agent":    aiSettings + "#local-agent-heading",
-	"post":     "/shared/hacker-house/projects#post-project",
+	"post":     "/shared/hacker-house",
 	"forum":    forumPath,
 }
 

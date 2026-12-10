@@ -68,6 +68,9 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 		respondError(w, r, http.StatusNotFound)
 		return
 	}
+	// A verified canvas may distinguish an unavailable public dataset from a
+	// transport failure (e.g. to use a declared draft-only board).
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	items, more, err := list(r.Context(), page, limit, offset)
 	if err != nil {
 		respondSourceError(w, r, err)
@@ -86,7 +89,6 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 		respondError(w, r, http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 	respond(w, r, http.StatusOK, contentType(".json"), string(body))
 }
 

@@ -6,7 +6,7 @@ import "github.com/OxQuasar/cave/internal/store"
 // Only the trusted shell decides which actions and storage scope are exposed.
 type pageFrame struct {
 	URL, Title, PageID, Drafter, Base string
-	Projects, Members, Forum          string
+	Members, Forum                    string
 	Available, Draft, Storage         bool
 }
 
@@ -17,7 +17,7 @@ func newPageFrame(p store.Page, url, title string) pageFrame {
 func (f pageFrame) withActions(p store.Page) pageFrame {
 	if p.HasProjectBoard() {
 		path := sharedPath(p.Slug)
-		f.Projects, f.Members = path+"/projects", path+"/join"
+		f.Members = path + "/join"
 	} else if p.Kind == "shared" && p.Slug == store.ForumSlug {
 		f.Forum = forumPath + "/discussions"
 	}

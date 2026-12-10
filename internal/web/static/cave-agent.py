@@ -203,9 +203,9 @@ def hook(root, event):
               "it returns {items, nextCursor}. Render user text with textContent. Available datasets: "
               + {"community": "page, projects, members", "personal": "page, bookmarks", "forum": "page, forum-posts"}
               .get(snapshot.get("page_kind"), "page") + ". See /help/agent for API fields. "
-              "Use cave.open('projects'/'members'/'forum') from a real click to open trusted Cave controls. "
-              "Build custom post forms with cave.posts.compose(board, {title, body, fields}) from a click; "
-              "Cave confirms before writing. Read the live board with cave.posts.list(board). "
+              "Use cave.open('members'/'forum') from a real click to open trusted Cave controls. "
+              "Build post forms and menus with cave.posts.publish/edit/delete/hide from a click. "
+              "Read the feed with cave.posts.list and controls with cave.posts.access; Cave confirms live writes and simulates drafts. "
               "Use projects or forum where available, or declare custom boards in root boards.json. "
               "See /static/cave-agent.md for the manifest and fields. The page cannot bypass write permissions.")
         if snapshot.get("image_paths"):

@@ -1,31 +1,19 @@
 {{define "pagePostDialog"}}
 <script type="module" src="/static/page-posts.js"></script>
 <dialog id="cave-post-dialog" class="external-app post-dialog" aria-labelledby="cave-post-title"
-  data-publish-title="{{.Lang.T "Publish a post" "发布帖子"}}"
-  data-delete-title="{{.Lang.T "Delete my post" "删除我的帖子"}}"
-  data-error="{{.Lang.T "Could not complete the request. Try again." "未能完成请求，请重试。"}}"
-  data-missing="{{.Lang.T "This board is not available on the published page." "已发布页面上没有此板块。"}}"
-  data-signed-out="{{.Lang.T "Sign in to continue." "请先登录。"}}"
-  data-unapproved="{{.Lang.T "Cave membership is required to continue." "只有 Cave 成员可以继续。"}}">
-  <h2 id="cave-post-title">{{.Lang.T "Publish a post" "发布帖子"}}</h2>
-  <p data-post-destination hidden>{{.Lang.T "Live destination:" "发布到："}} <strong data-post-board></strong> · <span data-post-page-title></span></p>
-  <p data-post-loading>{{.Lang.T "Loading board…" "正在载入板块…"}}</p>
-  <p data-post-status role="alert" hidden></p>
-  <p data-post-signin hidden><a href="/login">{{.Lang.T "Sign in" "登录"}}</a></p>
-  <p data-post-enter hidden><a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a></p>
-  <form data-post-form class="post-fields" hidden>
-    <p>{{.Lang.T "This post and all fields will be public. Publishing a post does not publish page edits." "帖子及其所有字段都会公开。发布帖子不会发布页面修改。"}}</p>
-    <label>{{.Lang.T "Title" "标题"}} <input name="title" maxlength="120"></label>
-    <label>{{.Lang.T "Post" "正文"}} <textarea name="body" rows="5" maxlength="2500" required></textarea></label>
-    <div data-post-fields class="post-fields"></div>
-    <button type="submit">{{.Lang.T "Publish post" "发布帖子"}}</button>
-  </form>
-  <form data-post-delete class="post-fields" hidden>
-    <p>{{.Lang.T "Permanently delete your post from" "永久删除你发布在以下页面的帖子："}} <strong data-delete-page></strong></p>
-    <blockquote class="post-text" data-delete-summary></blockquote>
-    <button type="submit" class="danger">{{.Lang.T "Confirm delete" "确认删除"}}</button>
-  </form>
-  <form method="dialog"><button type="submit" class="secondary">{{.Lang.T "Close" "关闭"}}</button></form>
+  data-title-label="{{.Lang.T "Title" "标题"}}" data-body-label="{{.Lang.T "Post" "正文"}}"
+  data-entry="{{postEntry .User}}" data-signin="{{.Lang.T "Sign in to continue." "请先登录。"}}"
+  data-error="{{.Lang.T "Could not complete the request. Try again." "未能完成请求，请重试。"}}">
+  <h2 id="cave-post-title" data-title></h2>
+  <p><strong data-destination></strong></p>
+  <p class="post-text" data-target></p>
+  <dl class="post-text" data-summary></dl>
+  <div class="actions">
+    <form method="dialog"><button type="submit" class="secondary" data-close autofocus>{{.Lang.T "Cancel" "取消"}}</button></form>
+    <form data-confirm-form><button type="submit" data-confirm
+      data-publish="{{.Lang.T "Publish publicly" "公开发布"}}" data-edit="{{.Lang.T "Update public post" "更新公开帖子"}}"
+      data-delete="{{.Lang.T "Delete permanently" "永久删除"}}" data-hide="{{.Lang.T "Hide from public board" "从公开板块隐藏"}}"></button></form>
+  </div>
 </dialog>
 {{end}}
 

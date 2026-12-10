@@ -48,20 +48,44 @@ func postBoard(ctx context.Context, q queryer, p Page, key string) (postboard.Bo
 			return postboard.Builtin(key), nil
 		}
 	default:
-		var raw string
-		if err := q.QueryRowContext(ctx, `SELECT COALESCE(files->>$3, '{}') FROM revisions WHERE page_id=$1 AND id=$2`,
-			p.ID, p.PublicRevisionID(), postboard.Manifest).Scan(&raw); err != nil {
-			return postboard.Board{}, lookupError(err)
-		}
-		boards, err := postboard.Parse(raw)
-		if err != nil {
-			return postboard.Board{}, err
-		}
-		if b, ok := boards[key]; ok {
-			return b, nil
-		}
+		return customPostBoard(ctx, q, p.ID, p.PublicRevisionID(), key)
 	}
 	return postboard.Board{}, ErrNotFound
+}
+
+func customPostBoard(ctx context.Context, q queryer, pageID, revision, key string) (postboard.Board, error) {
+	var raw string
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(files->>$3, '{}') FROM revisions WHERE page_id=$1 AND id=$2`,
+		pageID, revision, postboard.Manifest).Scan(&raw); err != nil {
+		return postboard.Board{}, lookupError(err)
+	}
+	boards, err := postboard.Parse(raw)
+	if err != nil {
+		return postboard.Board{}, err
+	}
+	if b, ok := boards[key]; ok {
+		return b, nil
+	}
+	return postboard.Board{}, ErrNotFound
+}
+
+// DraftPostBoard verifies the editor owns this exact draft head before exposing
+// its schema for simulation. It never grants permission to write live data.
+func (s *Store) DraftPostBoard(ctx context.Context, p Page, key, revision, userID string) (postboard.Board, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE page_id=$1 AND user_id=$2 AND head_id=$3)`, p.ID, userID, revision).Scan(&ok)
+	if err != nil {
+		return postboard.Board{}, lookupError(err)
+	}
+	if !ok {
+		return postboard.Board{}, ErrForbidden
+	}
+	switch key {
+	case postboard.Projects, postboard.Forum:
+		return s.PostBoard(ctx, p, key)
+	default:
+		return customPostBoard(ctx, s.db, p.ID, revision, key)
+	}
 }
 
 // PublicPagePosts never returns hidden posts, account emails, or posts from
@@ -99,7 +123,7 @@ func (s *Store) AddPagePost(ctx context.Context, pageID, userID, key, revision s
 		}
 		c, err = b.Normalize(key, c)
 		if err != nil {
-			return "", ErrInvalidPost
+			return "", err
 		}
 		switch key {
 		case postboard.Projects:
@@ -132,56 +156,25 @@ func (s *Store) AddPagePost(ctx context.Context, pageID, userID, key, revision s
 	})
 }
 
-// OwnPostSummary lets the trusted confirmation show the actual post rather
-// than text provided by the page. The delete independently rechecks ownership.
-func (s *Store) OwnPostSummary(ctx context.Context, p Page, key, postID, userID string) (string, error) {
-	if _, err := s.PostBoard(ctx, p, key); err != nil {
-		return "", err
-	}
-	var summary string
+func deletePagePost(ctx context.Context, tx *sql.Tx, p Page, key, postID, userID string) error {
+	var result sql.Result
 	var err error
 	switch key {
 	case postboard.Projects:
-		err = s.db.QueryRowContext(ctx, `SELECT title FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID).Scan(&summary)
+		if !p.HasProjectBoard() {
+			return ErrNotFound
+		}
+		result, err = tx.ExecContext(ctx, `DELETE FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID)
 	case postboard.Forum:
-		err = s.db.QueryRowContext(ctx, `SELECT title FROM forum_posts WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID).Scan(&summary)
+		if p.Kind != "shared" || p.Slug != ForumSlug {
+			return ErrNotFound
+		}
+		return deleteForumPost(ctx, tx, p.ID, postID, userID)
 	default:
-		err = s.db.QueryRowContext(ctx, `SELECT left(COALESCE(content->>'title',content->>'body'),160) FROM page_posts
-			WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key).Scan(&summary)
+		result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true, content='{}'::jsonb
+			WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key)
 	}
-	return summary, lookupError(err)
-}
-
-// DeletePagePost is author-only even for page owners and admins. Custom post
-// tombstones retain only metadata so deletion cannot reset the posting quota.
-func (s *Store) DeletePagePost(ctx context.Context, pageID, key, postID, userID string) error {
-	if !postboard.ValidName(key) {
-		return ErrNotFound
-	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		p, err := permittedPage(ctx, tx, pageID, userID, pagePin, `p.kind IN ('personal','shared') AND EXISTS (
-			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
-		if err != nil {
-			return err
-		}
-		var result sql.Result
-		switch key {
-		case postboard.Projects:
-			if !p.HasProjectBoard() {
-				return ErrNotFound
-			}
-			result, err = tx.ExecContext(ctx, `DELETE FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID)
-		case postboard.Forum:
-			if p.Kind != "shared" || p.Slug != ForumSlug {
-				return ErrNotFound
-			}
-			return deleteForumPost(ctx, tx, p.ID, postID, userID)
-		default:
-			result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true, content='{}'::jsonb
-				WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key)
-		}
-		return changed(result, err, ErrNotFound)
-	})
+	return changed(result, err, ErrNotFound)
 }
 
 func (s *Store) ModeratePagePosts(ctx context.Context, p Page, userID string) (bool, error) {

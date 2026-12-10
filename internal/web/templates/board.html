@@ -7,7 +7,6 @@
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
         <a href="{{$path}}/members">{{.Lang.T "Members" "成员"}}</a>
-        <a href="{{$path}}/projects">{{.Lang.T "Project board" "项目板"}}</a>
         <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
       {{if .User.Approved}}
@@ -67,7 +66,6 @@
           <p>{{.Lang.T "This public description also appears in Communities." "这段公开简介也会显示在社区列表中。"}}</p>
           <div><button type="submit">{{.Lang.T "Save description" "保存简介"}}</button></div>
         </form>
-        <p><a href="{{$path}}/projects">{{.Lang.T "Manage projects" "管理项目"}}</a></p>
         <h3>{{.Lang.T "Page proposals" "页面修改提案"}}</h3>
         {{template "proposalList" (pair .Lang .Data)}}
         <h3>{{.Lang.T "Delete community" "删除社区"}}</h3>
@@ -103,78 +101,4 @@
         {{template "chatCredentials" (pair .Lang .Data.Settings)}}
         {{template "agentSettings" (pair .Lang .Data.Settings)}}
       </dialog>
-{{end}}
-
-{{define "projectBoard"}}{{template "head" .}}
-  <p><a href="{{.Data.Path}}">{{.Data.Page.Title}}</a></p>
-  {{template "communityProjects" .}}
-{{template "foot" .}}{{end}}
-
-{{define "communityProjects"}}
-  {{$path := .Data.Path}}
-  {{$user := .Data.PostAs}}
-  <section class="community-board" aria-labelledby="project-board">
-    <header class="board-section-heading">
-      <h1 id="project-board">{{.Lang.T "Project board" "项目板"}}</h1>
-    </header>
-    {{if $user.Approved}}
-      <details class="board-composer" id="post-project">
-        <summary>{{.Lang.T "Post a project" "发布项目"}}</summary>
-        <form class="board-form" method="post" action="{{$path}}/projects?from=projects">
-          <p>{{.Lang.T "Your project and contact link will be public as soon as you publish." "项目和联系方式将在发布后立即公开。"}}</p>
-          {{template "projectFields" (pair .Lang .Data.Blank)}}
-          <div><button type="submit">{{.Lang.T "Publish project" "发布项目"}}</button></div>
-        </form>
-      </details>
-    {{else}}
-      <div id="post-project" class="board-composer">{{if $user.ID}}<a href="/enter">{{.Lang.T "Check entry status" "查看加入状态"}}</a>{{else}}<a href="/login?next=projects:{{.Data.Page.Slug}}">{{.Lang.T "Sign in to post a project" "登录后发布项目"}}</a>{{end}}</div>
-    {{end}}
-    {{template "projectList" .}}
-  </section>
-{{end}}
-
-{{define "projectList"}}
-  {{$path := .Data.Path}}
-  {{$user := .Data.PostAs}}
-    <div class="board-projects">
-      {{range .Data.Projects}}
-        <article id="project-{{.ID}}" class="board-project">
-          <h3><a href="#project-{{.ID}}">{{.Title}}</a></h3>
-          {{if .Alias}}<p>{{$.Lang.T "Posted by" "发布者："}} {{.Alias}}</p>{{end}}
-          <p class="plain">{{.Description}}</p>
-          <div class="board-needs">
-            <h4>{{$.Lang.T "Help needed" "需要的帮助"}}</h4>
-            <p class="plain">{{.Needs}}</p>
-          </div>
-          <a class="board-contact" href="{{.Contact}}" rel="noreferrer">{{$.Lang.T "Contact project" "联系发布者"}}</a>
-          {{if and $user.Approved (eq .AuthorID $user.ID)}}
-            <details class="board-edit">
-              <summary>{{$.Lang.T "Edit your post" "编辑帖子"}}</summary>
-              <form class="board-form" method="post" action="{{$path}}/projects/{{.ID}}?from=projects">
-                <p>{{$.Lang.T "Published changes appear on the board immediately." "修改发布后会立即显示在项目板上。"}}</p>
-                {{template "projectFields" (pair $.Lang .)}}
-                <div><button type="submit">{{$.Lang.T "Publish changes" "发布修改"}}</button></div>
-              </form>
-            </details>
-            <details class="board-edit">
-              <summary>{{$.Lang.T "Delete my post" "删除我的帖子"}}</summary>
-              <form method="post" action="{{$path}}/projects/{{.ID}}/delete">
-                <p>{{$.Lang.T "This permanently deletes your project post." "这将永久删除你的项目帖子。"}}</p>
-                <button class="danger" type="submit" name="confirm" value="delete">{{$.Lang.T "Confirm delete" "确认删除"}}</button>
-              </form>
-            </details>
-          {{end}}
-          {{if .Hidden}}<p>{{$.Lang.T "Hidden from the public board" "已从公开项目板隐藏"}}</p>{{else if $.Data.CanModerate}}
-            <form method="post" action="{{$path}}/projects/{{.ID}}/hide?from=projects"><button class="secondary" type="submit">{{$.Lang.T "Hide from public board" "从公开项目板隐藏"}}</button></form>
-          {{end}}
-        </article>
-      {{else}}<p class="board-empty">{{.Lang.T "No projects have been posted yet." "还没有人发布项目。"}}</p>{{end}}
-    </div>
-{{end}}
-
-{{define "projectFields"}}
-  <label>{{.Lang.T "Title" "项目名称"}} <input name="title" value="{{.Data.Title}}" maxlength="100" required></label>
-  <label>{{.Lang.T "Short description" "项目简介"}} <textarea name="description" maxlength="1000" rows="3" required>{{.Data.Description}}</textarea></label>
-  <label>{{.Lang.T "What help do you need?" "需要什么帮助？"}} <textarea name="needs" maxlength="500" rows="2" required>{{.Data.Needs}}</textarea></label>
-  <label>{{.Lang.T "Public contact link" "公开联系链接"}} <input type="url" name="contact" value="{{.Data.Contact}}" placeholder="https://…" maxlength="2048" required></label>
 {{end}}

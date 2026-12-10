@@ -36,6 +36,10 @@ type Field struct {
 	Required bool   `json:"required,omitempty"`
 }
 
+type FieldErrors map[string]string
+
+func (FieldErrors) Error() string { return "invalid post fields" }
+
 type Content struct {
 	Title  string            `json:"title,omitempty"`
 	Body   string            `json:"body"`
@@ -88,30 +92,38 @@ func (b Board) Normalize(id string, c Content) (Content, error) {
 	if id == Projects {
 		titleMax, bodyMax = 100, 1000
 	}
-	if ((b.TitleRequired || c.Title != "") && !text(c.Title, titleMax)) || !text(c.Body, bodyMax) {
-		return Content{}, errors.New("invalid title or body")
+	issues := FieldErrors{}
+	if (b.TitleRequired || c.Title != "") && !text(c.Title, titleMax) {
+		issues["title"] = fmt.Sprintf("Enter a title up to %d characters.", titleMax)
+	}
+	if !text(c.Body, bodyMax) {
+		issues["body"] = fmt.Sprintf("Enter text up to %d characters.", bodyMax)
 	}
 	fields := make(map[string]string, len(b.Fields))
 	for _, f := range b.Fields {
 		raw, present := c.Fields[f.Key]
 		value := strings.TrimSpace(raw)
 		if f.Required && value == "" {
-			return Content{}, fmt.Errorf("missing required field %q", f.Key)
+			issues["fields."+f.Key] = "This field is required."
+			continue
 		}
 		if !present {
 			continue
 		}
 		if id == Projects && f.Key == "contact" {
 			if !ValidContact(value) {
-				return Content{}, errors.New("invalid project contact link")
+				issues["fields."+f.Key] = "Use an HTTP(S) or mailto link."
 			}
 		} else if value != "" && !text(value, 500) {
-			return Content{}, fmt.Errorf("invalid field %q", f.Key)
+			issues["fields."+f.Key] = "Use up to 500 characters."
 		}
 		fields[f.Key] = value
 	}
 	if len(fields) != len(c.Fields) {
-		return Content{}, errors.New("unknown board field")
+		issues["fields"] = "Use only fields defined by this board."
+	}
+	if len(issues) != 0 {
+		return Content{}, issues
 	}
 	c.Fields = fields
 	return c, nil

@@ -24,7 +24,7 @@ func TestPostRequiresExactOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/login", "/login/confirm", "/logout", openAIKeyPath, openAIKeyPath + "/remove", "/threads/id/run", "/shared/hacker-house/projects", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
+	for _, path := range []string{"/login", "/login/confirm", "/logout", openAIKeyPath, openAIKeyPath + "/remove", "/threads/id/run", "/api/pages/page/posts/projects/commit", "/pages/id/draft/submit", "/pages/id/proposals/id", "/unknown"} {
 		for _, origins := range [][]string{nil, {"null"}, {"https://preview.example"}, {"http://cave.example"}, {origin + ":444"}, {origin + ".evil.example"}, {origin + "/"}, {origin + ", " + origin}, {origin, origin}} {
 			r := httptest.NewRequest(http.MethodPost, origin+path, nil)
 			r.Header["Origin"] = origins
@@ -153,8 +153,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"agentGuide", view{Title: "Agent API guide"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Connect your agent`}},
 		{"forum", view{Data: forumView{Page: forum}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `href="/forum/discussions"`}},
 		{"forumThread", view{Data: forumView{Post: store.ForumPost{Title: "Discussion"}}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `<h1>Discussion</h1>`}},
-		{"board", view{Data: boardView{Page: page, Path: "/shared/hacker-house", LiveURL: "http://127.0.0.1:8081/live/hacker-house/"}}, []string{`CAVE(1)`, `src="http://127.0.0.1:8081/live/hacker-house/#cave-storage=`, `sandbox="allow-scripts"`, `href="/shared/hacker-house/projects"`}},
-		{"projectBoard", view{User: user, Data: projectBoardView{Page: page, PostAs: user, CanModerate: true, Projects: []store.Project{{ID: "project", AuthorID: user.ID, Title: `<img src=x onerror=alert(1)>`, Contact: "https://contact.example"}}}}, []string{`CAVE(1)`, `action="/shared/hacker-house/projects?from=projects"`, `action="/shared/hacker-house/projects/project?from=projects"`, `action="/shared/hacker-house/projects/project/hide?from=projects"`, `&lt;img`}},
+		{"board", view{Data: boardView{Page: page, Path: "/shared/hacker-house", LiveURL: "http://127.0.0.1:8081/live/hacker-house/"}}, []string{`CAVE(1)`, `src="http://127.0.0.1:8081/live/hacker-house/#cave-storage=`, `sandbox="allow-scripts"`}},
 		{"personal", view{User: user, PersonalTab: "page", Data: personalView{Previewing: true, editorView: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Surface: homeEditor, Active: store.Thread{ID: "thread"}, PreviewSite: "https://preview.example", PreviewURL: "https://preview.example/grant"}}}, []string{`CAVE(1)`, `class="personal-main"`, `<details class="chat-dock" open>`, `action="/threads/thread/run"`, `action="/pages/mine/draft/apply?from=home"`, `href="/personal/links"`, `href="/personal/ai-settings"`, `sandbox="allow-scripts"`}},
 		{"personalLinks", view{Screen: "personalLinks", User: user, PersonalTab: "links", Data: linksView{Bookmarks: []store.Bookmark{{ID: 1, Title: "Hacker House", URL: "https://cave.example/shared/hacker-house"}}}}, []string{`CAVE(1)`, `href="/personal/links" aria-current="page"`, `href="https://cave.example/shared/hacker-house"`, `action="/personal/links/1"`, `<input type="text" name="url" inputmode="url"`, `href="/directory">Browse Communities</a> · <a href="/members/user">My page</a> · <a href="/users">Users</a>`}},
 		{"personalSettings", view{User: user, PersonalTab: "settings", Data: settingsView{aiStatus: aiStatus{AIProfile: "off"}}}, []string{`CAVE(1)`, `href="/personal/ai-settings" aria-current="page"`, `name="codex_token"`, `name="api_key"`, `Authorize and copy`, `href="/help/agent">Agent API guide</a>`}},

@@ -24,7 +24,7 @@ func communityLoginDestination(next string) string {
 	case "community":
 		return sharedPath(slug) + "/join"
 	case "projects":
-		return sharedPath(slug) + "/projects#post-project"
+		return sharedPath(slug)
 	default:
 		return ""
 	}

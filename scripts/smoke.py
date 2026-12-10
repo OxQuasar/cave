@@ -22,7 +22,6 @@ from urllib.request import (
 )
 
 BOARD = "/shared/hacker-house"
-PROJECTS = BOARD + "/projects"
 CONFIRM = "/login/confirm"
 SUBJECT = "Sign in to Cave"
 UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
@@ -228,32 +227,47 @@ def login(app, mailpit, email, destination="/personal"):
     assert_login_redirect(replay, "/personal")
 
 
-def project_flow(guest, admin, author, other, label):
-    fields = {"title": f"{label} original", "description": f"{label} description",
-              "needs": f"{label} help", "contact": f"https://example.test/{label.split()[-1]}"}
-    guest.post(PROJECTS, fields, 401)
-    author.post(PROJECTS, fields, location=BOARD)
-    public = guest.page(PROJECTS).text
-    check(all(fields[key] in public for key in ("title", "description", "needs")), "new project was not public immediately")
-    edit = one([attrs["action"] for attrs in author.page(PROJECTS).attrs("form", method="post")
-                if re.fullmatch(rf"{PROJECTS}/{UUID}\?from=projects", attrs.get("action", ""))], "author project edit form")
-    edit = edit.split("?", 1)[0]
-    check(fields["title"] not in guest.page("/directory").text,
-          "project posts belong on the board, not in Communities")
-    updated = dict(fields, title=f"{label} edited")
-    author.post(edit, updated, location=BOARD)
-    public = guest.page(PROJECTS).text
-    check(updated["title"] in public and fields["title"] not in public, "project edit was not public immediately")
-    denied = dict(fields, title=f"{label} unauthorized edit")
-    other.post(edit, denied, 403)
-    # Moderation is not ownership: even the admin cannot edit someone else's post.
-    admin.post(edit, denied, 403)
-    other.post(edit + "/hide", {}, 403)
-    public = guest.page(PROJECTS).text
-    check(updated["title"] in public and denied["title"] not in public, "denied mutation changed the project")
-    admin.post(edit + "/hide", {}, location=BOARD)
-    check(updated["title"] not in guest.page(PROJECTS).text, "hidden project is still public")
-    check(updated["title"] in admin.page(PROJECTS).text, "hidden project disappeared from moderation view")
+def project_api(account):
+    page_id = account.page(BOARD).attr("iframe", "data-post-page", **{"data-cave-preview": None})
+    check(re.fullmatch(UUID, page_id or ""), "missing project page ID")
+    return f"/api/pages/{page_id}/posts/projects"
+
+
+def project_flow(guest, admin, author, other, preview, label):
+    endpoint = project_api(guest)
+    dataset = "/live/hacker-house/.cave/data/posts/projects"
+    content = {"title": f"{label} original", "body": f"{label} description",
+               "fields": {"needs": f"{label} help", "contact": f"https://example.test/{label.split()[-1]}"}}
+
+    def action(account, command, status=200):
+        with account.open(endpoint + "/prepare", status, payload=command) as reply:
+            if status != 200:
+                return None
+            prepared = json.load(reply)
+        with account.open(endpoint + "/commit", payload=prepared["payload"]) as reply:
+            return json.load(reply)["id"]
+
+    def current(project):
+        return next((post for post in json.loads(preview.get(dataset))["items"] if post["id"] == project), None)
+
+    publish = {"action": "publish", "content": content}
+    action(guest, publish, 401)
+    project = action(author, publish)
+    post = current(project)
+    alias = author.page("/personal/settings").attr("input", "value", name="alias")
+    check(post and all(post[key] == value for key, value in content.items()) and post["alias"] == alias,
+          "new project was not public with the expected author and content")
+    check(content["title"] not in guest.page("/directory").text, "project posts belong on the board, not in Communities")
+    updated = dict(content, title=f"{label} edited")
+    edit = {"action": "edit", "id": project, "content": updated}
+    action(other, edit, 403)
+    action(admin, edit, 403)  # Moderation is not ownership.
+    action(author, edit)
+    check(current(project)["title"] == updated["title"], "project edit was not public immediately")
+    hide = {"action": "hide", "id": project}
+    action(other, hide, 403)
+    action(admin, hide)
+    check(current(project) is None, "hidden project is still public")
 
 
 def new_thread(app, page, canvas):
@@ -500,7 +514,8 @@ def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
         with app.open("/personal", 303) as reply:
             check(reply.headers.get("Location") == "/enter", "new user reached My Home before approval")
         app.post("/forum/posts", {"title": "Not yet", "body": "Not yet"}, 403)
-        app.post(BOARD + "/projects", {}, 403)
+        with app.open(project_api(app) + "/prepare", 403, payload={"action": "publish"}):
+            pass
         check(not app.page("/forum").attrs("form", action="/forum/posts"), "applicant can only read Forum")
     intro = "Smoke entry check <b>plain text</b>."
     fields = {"alias": "Smoke member", "intro": intro}
@@ -842,10 +857,10 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
               "Communities should only list community links")
     assert_login_redirect(guest, "/personal")
     board = guest.page(BOARD)
-    check("Project board" in board.text, "public board is missing projects section")
     live_url = board.attr("iframe", "src", **{"data-cave-preview": None})
     check(re.fullmatch(f"/live/hacker-house/{UUID}/", preview.local_path(live_url)), "wrong public preview route")
-    preview.get("/live/hacker-house/")
+    check(b"data-project-board" in preview.get("/live/hacker-house/"), "editable canvas is missing its projects UI")
+    guest.get(BOARD + "/projects", 404)
 
     print("  sign-in and replay (admin first)", flush=True)
     login(admin, mailpit, admin_email)
@@ -875,7 +890,7 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
     api_key_flow(guest, author, author_email, mailpit)
     print("  project publish, edit, and moderation", flush=True)
-    project_flow(guest, admin, author, other, label)
+    project_flow(guest, admin, author, other, preview, label)
     print("  personal page and chat privacy", flush=True)
     private_flow(guest, admin, author, other, preview, label)
     print("  local agent pairing, replay, manual Apply, conflicting edits, sign-out and revocation", flush=True)

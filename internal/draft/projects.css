@@ -1,0 +1,10 @@
+.cave-projects { overflow-wrap: anywhere; }
+.cave-projects :is([data-project-compose], .project-card) { padding-block: .65rem; border-bottom: 1px solid currentColor; }
+.cave-projects summary { cursor: pointer; }
+.cave-projects .project-fields { display: grid; gap: .55rem; margin-block: .65rem; }
+.cave-projects .project-fields label { display: grid; gap: .2rem; }
+.cave-projects .project-fields :is(input, textarea) { box-sizing: border-box; width: 100%; min-width: 0; padding: .45rem; font: inherit; }
+.cave-projects .project-fields button { justify-self: start; }
+.cave-projects [data-error]:empty, .cave-projects [data-project-status]:empty { display: none; }
+.cave-projects [data-project-mode] { padding: .35rem; border: 1px dashed currentColor; }
+.cave-projects [data-project-actions] button { margin: .4rem .25rem .2rem 0; }

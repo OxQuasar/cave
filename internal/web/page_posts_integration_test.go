@@ -86,14 +86,29 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	prepare := func(token, endpoint, input string, want int) string {
+		t.Helper()
+		w := request("POST", endpoint+"/prepare", token, origin, input, want)
+		if want != 200 {
+			return ""
+		}
+		var result struct{ Payload json.RawMessage }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Payload) == 0 {
+			t.Fatalf("prepare response: %q (%v)", w.Body.String(), err)
+		}
+		return string(result.Payload)
+	}
 	post := func(token string, page store.Page, key, fields string, want int) string {
 		t.Helper()
+		endpoint := api(page.ID, key)
+		payload := prepare(token, endpoint, `{"action":"publish","revision":"`+page.PublicRevisionID()+`","content":{`+fields+`}}`, want)
+		if want != 200 {
+			return ""
+		}
 		var result struct{ ID string }
-		w := request("POST", api(page.ID, key), token, origin, `{"revision":"`+page.PublicRevisionID()+`",`+fields+`}`, want)
-		if want == 201 {
-			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || !revisionID(result.ID) {
-				t.Fatalf("post response: %q (%v)", w.Body.String(), err)
-			}
+		w := request("POST", endpoint+"/commit", token, origin, payload, 200)
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || !revisionID(result.ID) {
+			t.Fatalf("post response: %q (%v)", w.Body.String(), err)
 		}
 		return result.ID
 	}
@@ -106,7 +121,13 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request("GET", api(p.ID, "ideas"), authorToken, origin, "", 404)
+	request("GET", api(p.ID, "ideas")+"/access", authorToken, origin, "", 404)
+	simulation := `{"action":"publish","revision":"` + rev.ID + `","content":{"body":"Not public"}}`
+	request("POST", api(p.ID, "ideas")+"/simulate", authorToken, origin, simulation, 403)
+	if got := request("POST", api(p.ID, "ideas")+"/simulate", adminToken, origin, simulation, 200).Body.String(); !strings.Contains(got, `"status":"simulated"`) {
+		t.Fatal(got)
+	}
+	request("POST", api(p.ID, "ideas")+"/commit", adminToken, origin, simulation, 403)
 	live(p.Slug, "ideas", 404)
 	draft, err = st.GetDraft(ctx, p.ID, admin.ID)
 	if err != nil || draft.HeadID != rev.ID {
@@ -123,13 +144,10 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request("GET", api(p.ID, "ideas"), "", origin, "", 401)
-	request("GET", api(p.ID, "ideas"), pendingToken, origin, "", 403)
-	meta := request("GET", api(p.ID, "ideas"), authorToken, origin, "", 200).Body.String()
-	if !strings.Contains(meta, `"label":"Ideas"`) || !strings.Contains(meta, current.LiveID) {
-		t.Fatal(meta)
+	if got := request("GET", api(p.ID, "ideas")+"/access", "", origin, "", 200).Body.String(); !strings.Contains(got, `"canPublish":false`) {
+		t.Fatal(got)
 	}
-	request("POST", api(p.ID, "ideas"), authorToken, "null", `{}`, 403)
+	request("POST", api(p.ID, "ideas")+"/prepare", authorToken, "null", `{}`, 403)
 	post("", current, "ideas", `"body":"Anonymous"`, 401)
 	post(pendingToken, current, "ideas", `"body":"Pending"`, 403)
 	post(authorToken, p, "ideas", `"body":"Stale"`, 409)
@@ -137,13 +155,13 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	post(authorToken, current, "ideas", `"body":"Unknown field","fields":{"private":"forged"}`, 400)
 	post(authorToken, current, "ideas", `"body":"Spoof author","authorId":"`+admin.ID+`"`, 400)
 	post(authorToken, current, "forum", `"title":"Wrong board","body":"Nope"`, 404)
-	idea := post(authorToken, current, "ideas", `"body":"An idea"`, 201)
-	offer := post(authorToken, current, "offers", `"body":"An offer","fields":{"role":"Designer"}`, 201)
+	idea := post(authorToken, current, "ideas", `"body":"An idea"`, 200)
+	offer := post(authorToken, current, "offers", `"body":"An offer","fields":{"role":"Designer"}`, 200)
 	shown := live(p.Slug, "ideas", 200)
 	if !strings.Contains(shown, `"body":"An idea"`) || !strings.Contains(shown, `"alias":"Test Author"`) || strings.Contains(shown, "An offer") || strings.Contains(shown, "@cave.test") {
 		t.Fatal(shown)
 	}
-	project := post(authorToken, current, "projects", `"title":"Real project","body":"A description","fields":{"needs":"Help","contact":"https://example.test"}`, 201)
+	project := post(authorToken, current, "projects", `"title":"Real project","body":"A description","fields":{"needs":"Help","contact":"https://example.test"}`, 200)
 	projects, err := st.Projects(ctx, p.ID, false)
 	if err != nil || len(projects) != 1 || projects[0].ID != project || projects[0].AuthorID != author.ID {
 		t.Fatalf("legacy project: %+v %v", projects, err)
@@ -152,41 +170,51 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forumPost := post(authorToken, forum, "forum", `"title":"Real thread","body":"A discussion"`, 201)
+	forumPost := post(authorToken, forum, "forum", `"title":"Real thread","body":"A discussion"`, 200)
 	if record, err := st.ForumPost(ctx, forum.ID, "", forumPost); err != nil || record.Author.ID != author.ID {
 		t.Fatalf("legacy forum: %+v %v", record, err)
 	}
-	projectBoard := "/shared/" + p.Slug + "/projects"
-	if got := request("GET", projectBoard, authorToken, origin, "", 200).Body.String(); !strings.Contains(got, "Posted by Test Author") || !strings.Contains(got, "Delete my post") {
-		t.Fatal("missing project attribution or owner control", got)
+	endpoint := api(p.ID, "projects")
+	access := endpoint + "/access?ids=" + project
+	for _, tc := range []struct{ token, flags string }{{authorToken, `"edit":true,"delete":true,"hide":false`}, {adminToken, `"edit":false,"delete":false,"hide":true`}, {peerToken, `"edit":false,"delete":false,"hide":false`}} {
+		if got := request("GET", access, tc.token, origin, "", 200).Body.String(); !strings.Contains(got, tc.flags) || strings.Contains(got, author.ID) {
+			t.Fatal(got)
+		}
 	}
-	if got := request("GET", projectBoard, adminToken, origin, "", 200).Body.String(); strings.Contains(got, "Delete my post") || !strings.Contains(got, "Hide from public board") {
-		t.Fatal("admin must only see moderation on someone else's project", got)
-	}
-	projectDelete := api(p.ID, "projects") + "/" + project + "/delete"
-	request("GET", projectDelete, "", origin, "", 401)
-	request("GET", projectDelete, adminToken, origin, "", 404)
-	if got := request("GET", projectDelete, authorToken, origin, "", 200).Body.String(); !strings.Contains(got, `"summary":"Real project"`) {
+	remove := `"action":"delete","id":"` + project + `"`
+	if got := request("POST", endpoint+"/prepare", authorToken, origin, `{`+remove+`}`, 200).Body.String(); !strings.Contains(got, `"target":{"title":"Real project","body":"A description","alias":"Test Author"`) {
 		t.Fatal(got)
 	}
-	request("POST", projectDelete, authorToken, "null", `{"confirm":true}`, 403)
-	request("POST", projectDelete, authorToken, origin, `{}`, 400)
-	request("POST", projectDelete, adminToken, origin, `{"confirm":true}`, 404)
-	request("POST", projectBoard+"/"+project+"/delete", peerToken, origin, "confirm=delete", 404)
-	request("POST", api(forum.ID, "projects")+"/"+project+"/delete", authorToken, origin, `{"confirm":true}`, 404)
-	request("POST", projectBoard+"/"+project+"/delete", authorToken, origin, "confirm=delete", 303)
-	if got := live(p.Slug, "projects", 200); strings.Contains(got, "Real project") {
-		t.Fatal(got)
+	pending := prepare(authorToken, endpoint, `{"action":"publish","content":{"title":"Confirmation","body":"Check identity","fields":{"needs":"Help","contact":"https://example.test"}}}`, 200)
+	request("POST", endpoint+"/commit", peerToken, origin, pending, 403)
+	request("POST", endpoint+"/commit", authorToken, origin, strings.Replace(pending, "Check identity", "Tampered", 1), 403)
+	command := func(token string, page store.Page, key, fields string, want int) {
+		t.Helper()
+		endpoint := api(page.ID, key)
+		payload := prepare(token, endpoint, `{"revision":"`+page.PublicRevisionID()+`",`+fields+`}`, want)
+		if want == 200 {
+			request("POST", endpoint+"/commit", token, origin, payload, 200)
+		}
 	}
-	request("POST", api(forum.ID, "forum")+"/"+forumPost+"/delete", authorToken, origin, `{"confirm":true}`, 200)
-	if got := live(forum.Slug, "forum", 200); strings.Contains(got, "Real thread") {
-		t.Fatal(got)
+	command(adminToken, current, "projects", remove, 403)
+	command(authorToken, forum, "projects", remove, 404)
+	edit := `"action":"edit","id":"` + project + `","content":{"title":"Edited project","body":"A description","fields":{"needs":"Help","contact":"https://example.test"}}`
+	command(adminToken, current, "projects", edit, 403)
+	command(authorToken, current, "projects", edit, 200)
+	if !strings.Contains(live(p.Slug, "projects", 200), "Edited project") {
+		t.Fatal("missing edited record")
 	}
-	request("POST", api(p.ID, "ideas")+"/"+offer+"/delete", authorToken, origin, `{"confirm":true}`, 404)
-	request("POST", api(p.ID, "offers")+"/"+offer+"/delete", authorToken, origin, `{"confirm":true}`, 200)
-	if got := live(p.Slug, "offers", 200); strings.Contains(got, "An offer") {
-		t.Fatal(got)
+	hideProject := `"action":"hide","id":"` + project + `"`
+	command(peerToken, current, "projects", hideProject, 403)
+	command(adminToken, current, "projects", hideProject, 200)
+	if strings.Contains(live(p.Slug, "projects", 200), "Edited project") {
+		t.Fatal("hidden record is public")
 	}
+	command(authorToken, current, "projects", remove, 200)
+	command(authorToken, forum, "forum", `"action":"delete","id":"`+forumPost+`"`, 200)
+	command(authorToken, current, "ideas", `"action":"delete","id":"`+offer+`"`, 404)
+	command(authorToken, current, "offers", `"action":"delete","id":"`+offer+`"`, 200)
+
 	manage := pagePostsPath(p.ID)
 	if got := request("GET", manage, peerToken, origin, "", 200).Body.String(); strings.Contains(got, "An idea") {
 		t.Fatal("another member sees management controls for the post")
@@ -213,13 +241,13 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request("GET", api(personal.ID, "ideas"), peerToken, origin, "", 404)
+	request("GET", api(personal.ID, "ideas")+"/access", peerToken, origin, "", 404)
 	draft.HeadID = rev.ID
 	if err := st.SetPersonalPublication(ctx, personal.ID, author.ID, "", &draft); err != nil {
 		t.Fatal(err)
 	}
 	personal.PublishedID = rev.ID
-	guest := post(peerToken, personal, "ideas", `"body":"A homepage guest post"`, 201)
+	guest := post(peerToken, personal, "ideas", `"body":"A homepage guest post"`, 200)
 	if got := live(p.Slug, "ideas", 200); strings.Contains(got, "guest post") {
 		t.Fatalf("same board name leaked across pages: %s", got)
 	}

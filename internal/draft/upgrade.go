@@ -3,6 +3,7 @@ package draft
 import (
 	"html"
 	"io"
+	"strconv"
 	"strings"
 
 	htmlscan "golang.org/x/net/html"
@@ -67,6 +68,96 @@ func UpgradeBody(files map[string]string, kind string) error {
 	delete(files, LayoutPath)
 	files[css], files[js] = starterCSS, starterJS
 	return Validate(files)
+}
+
+// StarterCommunity adds the editable UI for newly created shared pages.
+func StarterCommunity(files map[string]string, kind string) error {
+	if err := UpgradeBody(files, kind); err != nil || kind != "community" {
+		return err
+	}
+	_, err := UpgradeProjects(files)
+	return err
+}
+
+// UpgradeProjects replaces the old adjacent launcher/feed controls without
+// reserializing the rest of the document or modifying an invalid snapshot.
+func UpgradeProjects(files map[string]string) (bool, error) {
+	body := files["index.html"]
+	from, to := projectOffsets(body)
+	if from == to {
+		return false, nil
+	}
+	used := map[string]bool{}
+	for file := range files {
+		root, _, _ := strings.Cut(file, "/")
+		used[root] = true
+	}
+	name := "cave-projects"
+	for i := 2; used[name+".css"] || used[name+".js"]; i++ {
+		name = "cave-projects-" + strconv.Itoa(i)
+	}
+	original := body
+	body = body[:from] + projectsHTML + body[to:]
+	head, start, end := bodyOffsets(body)
+	if head < 0 {
+		head = start
+	}
+	files["index.html"] = body[:head] + `<link rel="stylesheet" href="./` + name + `.css">` + body[head:end] +
+		`<script defer src="./` + name + `.js"></script>` + body[end:]
+	files[name+".css"], files[name+".js"] = projectsCSS, projectsJS
+	if err := Validate(files); err != nil {
+		files["index.html"] = original
+		delete(files, name+".css")
+		delete(files, name+".js")
+		return false, err
+	}
+	return true, nil
+}
+
+func projectOffsets(body string) (int, int) {
+	if !strings.Contains(body, "data-cave-action") || strings.Contains(body, "data-project-board") {
+		return 0, 0
+	}
+	t := htmlscan.NewTokenizer(strings.NewReader(body))
+	var pos, from, step int
+	for kind := t.Next(); kind != htmlscan.ErrorToken; kind = t.Next() {
+		raw, at := t.Raw(), pos
+		pos += len(raw)
+		if kind == htmlscan.CommentToken || kind == htmlscan.TextToken && (step == 1 || strings.TrimSpace(string(raw)) == "") {
+			continue
+		}
+		if kind == htmlscan.StartTagToken || kind == htmlscan.EndTagToken {
+			tag, more := t.TagName()
+			name := string(tag)
+			if kind == htmlscan.EndTagToken {
+				if step == 3 && name == "div" {
+					return from, pos
+				}
+				if step == 1 && name == "button" {
+					step = 2
+					continue
+				}
+			} else {
+				for more {
+					var key, value []byte
+					key, value, more = t.TagAttr()
+					if name == "button" && string(key) == "data-cave-action" && string(value) == "projects" {
+						from, step = at, 1
+						break
+					}
+					if step == 2 && name == "div" && string(key) == "data-cave-list" && string(value) == "projects" {
+						step = 3
+						break
+					}
+				}
+				if (name == "button" && step == 1 && from == at) || (name == "div" && step == 3) {
+					continue
+				}
+			}
+		}
+		step = 0
+	}
+	return 0, 0
 }
 
 // Offsets deliberately avoid serializing the HTML: changing script contents or

@@ -243,7 +243,7 @@ func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool)
 }
 
 func (s *Store) PublicProjects(ctx context.Context, pageID string, limit, offset int) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, readProjects+` AND NOT hidden ORDER BY created_at,id LIMIT $2 OFFSET $3`, pageID, limit, offset)
+	rows, err := s.db.QueryContext(ctx, readProjects+` AND NOT hidden ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`, pageID, limit, offset)
 	if err != nil {
 		return nil, lookupError(err)
 	}
