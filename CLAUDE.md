@@ -1,7 +1,6 @@
 - Our goal is to move fast on this and get an mvp. Keep reviews and test cases to a minimum for critical areas only. 
 - Minor Bugs are ok, we'll fix later. Just get the structure right and no critical bugs
-- By default, after implementation changes pass their critical checks, commit and push to the working branch and redeploy the Cave app in ssh cave@cave:~/cave. Verify the running app and preview. Don't wait for a separate push or redeploy request. After committing, `scripts/deploy.sh` does the push, redeploy and verification.
-- **Push-only exception:** If the user explicitly says “no deploy,” run the critical checks, commit, and push the working branch with Git. Do not run `scripts/deploy.sh` or update or restart the production app. Deploy only if the user later asks for it.
+- By default, after implementation changes pass their critical checks, commit and push to the working branch and redeploy the Cave app in ssh cave@cave:~/cave. Verify the running app and preview. After committing, `scripts/deploy.sh` does the push, redeploy and verification. (When user requests otherwise, follow request)
 
 ## Design brief: Linux for communities
 
