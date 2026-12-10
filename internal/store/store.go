@@ -1,5 +1,5 @@
 // Package store persists Cave state in PostgreSQL. Raw reads of pages,
-// revisions, messages, and hidden projects require caller-side access checks.
+// revisions, messages, and other private data require caller-side access checks.
 package store
 
 import (
@@ -40,7 +40,7 @@ type Page struct {
 	OpenJoin                                                              bool
 }
 
-func (p Page) HasProjectBoard() bool { return p.Kind == "shared" && p.Slug != ForumSlug }
+func (p Page) IsCommunity() bool { return p.Kind == "shared" }
 
 // PublicRevisionID never exposes the private saved revision of a personal page.
 func (p Page) PublicRevisionID() string {
@@ -54,12 +54,6 @@ func (p Page) PublicRevisionID() string {
 	}
 }
 
-type Project struct {
-	ID, PageID, AuthorID, Title, Description, Needs, Contact string
-	Hidden                                                   bool
-	Alias                                                    string
-	CreatedAt                                                time.Time
-}
 type Draft struct {
 	PageID, UserID, BaseID, HeadID string
 	SavedID, savedBaseID           string // Explicit private checkpoint for a shared page.

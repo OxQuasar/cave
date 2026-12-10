@@ -57,30 +57,16 @@ p { margin: .8rem 0 0; }
 
 func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
-const ForumSlug = "forum"
-
-var forumFiles = map[string]string{
-	"index.html": darkForumIndex(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Forum</title>
-<main><h1>Forum</h1><p>The shared page for Cave's public discussion forum.</p></main></html>
-`),
-}
-
-// Seed is additive and idempotent: it doesn't overwrite shared files or create a
-// user/session. A newly seeded admin email gets the shared-page grant now if
-// approved, otherwise on admission; a later step-down sticks.
+// Seed is additive and idempotent: it doesn't overwrite page files or create a
+// user/session. A newly seeded admin email gets the page grant now if approved,
+// otherwise on admission; a later step-down sticks.
 func (s *Store) Seed(ctx context.Context, adminEmail string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		email := normalizeEmail(adminEmail)
-		for _, page := range []struct {
-			slug, title, about string
-			files              map[string]string
-		}{{"hacker-house", "Hacker House", hackerHouseAbout, eventFiles}, {ForumSlug, "Forum", "", forumFiles}} {
-			if err := seedSharedPage(ctx, tx, page.slug, page.title, page.about, email, page.files); err != nil {
-				return err
-			}
+		if err := seedSharedPage(ctx, tx, "hacker-house", "Hacker House", hackerHouseAbout, email, eventFiles); err != nil {
+			return err
 		}
-		return nil
+		return seedForum(ctx, tx, email)
 	})
 }
 
@@ -97,12 +83,19 @@ func seedSharedPage(ctx context.Context, tx *sql.Tx, slug, title, about, email s
 		}
 	} else if err == nil {
 		files = maps.Clone(files)
-		if err = draft.StarterCommunity(files, bodyKind("shared", slug)); err == nil {
+		if err = draft.StarterCommunity(files); err == nil {
 			err = seedRevision(ctx, tx, pageID, liveID, files)
 		}
 	}
-	if err != nil || email == "" {
+	if err != nil {
 		return err
+	}
+	return seedPageAdmin(ctx, tx, pageID, slug, email)
+}
+
+func seedPageAdmin(ctx context.Context, tx *sql.Tx, pageID, slug, email string) error {
+	if email == "" {
+		return nil
 	}
 	if err := lockEmail(ctx, tx, email); err != nil {
 		return err

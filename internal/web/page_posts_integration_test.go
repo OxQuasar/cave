@@ -109,7 +109,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 		}
 		return result.ID
 	}
-	const manifest = `{"ideas":{"label":"Ideas"},"offers":{"label":"Offers","fields":[{"key":"role","label":"Role","required":true}]}}`
+	const manifest = `{"ideas":{"label":"Ideas"},"offers":{"label":"Offers","fields":[{"key":"role","label":"Role","required":true}]},"projects":{"label":"Projects","fields":[{"key":"needs","label":"Help needed"}]}}`
 	draft, err := st.GetDraft(ctx, p.ID, admin.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -118,14 +118,14 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request("GET", api(p.ID, "ideas")+"/access", authorToken, origin, "", 404)
+	request("GET", api(p.ID, "projects")+"/access", authorToken, origin, "", 404)
 	simulation := `{"action":"publish","revision":"` + rev.ID + `","content":{"body":"Not public"}}`
 	request("POST", api(p.ID, "ideas")+"/simulate", authorToken, origin, simulation, 403)
 	if got := request("POST", api(p.ID, "ideas")+"/simulate", adminToken, origin, simulation, 200).Body.String(); !strings.Contains(got, `"status":"simulated"`) {
 		t.Fatal(got)
 	}
 	request("POST", api(p.ID, "ideas")+"/commit", adminToken, origin, simulation, 403)
-	live(p.Slug, "ideas", 404)
+	live(p.Slug, "projects", 404)
 	draft, err = st.GetDraft(ctx, p.ID, admin.ID)
 	if err != nil || draft.HeadID != rev.ID {
 		t.Fatalf("saved draft: %+v %v", draft, err)
@@ -158,19 +158,16 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if !strings.Contains(shown, `"body":"An idea"`) || !strings.Contains(shown, `"alias":"Test Author"`) || strings.Contains(shown, "An offer") || strings.Contains(shown, "@cave.test") {
 		t.Fatal(shown)
 	}
-	project := post(authorToken, current, "projects", `"title":"Real project","body":"A description","fields":{"needs":"Help","contact":"https://example.test"}`, 200)
-	projects, err := st.Projects(ctx, p.ID, false)
-	if err != nil || len(projects) != 1 || projects[0].ID != project || projects[0].AuthorID != author.ID {
-		t.Fatalf("legacy project: %+v %v", projects, err)
+	project := post(authorToken, current, "projects", `"title":"Real project","body":"A description","fields":{"needs":"Help"}`, 200)
+	if feed := live(p.Slug, "projects", 200); !strings.Contains(feed, project) || !strings.Contains(feed, `"needs":"Help"`) {
+		t.Fatalf("custom projects feed: %s", feed)
 	}
 	forum, err := st.GetPageBySlug(ctx, store.ForumSlug)
 	if err != nil {
 		t.Fatal(err)
 	}
-	forumPost := post(authorToken, forum, "forum", `"title":"Real thread","body":"A discussion"`, 200)
-	if record, err := st.ForumPost(ctx, forum.ID, "", forumPost); err != nil || record.Author.ID != author.ID {
-		t.Fatalf("legacy forum: %+v %v", record, err)
-	}
+	post(authorToken, forum, "forum", `"title":"Not a canvas board","body":"A discussion"`, 404)
+	request("GET", api(forum.ID, "forum")+"/access", authorToken, origin, "", 404)
 	endpoint := api(p.ID, "projects")
 	access := endpoint + "/access?ids=" + project
 	for _, tc := range []struct{ token, flags string }{{authorToken, `"edit":true,"delete":true,"hide":false`}, {adminToken, `"edit":false,"delete":false,"hide":true`}, {peerToken, `"edit":false,"delete":false,"hide":false`}} {
@@ -182,7 +179,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if got := request("POST", endpoint+"/prepare", authorToken, origin, `{`+remove+`}`, 200).Body.String(); !strings.Contains(got, `"target":{"title":"Real project","body":"A description","alias":"Test Author"`) {
 		t.Fatal(got)
 	}
-	pending := prepare(authorToken, endpoint, `{"action":"publish","content":{"title":"Confirmation","body":"Check identity","fields":{"needs":"Help","contact":"https://example.test"}}}`, 200)
+	pending := prepare(authorToken, endpoint, `{"action":"publish","content":{"title":"Confirmation","body":"Check identity","fields":{"needs":"Help"}}}`, 200)
 	request("POST", endpoint+"/commit", peerToken, origin, pending, 403)
 	request("POST", endpoint+"/commit", authorToken, origin, strings.Replace(pending, "Check identity", "Tampered", 1), 403)
 	command := func(token string, page store.Page, key, fields string, want int) {
@@ -195,7 +192,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	}
 	command(adminToken, current, "projects", remove, 403)
 	command(authorToken, forum, "projects", remove, 404)
-	edit := `"action":"edit","id":"` + project + `","content":{"title":"Edited project","body":"A description","fields":{"needs":"Help","contact":"https://example.test"}}`
+	edit := `"action":"edit","id":"` + project + `","content":{"title":"Edited project","body":"A description","fields":{"needs":"Help"}}`
 	command(adminToken, current, "projects", edit, 403)
 	command(authorToken, current, "projects", edit, 200)
 	if !strings.Contains(live(p.Slug, "projects", 200), "Edited project") {
@@ -208,7 +205,6 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 		t.Fatal("hidden record is public")
 	}
 	command(authorToken, current, "projects", remove, 200)
-	command(authorToken, forum, "forum", `"action":"delete","id":"`+forumPost+`"`, 200)
 	command(authorToken, current, "ideas", `"action":"delete","id":"`+offer+`"`, 404)
 	command(authorToken, current, "offers", `"action":"delete","id":"`+offer+`"`, 200)
 

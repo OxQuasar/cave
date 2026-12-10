@@ -24,7 +24,7 @@ func (s *Store) SetCommunityAdmin(ctx context.Context, pageID, actorID, targetID
 		if err != nil {
 			return err
 		}
-		if !p.HasProjectBoard() {
+		if !p.IsCommunity() {
 			return ErrNotFound
 		}
 		var allowed bool

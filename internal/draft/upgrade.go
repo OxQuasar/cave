@@ -16,6 +16,10 @@ func UpgradeBody(files map[string]string, kind string) error {
 	if err != nil {
 		return err
 	}
+	return renderStarterBody(files, kind, layout)
+}
+
+func renderStarterBody(files map[string]string, kind string, layout Layout) error {
 	name := func(ext string) string {
 		p := "cave-starter" + ext
 		for {
@@ -71,12 +75,8 @@ func UpgradeBody(files map[string]string, kind string) error {
 }
 
 // StarterCommunity adds the editable UI for newly created shared pages.
-func StarterCommunity(files map[string]string, kind string) error {
-	if err := UpgradeBody(files, kind); err != nil || kind != "community" {
-		return err
-	}
-	_, err := UpgradeProjects(files)
-	return err
+func StarterCommunity(files map[string]string) error {
+	return renderStarterBody(files, "community", Layout{Sections: []string{"title", "about", "canvas"}, Spacing: "normal"})
 }
 
 // UpgradeProjects replaces the old adjacent launcher/feed controls without

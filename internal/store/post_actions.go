@@ -45,20 +45,6 @@ func postModerator(ctx context.Context, q queryer, p Page, userID string) (bool,
 	return ok, err
 }
 
-// postRows selects from a closed set of board storage adapters. Every caller
-// still binds the page, board, and record as SQL parameters.
-func postRows(key string) string {
-	switch key {
-	case postboard.Projects:
-		return `SELECT id, author_id, hidden, created_at, title, description AS body FROM projects WHERE page_id=$1 AND $2='projects'`
-	case postboard.Forum:
-		return `SELECT id, author_id, hidden, created_at, title, body FROM forum_posts WHERE page_id=$1 AND $2='forum'`
-	default:
-		return `SELECT id, author_id, hidden, created_at, COALESCE(content->>'title','') AS title, COALESCE(content->>'body','') AS body
-			FROM page_posts WHERE page_id=$1 AND board=$2 AND content <> '{}'::jsonb`
-	}
-}
-
 func (s *Store) PostAccess(ctx context.Context, p Page, key, userID string, ids []string) (PostAccess, error) {
 	access := PostAccess{CanPublish: userID != "", Items: make(map[string]PostPermissions)}
 	if _, err := s.PostBoard(ctx, p, key); err != nil {
@@ -71,8 +57,8 @@ func (s *Store) PostAccess(ctx context.Context, p Page, key, userID string, ids 
 	if err != nil {
 		return access, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text,author_id::text FROM (`+postRows(key)+`) AS board
-		WHERE NOT hidden AND id = ANY($3::text[]::uuid[])`, p.ID, key, ids)
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text, author_id::text FROM page_posts
+		WHERE page_id=$1 AND board=$2 AND NOT hidden AND id = ANY($3::text[]::uuid[])`, p.ID, key, ids)
 	if err != nil {
 		return access, lookupError(err)
 	}
@@ -106,8 +92,10 @@ func checkPostCommand(ctx context.Context, q queryer, p Page, b postboard.Board,
 		var author string
 		var hidden bool
 		target = &PostTarget{}
-		if err := q.QueryRowContext(ctx, `SELECT author_id::text, hidden, title, left(body,240), created_at, COALESCE(u.alias,'')
-			FROM (`+postRows(key)+`) AS board LEFT JOIN users u ON u.id=board.author_id WHERE board.id=$3`, p.ID, key, c.ID).
+		if err := q.QueryRowContext(ctx, `SELECT post.author_id::text, post.hidden, COALESCE(post.content->>'title',''),
+			left(COALESCE(post.content->>'body',''),240), post.created_at, COALESCE(u.alias,'')
+			FROM page_posts post JOIN users u ON u.id=post.author_id
+			WHERE post.page_id=$1 AND post.board=$2 AND post.id=$3 AND post.content <> '{}'::jsonb`, p.ID, key, c.ID).
 			Scan(&author, &hidden, &target.Title, &target.Body, &target.CreatedAt, &target.Alias); err != nil {
 			return c, nil, lookupError(err)
 		}
@@ -130,7 +118,7 @@ func checkPostCommand(ctx context.Context, q queryer, p Page, b postboard.Board,
 	}
 	if c.Action == "edit" || c.Action == "publish" {
 		var err error
-		c.Content, err = b.Normalize(key, c.Content)
+		c.Content, err = b.Normalize(c.Content)
 		if err != nil {
 			return c, nil, err
 		}
@@ -172,33 +160,18 @@ func (s *Store) RunPostCommand(ctx context.Context, pageID, key, userID, revisio
 		var result sql.Result
 		switch c.Action {
 		case "edit":
-			switch key {
-			case postboard.Projects:
-				result, err = tx.ExecContext(ctx, `UPDATE projects SET title=$4,description=$5,needs=$6,contact=$7
-					WHERE page_id=$1 AND id=$2 AND author_id=$3 AND NOT hidden`, pageID, c.ID, userID, c.Content.Title, c.Content.Body, c.Content.Fields["needs"], c.Content.Fields["contact"])
-			case postboard.Forum:
-				result, err = tx.ExecContext(ctx, `UPDATE forum_posts SET title=$4,body=$5
-					WHERE page_id=$1 AND id=$2 AND author_id=$3 AND NOT hidden`, pageID, c.ID, userID, c.Content.Title, c.Content.Body)
-			default:
-				var raw []byte
-				raw, err = json.Marshal(c.Content)
-				if err != nil {
-					return "", err
-				}
-				result, err = tx.ExecContext(ctx, `UPDATE page_posts SET content=$5::jsonb
-					WHERE page_id=$1 AND id=$2 AND board=$3 AND author_id=$4 AND NOT hidden`, pageID, c.ID, key, userID, string(raw))
+			raw, err := json.Marshal(c.Content)
+			if err != nil {
+				return "", err
 			}
+			res, err := tx.ExecContext(ctx, `UPDATE page_posts SET content=$5::jsonb
+				WHERE page_id=$1 AND id=$2 AND board=$3 AND author_id=$4 AND NOT hidden`, pageID, c.ID, key, userID, string(raw))
+			return c.ID, changed(res, err, ErrNotFound)
 		case "delete":
-			return c.ID, deletePagePost(ctx, tx, p, key, c.ID, userID)
+			result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true, content='{}'::jsonb
+				WHERE page_id=$1 AND id=$2 AND board=$3 AND author_id=$4 AND content <> '{}'::jsonb`, pageID, c.ID, key, userID)
 		case "hide":
-			switch key {
-			case postboard.Projects:
-				result, err = tx.ExecContext(ctx, `UPDATE projects SET hidden=true WHERE page_id=$1 AND id=$2 AND NOT hidden`, pageID, c.ID)
-			case postboard.Forum:
-				result, err = tx.ExecContext(ctx, `UPDATE forum_posts SET hidden=true WHERE page_id=$1 AND id=$2 AND NOT hidden`, pageID, c.ID)
-			default:
-				result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true WHERE page_id=$1 AND id=$2 AND board=$3 AND NOT hidden`, pageID, c.ID, key)
-			}
+			result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true WHERE page_id=$1 AND id=$2 AND board=$3 AND NOT hidden`, pageID, c.ID, key)
 		default:
 			return "", ErrInvalidPost
 		}

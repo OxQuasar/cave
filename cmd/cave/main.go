@@ -63,7 +63,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return fmt.Errorf("migrate PostgreSQL: %w", err)
 	}
 	if err := st.Seed(initCtx, os.Getenv("CAVE_ADMIN_EMAIL")); err != nil {
-		return fmt.Errorf("seed shared pages: %w", err)
+		return fmt.Errorf("seed pages: %w", err)
 	}
 	if err := st.SetRootAdmins(initCtx, strings.Split(os.Getenv("CAVE_ROOT_ADMIN_EMAILS"), ",")); err != nil {
 		return fmt.Errorf("configure root admins: %w", err)

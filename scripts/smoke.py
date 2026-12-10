@@ -238,49 +238,6 @@ def login(app, email, destination="/personal"):
     app.post("/login", {"email": email, "password": PASSWORD}, location=destination)
 
 
-def project_api(account):
-    page_id = account.page(BOARD).attr("iframe", "data-post-page", **{"data-cave-preview": None})
-    check(re.fullmatch(UUID, page_id or ""), "missing project page ID")
-    return f"/api/pages/{page_id}/posts/projects"
-
-
-def project_flow(guest, admin, author, other, preview, label):
-    endpoint = project_api(guest)
-    dataset = "/live/hacker-house/.cave/data/posts/projects"
-    content = {"title": f"{label} original", "body": f"{label} description",
-               "fields": {"needs": f"{label} help", "contact": f"https://example.test/{label.split()[-1]}"}}
-
-    def action(account, command, status=200):
-        with account.open(endpoint + "/prepare", status, payload=command) as reply:
-            if status != 200:
-                return None
-            prepared = json.load(reply)
-        with account.open(endpoint + "/commit", payload=prepared["payload"]) as reply:
-            return json.load(reply)["id"]
-
-    def current(project):
-        return next((post for post in json.loads(preview.get(dataset))["items"] if post["id"] == project), None)
-
-    publish = {"action": "publish", "content": content}
-    action(guest, publish, 401)
-    project = action(author, publish)
-    post = current(project)
-    alias = author.page("/personal/settings").attr("input", "value", name="alias")
-    check(post and all(post[key] == value for key, value in content.items()) and post["alias"] == alias,
-          "new project was not public with the expected author and content")
-    check(content["title"] not in guest.page("/directory").text, "project posts belong on the board, not in Communities")
-    updated = dict(content, title=f"{label} edited")
-    edit = {"action": "edit", "id": project, "content": updated}
-    action(other, edit, 403)
-    action(admin, edit, 403)  # Moderation is not ownership.
-    action(author, edit)
-    check(current(project)["title"] == updated["title"], "project edit was not public immediately")
-    hide = {"action": "hide", "id": project}
-    action(other, hide, 403)
-    action(admin, hide)
-    check(current(project) is None, "hidden project is still public")
-
-
 def new_thread(app, page, canvas):
     path = app.post(page + "/threads", {})
     target = urlsplit(path)
@@ -525,8 +482,6 @@ def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
         with app.open("/personal", 303) as reply:
             check(reply.headers.get("Location") == "/enter", "new user reached My Home before approval")
         app.post("/forum/posts", {"title": "Not yet", "body": "Not yet"}, 403)
-        with app.open(project_api(app) + "/prepare", 403, payload={"action": "publish"}):
-            pass
         check(not app.page("/forum").attrs("form", action="/forum/posts"), "applicant can only read Forum")
     intro = "Smoke entry check <b>plain text</b>."
     fields = {"alias": "Smoke member", "intro": intro, "password": PASSWORD}
@@ -696,7 +651,7 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     check(not author.page(review_url).attrs("button", value="approve"), "only admins should see the proposal decision")
     author.post(review_url, approve, 403)
     review = admin.page(review_url)
-    queue_return = review.link("Back to proposals")
+    queue_return = review.attr("a", "href", **{"class": "auth-back"})
     check(urlsplit(queue_return).path == BOARD and parse_qs(urlsplit(queue_return).query).get("panel") == ["admin"]
           and admin.page(queue_return).attrs("dialog", id="board-admin", **{"data-auto-open": None}),
           "review did not return to the Community Admin popup")
@@ -740,9 +695,8 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     forum = "/forum"
     settings = "/personal/settings"
     fields = {"title": f"{label} discussion", "body": "A <b>plain-text</b> forum post."}
-    check(re.fullmatch(f"/live/forum/{UUID}/", preview.local_path(guest.page(forum).attr("iframe", "src"))),
-          "forum is missing its shared document")
-    preview.get("/live/forum/")
+    preview.get("/live/forum/", 404)
+    check(not guest.page(forum).attrs("form", action=forum + "/posts"), "guests can only read Forum")
     assert_login_redirect(guest, settings)
     guest.post(settings, {"alias": "Guest"}, 401)
     guest.post(forum + "/posts", fields, 401)
@@ -750,7 +704,8 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     author.post(forum + "/posts", dict(fields, title=" "), 400)
     thread = author.post(forum + "/posts", fields)
     check(re.fullmatch(f"{forum}/{UUID}", thread), "expected a public thread URL")
-    check(guest.page(forum + "/discussions").link(fields["title"]) == thread, "new thread not visible in the public index")
+    for path in (forum, forum + "/discussions"):
+        check(guest.page(path).link(fields["title"]) == thread, "new thread not visible in the public index")
     public = guest.page(thread)
     check("member-" in public.text and author_email not in public.text and "&lt;b&gt;plain-text&lt;/b&gt;" in public.text,
           "forum must use a generated alias and show post bodies as text")
@@ -761,13 +716,11 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     check(my_home.attrs("html", **{"class": "manual-page"}) and my_home.attrs("iframe", **{"data-draft-frame": None}),
           "personal editing should use the manual theme and a draft preview")
     check(author.page(BOARD + "?view=draft").attrs("iframe", **{"data-draft-frame": None}), "community draft frame is missing")
-    forum_draft = author.page(author.page(forum).link("Edit draft"))
-    check(forum_draft.attrs("iframe", **{"data-draft-frame": None}) and forum_draft.link("View published page") == forum,
-          "forum should use the same draft and published flow")
-    for viewer, label_text in ((author, "Edit draft"), (admin, "Review page proposals")):
-        markup = viewer.page(viewer.page(forum).link(label_text))
-        check(markup.attrs("html", **{"class": "manual-page"}),
-              "Forum's shared-page tools should use the manual theme")
+    for viewer in (guest, author, admin):
+        markup = viewer.page(forum + "?view=draft")
+        check(markup.attrs("html", **{"class": "manual-page"}) and not markup.attrs("iframe")
+              and "Edit draft" not in markup.text and "Review page proposals" not in markup.text,
+              "Forum should use the trusted manual theme, without a canvas or page tools")
     author.post(settings, {"alias": author_email, "about_me": ""}, 400)
     alias = "写作员-" + label.split()[-1]
     author.post(settings, {"alias": alias, "about_me": "Updated public bio"}, location=settings + "?saved=profile")
@@ -775,8 +728,6 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     check("Updated public bio" in guest.page(guest.page(thread).link(alias)).text, "updated profile is not public via the forum byline")
     check(author.page(settings).attr("input", "value", name="alias") == alias and alias in guest.page(thread).text,
           "alias change was not persisted and applied to the existing byline")
-    check("Review page proposals" in admin.page(forum).text and "Review page proposals" not in other.page(forum).text,
-          "forum did not reuse admin permissions for shared-page revisions")
 
     reply = {"body": label + " reply"}
     guest.post(thread + "/comments", reply, 401)
@@ -868,7 +819,11 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     board = guest.page(BOARD)
     live_url = board.attr("iframe", "src", **{"data-cave-preview": None})
     check(re.fullmatch(f"/live/hacker-house/{UUID}/", preview.local_path(live_url)), "wrong public preview route")
-    check(b"data-project-board" in preview.get("/live/hacker-house/"), "editable canvas is missing its projects UI")
+    canvas = preview.get("/live/hacker-house/")
+    check(b"data-cave-canvas" in canvas and b"data-project-board" not in canvas,
+          "fresh community should have a canvas without a built-in Project Board")
+    preview.get("/live/hacker-house/.cave/data/projects", 404)
+    preview.get("/live/hacker-house/.cave/data/posts/projects", 404)
     guest.get(BOARD + "/projects", 404)
 
     print("  sign-in and replay (admin first)", flush=True)
@@ -899,8 +854,6 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     forum_flow(guest, admin, author, other, preview, label, author_email)
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
     api_key_flow(guest, author, author_email)
-    print("  project publish, edit, and moderation", flush=True)
-    project_flow(guest, admin, author, other, preview, label)
     print("  personal page and chat privacy", flush=True)
     private_flow(guest, admin, author, other, preview, label)
     print("  local agent pairing, replay, manual Apply, conflicting edits, sign-out and revocation", flush=True)

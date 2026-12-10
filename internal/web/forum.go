@@ -15,10 +15,7 @@ const (
 )
 
 type forumView struct {
-	Page       store.Page
-	Admin      bool
-	LiveURL    string
-	Workspace  boardView
+	Moderator  bool
 	Posts      []store.ForumPost
 	Post       store.ForumPost
 	Comments   []store.ForumComment
@@ -53,7 +50,7 @@ func (a *app) forumAction(h func(http.ResponseWriter, *http.Request, store.User)
 
 func (a *app) forumPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), store.ForumSlug)
-	if err == nil && p.Kind != "shared" {
+	if err == nil && p.Kind != "system" {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -84,24 +81,7 @@ func (a *app) forum(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	admin, err := a.pageAdmin(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	v := forumView{Page: p, Admin: admin}
-	if r.URL.Path == forumPath && (a.preview != "" || (u.Approved && draftView(r))) {
-		v.LiveURL = a.publishedCanvasURL(p)
-		v.Workspace = boardView{Page: p, Path: forumPath}
-		if u.Approved && draftView(r) {
-			if err := a.loadBoardEditor(r, u, &v.Workspace); err != nil {
-				a.fail(w, r, u, err, forumPath)
-				return
-			}
-		}
-		a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != "" || v.Workspace.Editing})
-		return
-	}
+	var v forumView
 	offset := forumOffset(r)
 	posts, err := a.store.ForumPosts(r.Context(), p.ID, u.ID, forumPageSize+1, offset)
 	if err != nil {
@@ -109,7 +89,7 @@ func (a *app) forum(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	v.Posts = forumWindow(posts, r.URL.Path, offset, &v)
-	a.render(w, r, http.StatusOK, "forumDiscussions", view{Title: requestLanguage(r).T("Discussions", "讨论"), User: u, Data: v})
+	a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v})
 }
 
 func (a *app) forumThread(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -123,10 +103,13 @@ func (a *app) forumThread(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, forumPath)
 		return
 	}
-	admin, err := a.pageAdmin(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, forumPath)
-		return
+	v := forumView{Post: post}
+	if u.Approved {
+		v.Moderator, err = a.store.IsForumModerator(r.Context(), p.ID, u.ID)
+		if err != nil {
+			a.fail(w, r, u, err, forumPath)
+			return
+		}
 	}
 	offset := forumOffset(r)
 	comments, err := a.store.ForumComments(r.Context(), p.ID, post.ID, forumPageSize+1, offset)
@@ -134,7 +117,6 @@ func (a *app) forumThread(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, forumPath)
 		return
 	}
-	v := forumView{Post: post, Admin: admin}
 	v.Comments = forumWindow(comments, forumPath+"/"+post.ID, offset, &v)
 	a.render(w, r, http.StatusOK, "forumThread", view{Title: requestLanguage(r).T("Discussion", "讨论"), User: u, Data: v})
 }
@@ -231,21 +213,13 @@ func (a *app) hideForumItem(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, forumPath)
 		return
 	}
-	admin, err := a.pageAdmin(r, p, u)
-	if err == nil && !admin {
-		err = store.ErrForbidden
-	}
-	if err != nil {
-		a.fail(w, r, u, err, forumPath)
-		return
-	}
 	postID, commentID := r.PathValue("postID"), r.PathValue("commentID")
 	target := forumPath
 	if commentID != "" {
-		err = a.store.HideForumComment(r.Context(), p.ID, postID, commentID)
+		err = a.store.HideForumComment(r.Context(), p.ID, postID, commentID, u.ID)
 		target += "/" + postID + "#comments"
 	} else {
-		err = a.store.HideForumPost(r.Context(), p.ID, postID)
+		err = a.store.HideForumPost(r.Context(), p.ID, postID, u.ID)
 	}
 	if err != nil {
 		a.fail(w, r, u, err, forumPath)

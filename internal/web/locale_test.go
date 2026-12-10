@@ -94,8 +94,8 @@ func TestChineseConfirmationAndInvalidLogin(t *testing.T) {
 func TestLoginContinuation(t *testing.T) {
 	h := New(nil, Config{AppURL: "http://localhost:8080"})
 	for key, destination := range map[string]string{
-		"post":                          "/shared/hacker-house",
-		"projects:club":                 "/shared/club",
+		"post":                          "/personal",
+		"projects:club":                 "/personal",
 		"chat":                          "/personal?view=draft#chat-heading",
 		"links":                         "/personal/links#homepage-links",
 		"settings":                      "/personal/ai-settings",

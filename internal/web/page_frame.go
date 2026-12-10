@@ -6,7 +6,7 @@ import "github.com/OxQuasar/cave/internal/store"
 // Only the trusted shell decides which actions and storage scope are exposed.
 type pageFrame struct {
 	URL, Title, PageID, Drafter, Base string
-	Members, Forum                    string
+	Members                           string
 	Available, Draft, Storage         bool
 }
 
@@ -15,11 +15,8 @@ func newPageFrame(p store.Page, url, title string) pageFrame {
 }
 
 func (f pageFrame) withActions(p store.Page) pageFrame {
-	if p.HasProjectBoard() {
-		path := sharedPath(p.Slug)
-		f.Members = path + "/join"
-	} else if p.Kind == "shared" && p.Slug == store.ForumSlug {
-		f.Forum = forumPath + "/discussions"
+	if p.IsCommunity() {
+		f.Members = sharedPath(p.Slug) + "/join"
 	}
 	return f
 }
@@ -33,13 +30,6 @@ func (v reviewView) Frame(lang language) pageFrame {
 	f := newPageFrame(v.Page, v.PreviewURL, lang.T("Pinned proposal preview", "已提交的提案预览")).withActions(v.Page)
 	f.Storage = false
 	return f
-}
-
-func (v forumView) Frame(lang language) pageFrame {
-	if v.Workspace.Editing {
-		return v.Workspace.Editor.Frame()
-	}
-	return newPageFrame(v.Page, v.LiveURL, lang.T("Forum", "论坛")).withActions(v.Page)
 }
 
 func (v editorView) Frame() pageFrame {

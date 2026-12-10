@@ -34,15 +34,11 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 		list = s.listMembers
 	case "page":
 		list = s.listPage
-	case "projects":
-		list = s.listProjects
 	case "bookmarks":
 		list = s.listBookmarks
-	case "forum-posts":
-		list = s.listForumPosts
 	default:
 		key, ok := strings.CutPrefix(dataset, "posts/")
-		if !ok || !postboard.ValidName(key) {
+		if !ok || !postboard.ValidBoardName(key) {
 			respondError(w, r, http.StatusNotFound)
 			return
 		}
@@ -102,7 +98,7 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request, page store.Pa
 }
 
 func (s *Server) listMembers(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
-	if !page.HasProjectBoard() {
+	if !page.IsCommunity() {
 		return nil, false, store.ErrNotFound
 	}
 	members, err := s.source.CommunityMembers(ctx, page.ID, limit+1, offset)
@@ -146,75 +142,14 @@ func (s *Server) listPagePosts(ctx context.Context, page store.Page, key string,
 	if _, err := s.source.PostBoard(ctx, page, key); err != nil {
 		return nil, false, err
 	}
-	var items []store.PagePost
-	switch key {
-	case postboard.Projects:
-		rows, err := s.source.PublicProjects(ctx, page.ID, limit+1, offset)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, p := range rows {
-			items = append(items, store.PagePost{ID: p.ID, Alias: p.Alias, CreatedAt: p.CreatedAt.UTC(),
-				Content: postboard.Content{Title: p.Title, Body: p.Description,
-					Fields: map[string]string{"needs": p.Needs, "contact": projectContactLink(p.Contact)}}})
-		}
-	case postboard.Forum:
-		rows, err := s.source.ForumPosts(ctx, page.ID, "", limit+1, offset)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, p := range rows {
-			items = append(items, store.PagePost{ID: p.ID, Alias: p.Author.DisplayAlias(), CreatedAt: p.Created.UTC(),
-				Content: postboard.Content{Title: p.Title, Body: p.Body}})
-		}
-	default:
-		var err error
-		items, err = s.source.PublicPagePosts(ctx, page.ID, key, limit+1, offset)
-		if err != nil {
-			return nil, false, err
-		}
+	items, err := s.source.PublicPagePosts(ctx, page.ID, key, limit+1, offset)
+	if err != nil {
+		return nil, false, err
 	}
 	if items == nil {
 		items = []store.PagePost{}
 	}
 	return items[:min(len(items), limit)], len(items) > limit, nil
-}
-
-func projectContactLink(raw string) string {
-	if len(raw) > 2048 || strings.ContainsAny(raw, "\\ \t\r\n") {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil {
-		return ""
-	}
-	if (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" || u.Scheme == "mailto" && u.Opaque != "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "#%") {
-		return u.String()
-	}
-	return ""
-}
-
-func (s *Server) listProjects(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
-	if !page.HasProjectBoard() {
-		return nil, false, store.ErrNotFound
-	}
-	projects, err := s.source.PublicProjects(ctx, page.ID, limit+1, offset)
-	if err != nil {
-		return nil, false, err
-	}
-	type project struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Needs       string `json:"needs"`
-		ContactURL  string `json:"contactURL"`
-		Alias       string `json:"alias,omitempty"`
-	}
-	items := make([]project, 0, min(len(projects), limit))
-	for _, p := range projects[:min(len(projects), limit)] {
-		items = append(items, project{p.ID, p.Title, p.Description, p.Needs, projectContactLink(p.Contact), p.Alias})
-	}
-	return items, len(projects) > limit, nil
 }
 
 func (s *Server) listBookmarks(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
@@ -237,29 +172,6 @@ func (s *Server) listBookmarks(ctx context.Context, page store.Page, limit, offs
 		}
 	}
 	return items, end < len(links), nil
-}
-
-func (s *Server) listForumPosts(ctx context.Context, page store.Page, limit, offset int) (any, bool, error) {
-	if page.Kind != "shared" || page.Slug != store.ForumSlug {
-		return nil, false, store.ErrNotFound
-	}
-	posts, err := s.source.ForumPosts(ctx, page.ID, "", limit+1, offset)
-	if err != nil {
-		return nil, false, err
-	}
-	type post struct {
-		Title    string `json:"title"`
-		Body     string `json:"body"`
-		URL      string `json:"url"`
-		Alias    string `json:"alias"`
-		Likes    int64  `json:"likes"`
-		Comments int64  `json:"comments"`
-	}
-	items := make([]post, 0, min(len(posts), limit))
-	for _, p := range posts[:min(len(posts), limit)] {
-		items = append(items, post{p.Title, p.Body, s.appOrigin + "/forum/" + url.PathEscape(p.ID), p.Author.DisplayAlias(), p.Likes, p.Comments})
-	}
-	return items, len(posts) > limit, nil
 }
 
 func dataPagination(raw string) (limit, offset int, ok bool) {

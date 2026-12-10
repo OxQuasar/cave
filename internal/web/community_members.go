@@ -17,17 +17,10 @@ const (
 // sign-in or onboarding to a community's join screen.
 func communityLoginDestination(next string) string {
 	prefix, slug, ok := strings.Cut(next, ":")
-	if !ok || slug == store.ForumSlug || !dnsLabel.MatchString(slug) {
+	if !ok || prefix != "community" || slug == store.ForumSlug || !dnsLabel.MatchString(slug) {
 		return ""
 	}
-	switch prefix {
-	case "community":
-		return sharedPath(slug) + "/join"
-	case "projects":
-		return sharedPath(slug)
-	default:
-		return ""
-	}
+	return sharedPath(slug) + "/join"
 }
 
 type communityMembersView struct {

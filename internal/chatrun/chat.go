@@ -197,16 +197,13 @@ func (s Service) run(ctx context.Context, u store.User, t store.Thread, provider
 	}
 	pageContext := &ai.PageContext{Title: page.Title, About: page.About, Datasets: []string{"page"}}
 	switch {
-	case page.HasProjectBoard():
-		pageContext.Datasets = append(pageContext.Datasets, "projects", "members")
-		pageContext.Projects, pageContext.MoreProjects, err = s.Store.PublicProjectTitles(ctx, d.PageID)
+	case page.IsCommunity():
+		pageContext.Datasets = append(pageContext.Datasets, "members")
 	case page.Kind == "personal":
 		pageContext.Datasets = append(pageContext.Datasets, "bookmarks")
 		var profile store.Profile
 		profile, err = s.Store.PublicProfile(ctx, page.OwnerID)
 		pageContext.Title, pageContext.About = profile.DisplayAlias(), profile.AboutMe
-	case page.Slug == store.ForumSlug:
-		pageContext.Datasets = append(pageContext.Datasets, "forum-posts")
 	}
 	if err != nil {
 		preflight("load public page data", err)

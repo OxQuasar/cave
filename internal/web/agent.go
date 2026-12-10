@@ -49,9 +49,6 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 }
 
 func (a *app) agentTarget(r *http.Request, u store.User) (store.Page, error) {
-	if r.PathValue("slug") == store.ForumSlug {
-		return a.forumPage(r)
-	}
 	if r.PathValue("slug") != "" {
 		return a.sharedPage(r)
 	}

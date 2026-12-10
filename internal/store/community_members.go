@@ -24,8 +24,8 @@ func (s *Store) CommunityMembers(ctx context.Context, pageID string, limit, offs
 		)
 		SELECT u.id::text, u.alias, u.about_me, bool_or(r.admin)
 		FROM roster r JOIN users u ON u.id = r.user_id AND u.approved
-		JOIN pages p ON p.id = $1 AND p.kind = 'shared' AND p.slug <> $2
-		GROUP BY u.id ORDER BY lower(u.alias), u.id LIMIT $3 OFFSET $4`, pageID, ForumSlug, limit, offset)
+		JOIN pages p ON p.id = $1 AND p.kind = 'shared'
+		GROUP BY u.id ORDER BY lower(u.alias), u.id LIMIT $2 OFFSET $3`, pageID, limit, offset)
 	if err != nil {
 		return nil, lookupError(err)
 	}
@@ -46,7 +46,7 @@ func (s *Store) CommunityMembership(ctx context.Context, pageID, userID string) 
 // lockCommunity pins the membership policy against changes and soft deletion.
 func lockCommunity(ctx context.Context, tx *sql.Tx, pageID, userID string) (openJoin bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT p.open_join FROM pages p
-		WHERE p.id = $1 AND p.kind = 'shared' AND p.slug <> $2 FOR SHARE OF p`, pageID, ForumSlug).Scan(&openJoin)
+		WHERE p.id = $1 AND p.kind = 'shared' FOR SHARE OF p`, pageID).Scan(&openJoin)
 	if err != nil {
 		return false, lookupError(err)
 	}

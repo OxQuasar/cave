@@ -201,15 +201,15 @@ def hook(root, event):
         print("index.html and its CSS/JS own the entire page body. To render live Cave data, load "
               '<script src="./.cave/data.js"></script> and call cave.data.list(dataset, {limit, cursor}); '
               "it returns {items, nextCursor}. Render user text with textContent. Available datasets: "
-              + {"community": "page, projects, members", "personal": "page, bookmarks", "forum": "page, forum-posts"}
+              + {"community": "page, members", "personal": "page, bookmarks"}
               .get(snapshot.get("page_kind"), "page") + ". See /help/agent for API fields. "
               "For bilingual pages, save English and Simplified Chinese copy in the draft. "
               "Select en or zh-CN with await cave.getLanguage(), not navigator.language. "
               "Do not translate live member content or call a translation service on page load. "
-              "Use cave.open('members'/'forum') from a real click to open trusted Cave controls. "
+              "Use cave.open('members') from a real click to open the trusted community roster. "
               "Build post forms and menus with cave.posts.publish/edit/delete/hide from a click. "
               "Read the feed with cave.posts.list and controls with cave.posts.access; Cave confirms live writes and simulates drafts. "
-              "Use projects or forum where available, or declare custom boards in root boards.json. "
+              "Declare custom boards in root boards.json; there are no built-in posting boards. "
               "See /static/cave-agent.md for the manifest and fields. The page cannot bypass write permissions.")
         if snapshot.get("image_paths"):
             print("Available uploaded image paths (reference them in HTML/CSS): " + ", ".join(snapshot["image_paths"]))

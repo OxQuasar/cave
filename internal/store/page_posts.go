@@ -29,31 +29,22 @@ type ManagedPagePost struct {
 	Board string
 }
 
-// PostBoard resolves custom definitions from the published revision only.
+// PostBoard resolves board definitions from the published revision only.
 func (s *Store) PostBoard(ctx context.Context, p Page, key string) (postboard.Board, error) {
 	return postBoard(ctx, s.db, p, key)
 }
 
 func postBoard(ctx context.Context, q queryer, p Page, key string) (postboard.Board, error) {
-	if !postboard.ValidName(key) || p.PublicRevisionID() == "" {
+	if p.PublicRevisionID() == "" {
 		return postboard.Board{}, ErrNotFound
 	}
-	switch key {
-	case postboard.Projects:
-		if p.HasProjectBoard() {
-			return postboard.Builtin(key), nil
-		}
-	case postboard.Forum:
-		if p.Kind == "shared" && p.Slug == ForumSlug {
-			return postboard.Builtin(key), nil
-		}
-	default:
-		return customPostBoard(ctx, q, p.ID, p.PublicRevisionID(), key)
-	}
-	return postboard.Board{}, ErrNotFound
+	return revisionPostBoard(ctx, q, p.ID, p.PublicRevisionID(), key)
 }
 
-func customPostBoard(ctx context.Context, q queryer, pageID, revision, key string) (postboard.Board, error) {
+func revisionPostBoard(ctx context.Context, q queryer, pageID, revision, key string) (postboard.Board, error) {
+	if !postboard.ValidBoardName(key) {
+		return postboard.Board{}, ErrNotFound
+	}
 	var raw string
 	if err := q.QueryRowContext(ctx, `SELECT COALESCE(files->>$3, '{}') FROM revisions WHERE page_id=$1 AND id=$2`,
 		pageID, revision, postboard.Manifest).Scan(&raw); err != nil {
@@ -80,12 +71,7 @@ func (s *Store) DraftPostBoard(ctx context.Context, p Page, key, revision, userI
 	if !ok {
 		return postboard.Board{}, ErrForbidden
 	}
-	switch key {
-	case postboard.Projects, postboard.Forum:
-		return s.PostBoard(ctx, p, key)
-	default:
-		return customPostBoard(ctx, s.db, p.ID, revision, key)
-	}
+	return revisionPostBoard(ctx, s.db, p.ID, revision, key)
 }
 
 // PublicPagePosts never returns hidden posts, account emails, or posts from
@@ -121,60 +107,30 @@ func (s *Store) AddPagePost(ctx context.Context, pageID, userID, key, revision s
 		if err != nil {
 			return "", err
 		}
-		c, err = b.Normalize(key, c)
+		c, err = b.Normalize(c)
 		if err != nil {
 			return "", err
 		}
-		switch key {
-		case postboard.Projects:
-			project, err := insertProject(ctx, tx, Project{PageID: p.ID, AuthorID: userID, Title: c.Title, Description: c.Body, Needs: c.Fields["needs"], Contact: c.Fields["contact"]})
-			return project.ID, err
-		case postboard.Forum:
-			return insertForumPost(ctx, tx, p.ID, userID, c.Title, c.Body)
-		default:
-			// Bound new open-ended boards without changing the existing board policies.
-			if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902108, hashtext($1))`, userID); err != nil {
-				return "", err
-			}
-			var over bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM page_posts
-				WHERE author_id=$1 AND created_at >= statement_timestamp()-interval '1 hour' OFFSET $2)`, userID, customPostHourlyLimit-1).Scan(&over); err != nil {
-				return "", err
-			}
-			if over {
-				return "", ErrPostLimit
-			}
-			raw, err := json.Marshal(c)
-			if err != nil {
-				return "", err
-			}
-			var id string
-			err = tx.QueryRowContext(ctx, `INSERT INTO page_posts (page_id, board, author_id, content)
-				VALUES ($1,$2,$3,$4::jsonb) RETURNING id::text`, p.ID, key, userID, string(raw)).Scan(&id)
-			return id, lookupError(err)
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902108, hashtext($1))`, userID); err != nil {
+			return "", err
 		}
+		var over bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM page_posts
+			WHERE author_id=$1 AND created_at >= statement_timestamp()-interval '1 hour' OFFSET $2)`, userID, customPostHourlyLimit-1).Scan(&over); err != nil {
+			return "", err
+		}
+		if over {
+			return "", ErrPostLimit
+		}
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return "", err
+		}
+		var id string
+		err = tx.QueryRowContext(ctx, `INSERT INTO page_posts (page_id, board, author_id, content)
+			VALUES ($1,$2,$3,$4::jsonb) RETURNING id::text`, p.ID, key, userID, string(raw)).Scan(&id)
+		return id, lookupError(err)
 	})
-}
-
-func deletePagePost(ctx context.Context, tx *sql.Tx, p Page, key, postID, userID string) error {
-	var result sql.Result
-	var err error
-	switch key {
-	case postboard.Projects:
-		if !p.HasProjectBoard() {
-			return ErrNotFound
-		}
-		result, err = tx.ExecContext(ctx, `DELETE FROM projects WHERE page_id=$1 AND id=$2 AND author_id=$3`, p.ID, postID, userID)
-	case postboard.Forum:
-		if p.Kind != "shared" || p.Slug != ForumSlug {
-			return ErrNotFound
-		}
-		return deleteForumPost(ctx, tx, p.ID, postID, userID)
-	default:
-		result, err = tx.ExecContext(ctx, `UPDATE page_posts SET hidden=true, content='{}'::jsonb
-			WHERE page_id=$1 AND id=$2 AND author_id=$3 AND board=$4 AND content <> '{}'::jsonb`, p.ID, postID, userID, key)
-	}
-	return changed(result, err, ErrNotFound)
 }
 
 func (s *Store) ModeratePagePosts(ctx context.Context, p Page, userID string) (bool, error) {
@@ -203,7 +159,7 @@ func scanPagePost(row scanner, post *PagePost, more ...any) error {
 	var raw []byte
 	var author Profile
 	if err := row.Scan(append([]any{&post.ID, &raw, &post.CreatedAt, &author.ID, &author.Alias}, more...)...); err != nil {
-		return err
+		return lookupError(err)
 	}
 	post.Alias, post.CreatedAt = author.DisplayAlias(), post.CreatedAt.UTC()
 	return json.Unmarshal(raw, &post.Content)
@@ -215,7 +171,7 @@ func (s *Store) HidePagePost(ctx context.Context, pageID, key, postID, userID st
 		if err != nil {
 			return err
 		}
-		if key == postboard.Projects || key == postboard.Forum || !postboard.ValidName(key) || (p.Kind != "shared" && p.Kind != "personal") {
+		if !postboard.ValidBoardName(key) || (p.Kind != "shared" && p.Kind != "personal") {
 			return ErrNotFound
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE page_posts post SET hidden=true

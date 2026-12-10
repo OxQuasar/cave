@@ -26,9 +26,6 @@ type settingsView struct {
 }
 
 func (v settingsView) AgentPath() string {
-	if v.BoardPath == forumPath {
-		return "/shared/" + store.ForumSlug + "/agent"
-	}
 	if v.BoardPath != "" {
 		return v.BoardPath + "/agent"
 	}
@@ -40,9 +37,6 @@ func (v settingsView) CredentialAction(suffix string) string {
 		return personalPath + suffix
 	}
 	path := v.BoardPath + suffix
-	if v.BoardPath == forumPath {
-		path = "/shared/" + store.ForumSlug + suffix
-	}
 	if v.ThreadID != "" {
 		path += "?" + url.Values{"thread": {v.ThreadID}}.Encode()
 	}

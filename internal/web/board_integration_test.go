@@ -105,9 +105,9 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "sk-proj-board-test-do-not-echo"
-	const publicProject, hiddenProject = "Live public project", "Hidden fixture project"
-	const layout = `<style>#layout { display: grid; grid-template-columns: 1fr 1fr }</style><main id="layout"><section id="projects"></section><section id="members"></section></main><script src="./.cave/data.js"></script><script>for(const name of ['projects','members']) cave.data.list(name).then(({items})=>{ document.getElementById(name).textContent = items.map(item=>item.title||item.alias).join(', '); });</script>`
-	const layoutPrompt = "Put live projects and members next to each other."
+	const layout = `<style>#layout { display: grid; grid-template-columns: 1fr 1fr }</style><main id="layout"><section id="projects"></section><section id="members"></section></main><script src="./.cave/data.js"></script><script>cave.posts.list('projects').then(({items})=>{document.getElementById('projects').textContent = items.map(item=>item.title).join(', ');}); cave.data.list('members').then(({items})=>{document.getElementById('members').textContent = items.map(item=>item.alias).join(', ');});</script>`
+	const manifest = `{"projects":{"label":"Projects"}}`
+	const layoutPrompt = "Put a custom projects board next to the members list."
 	layoutRun, layoutStep := false, 0
 	defaults, overrides := 0, 0
 	svc := chatrun.Service{Store: st, PreviewLink: pv.Link, Default: turnFunc(func(ctx context.Context, req ai.Request) (ai.Turn, error) {
@@ -133,13 +133,16 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 					return ai.Turn{Calls: []ai.ToolCall{{ID: "inspect", Name: "inspect_page", Input: []byte(`{}`)}}}, nil
 				case 2:
 					result := req.Messages[len(req.Messages)-1].Content
-					if !strings.Contains(result, publicProject) || strings.Contains(result, hiddenProject) || strings.Contains(result, "https://example.test/") {
-						t.Fatal("inspection lacks the live board or includes private/unnecessary project data")
+					if !strings.Contains(result, `"members"`) || strings.Contains(result, `"projects"`) {
+						t.Fatal("inspection should advertise members but no built-in projects dataset")
 					}
-					args, _ := json.Marshal(map[string]any{"changes": []map[string]string{{"op": "write", "path": "index.html", "content": layout}}})
+					args, _ := json.Marshal(map[string]any{"changes": []map[string]string{
+						{"op": "write", "path": "index.html", "content": layout},
+						{"op": "write", "path": "boards.json", "content": manifest},
+					}})
 					return ai.Turn{Calls: []ai.ToolCall{{ID: "layout-edit", Name: "apply", Input: args}}}, nil
 				default:
-					return ai.Turn{Text: "Live projects and members are side by side in your draft."}, nil
+					return ai.Turn{Text: "The custom board and members list are side by side in your draft."}, nil
 				}
 			})
 		}})
@@ -318,20 +321,6 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	assertCanvas(otherBoard, liveURL, false)
 	assertCanvas(get("", board, 200), liveURL, false)
 
-	// The comparison link opens the entire published page even for a signed-in
-	// admin who has a private draft and project moderation privileges.
-	for _, title := range []string{publicProject, hiddenProject} {
-		project, err := st.SaveProject(ctx, store.Project{PageID: p.ID, AuthorID: adminUser.ID,
-			Title: title, Description: "Fixture description", Needs: "Collaborators", Contact: "https://example.test/"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if title == hiddenProject {
-			if err := st.HideProject(ctx, p.ID, project.ID, adminUser.ID); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	layoutRun = true
 	stream := request(admin, "POST", adminRun, "application/json", `{"prompt":"`+layoutPrompt+`"}`, selection, 200).Body.String()
 	layoutRun = false
@@ -345,8 +334,8 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	assertDocument := func(body, framePrefix string, changed bool) string {
 		t.Helper()
 		src := documentSource(t, body)
-		if !strings.HasPrefix(src, framePrefix) || strings.Contains(body, publicProject) || strings.Contains(body, hiddenProject) {
-			t.Fatal("page must have one isolated document and no fixed project board")
+		if !strings.HasPrefix(src, framePrefix) {
+			t.Fatal("page must use an isolated document")
 		}
 		u, err := url.Parse(src)
 		if err != nil {
@@ -365,9 +354,13 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		if file := read(u.Path); changed != strings.Contains(file, "grid-template-columns: 1fr 1fr") {
 			t.Fatal("unexpected layout source for this revision")
 		}
-		projects := read(strings.TrimSuffix(u.Path, "index.html") + ".cave/data/projects")
-		if !strings.Contains(projects, publicProject) || strings.Contains(projects, hiddenProject) || strings.Contains(projects, adminEmail) {
-			t.Fatal("live dataset missing a public project or exposed private data")
+		prefix := strings.TrimSuffix(u.Path, "index.html")
+		members := read(prefix + ".cave/data/members")
+		if !strings.Contains(members, "/members/") || strings.Contains(members, adminEmail) {
+			t.Fatal("roster is missing a profile or exposes private data")
+		}
+		if changed && read(prefix+".cave/data/posts/projects") != `{"items":[],"nextCursor":null}` {
+			t.Fatal("custom projects board should start empty")
 		}
 		if !strings.Contains(read(strings.TrimSuffix(u.Path, "index.html")+".cave/data/page"), "offline") {
 			t.Fatal("live page description missing")
@@ -395,7 +388,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		body := get(cookie, publishedPath+"&panel=admin&thread=ignored", 200)
 		assertCanvas(body, liveURL, false)
 		assertDocument(body, liveURL, false)
-		for _, unwanted := range []string{hiddenProject, prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `id="post-project"`, `class="board-edit"`, "Open shared-page editor"} {
+		for _, unwanted := range []string{prompt, d.HeadID, `data-draft-frame`, `id="board-admin"`, `id="board-ai-settings"`, `class="chat-dock"`, `class="board-edit"`, "Open shared-page editor"} {
 			if strings.Contains(body, unwanted) {
 				t.Fatalf("published view exposed %q", unwanted)
 			}
@@ -466,7 +459,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	hide := review + "/comments/" + comments[0].ID + "/hide"
 	post(member, hide, nil, 403)
-	other, err := st.GetPageBySlug(ctx, store.ForumSlug)
+	other, err := st.CreateCommunity(ctx, adminUser.ID, "Other Community", "Another community", map[string]string{"index.html": "<h1>Other Community</h1>"})
 	if err != nil {
 		t.Fatal(err)
 	}

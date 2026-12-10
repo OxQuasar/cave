@@ -17,9 +17,6 @@ import (
 const personalPath = "/personal"
 
 func sharedPath(slug string) string {
-	if slug == store.ForumSlug {
-		return forumPath
-	}
 	return "/shared/" + url.PathEscape(slug)
 }
 
@@ -74,9 +71,7 @@ func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
 	}
 	links := make([]communityLink, 0, len(pages))
 	for _, p := range pages {
-		if p.Slug != store.ForumSlug {
-			links = append(links, communityLink{Title: p.Title, Path: sharedPath(p.Slug), About: p.About})
-		}
+		links = append(links, communityLink{Title: p.Title, Path: sharedPath(p.Slug), About: p.About})
 	}
 	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: links})
 }
@@ -130,12 +125,12 @@ func communityFiles(name string, lang language) (map[string]string, error) {
 <body></body>
 </html>
 `}
-	return files, draft.StarterCommunity(files, "community")
+	return files, draft.StarterCommunity(files)
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
-	if err == nil && !p.HasProjectBoard() {
+	if err == nil && !p.IsCommunity() {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -258,11 +253,7 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {
 	return func(w http.ResponseWriter, r *http.Request, u store.User) {
-		load := a.sharedPage
-		if r.PathValue("slug") == store.ForumSlug {
-			load = a.forumPage
-		}
-		p, err := load(r)
+		p, err := a.sharedPage(r)
 		if err != nil {
 			a.fail(w, r, u, err, "/")
 			return

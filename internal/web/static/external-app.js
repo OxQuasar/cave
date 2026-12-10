@@ -35,9 +35,7 @@ window.addEventListener("message", event => {
         return;
     }
     if (type === "cave:page-action") {
-        const destinations = {members: source.dataset.communityJoin, forum: source.dataset.pageForum};
-        const action = event.data.action;
-        if (typeof action === "string" && Object.hasOwn(destinations, action) && destinations[action]) location.assign(destinations[action]);
+        if (event.data.action === "members" && source.dataset.communityJoin) location.assign(source.dataset.communityJoin);
         return;
     }
     if (type === "cave:page-link") {
@@ -48,7 +46,8 @@ window.addEventListener("message", event => {
         const scheme = url.protocol.slice(0, -1);
         if (url.username || url.password || blockedSchemes.test(scheme) || raw.length <= url.protocol.length) return;
         const web = scheme === "https" || scheme === "http";
-        if (web && url.origin === location.origin && /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname) && !url.search) {
+        const publicPage = url.pathname === "/forum" || /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname);
+        if (web && url.origin === location.origin && publicPage && !url.search) {
             location.assign(url.href);
             return;
         }

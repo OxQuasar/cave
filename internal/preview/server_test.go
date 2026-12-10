@@ -34,10 +34,8 @@ type fakeSource struct {
 	files     map[revisionRef]store.Revision
 	gifs      map[revisionRef]map[string][]byte
 	rosters   map[string][]store.CommunityMember
-	projects  map[string][]store.Project
 	profiles  map[string]store.Profile
 	bookmarks map[string][]store.Bookmark
-	posts     map[string][]store.ForumPost
 	boards    map[string]map[string]postboard.Board
 	pagePosts map[string]map[string][]store.PagePost
 	reads     []revisionRef
@@ -59,11 +57,6 @@ func (f *fakeSource) CommunityMembers(_ context.Context, pageID string, limit, o
 	return members[start:min(start+limit, len(members))], nil
 }
 
-func (f *fakeSource) PublicProjects(_ context.Context, id string, limit, offset int) ([]store.Project, error) {
-	rows := f.projects[id]
-	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
-}
-
 func (f *fakeSource) PublicProfile(_ context.Context, id string) (store.Profile, error) {
 	return f.profiles[id], nil
 }
@@ -72,15 +65,7 @@ func (f *fakeSource) PublicBookmarks(_ context.Context, id string) ([]store.Book
 	return f.bookmarks[id], nil
 }
 
-func (f *fakeSource) ForumPosts(_ context.Context, id, _ string, limit, offset int) ([]store.ForumPost, error) {
-	rows := f.posts[id]
-	return rows[min(offset, len(rows)):min(offset+limit, len(rows))], nil
-}
-
 func (f *fakeSource) PostBoard(_ context.Context, p store.Page, key string) (postboard.Board, error) {
-	if (key == postboard.Projects && p.HasProjectBoard()) || (key == postboard.Forum && p.Slug == store.ForumSlug) {
-		return postboard.Builtin(key), nil
-	}
 	if b, ok := f.boards[p.ID][key]; ok {
 		return b, nil
 	}

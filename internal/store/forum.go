@@ -6,6 +6,33 @@ import (
 	"time"
 )
 
+const ForumSlug = "forum"
+
+func seedForum(ctx context.Context, tx *sql.Tx, email string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pages (slug, title, kind) VALUES ($1, 'Forum', 'system')
+		ON CONFLICT (slug) DO NOTHING`, ForumSlug); err != nil {
+		return err
+	}
+	var id string
+	if err := tx.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = $1 AND kind = 'system'`, ForumSlug).Scan(&id); err != nil {
+		return err
+	}
+	return seedPageAdmin(ctx, tx, id, ForumSlug, email)
+}
+
+func (s *Store) IsForumModerator(ctx context.Context, pageID, userID string) (bool, error) {
+	return forumModerator(ctx, s.db, pageID, userID)
+}
+
+func forumModerator(ctx context.Context, q queryer, pageID, userID string) (bool, error) {
+	var allowed bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM page_admins a JOIN pages p ON p.id = a.page_id JOIN users u ON u.id = a.user_id
+		WHERE p.id = $1 AND p.kind = 'system' AND p.slug = $3 AND u.id = $2 AND u.approved AND NOT u.suspended
+	)`, pageID, userID, ForumSlug).Scan(&allowed)
+	return allowed, lookupError(err)
+}
+
 type ForumPost struct {
 	ID, Title, Body string
 	Author          User // Only ID and alias are selected, never email.
@@ -60,23 +87,24 @@ func (s *Store) ForumComments(ctx context.Context, pageID, postID string, limit,
 }
 
 func (s *Store) AddForumPost(ctx context.Context, pageID, userID, title, body string) (string, error) {
-	return insertForumPost(ctx, s.db, pageID, userID, title, body)
-}
-
-func insertForumPost(ctx context.Context, q queryer, pageID, userID, title, body string) (string, error) {
 	var id string
-	err := q.QueryRowContext(ctx, `INSERT INTO forum_posts (page_id, author_id, title, body)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO forum_posts (page_id, author_id, title, body)
 		VALUES ($1, $2, $3, $4) RETURNING id::text`, pageID, userID, title, body).Scan(&id)
 	return id, lookupError(err)
 }
 
 // Lock the visible post until the reply or reaction commits. A concurrent hide
 // is ordered before or after the write, never between its check and mutation.
+func lockVisibleForumPost(ctx context.Context, tx *sql.Tx, pageID, postID string) error {
+	var found bool
+	err := tx.QueryRowContext(ctx, `SELECT true FROM forum_posts WHERE id = $1 AND page_id = $2 AND NOT hidden FOR SHARE`, postID, pageID).Scan(&found)
+	return lookupError(err)
+}
+
 func (s *Store) writeVisibleForumPost(ctx context.Context, pageID, postID string, write func(*sql.Tx) error) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var found bool
-		if err := tx.QueryRowContext(ctx, `SELECT true FROM forum_posts WHERE id = $1 AND page_id = $2 AND NOT hidden FOR SHARE`, postID, pageID).Scan(&found); err != nil {
-			return lookupError(err)
+		if err := lockVisibleForumPost(ctx, tx, pageID, postID); err != nil {
+			return err
 		}
 		return write(tx)
 	})
@@ -103,38 +131,50 @@ func (s *Store) SetForumLike(ctx context.Context, pageID, postID, userID string,
 // DeleteForumPost only removes a post belonging to the signed-in author.
 func (s *Store) DeleteForumPost(ctx context.Context, pageID, postID, authorID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		return deleteForumPost(ctx, tx, pageID, postID, authorID)
+		// Lock the parent before removing children: replies and likes take a
+		// shared lock on the same row, so none can slip in during deletion.
+		var id string
+		err := tx.QueryRowContext(ctx, `SELECT id::text FROM forum_posts
+			WHERE page_id = $1 AND id = $2 AND author_id = $3 FOR UPDATE`, pageID, postID, authorID).Scan(&id)
+		if err != nil {
+			return lookupError(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM forum_comments WHERE post_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM forum_likes WHERE post_id = $1`, id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM forum_posts WHERE id = $1`, id)
+		return err
 	})
 }
 
-func deleteForumPost(ctx context.Context, tx *sql.Tx, pageID, postID, authorID string) error {
-	// Lock the parent before removing children: replies and likes take a
-	// shared lock on the same row, so none can slip in during deletion.
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id::text FROM forum_posts
-		WHERE page_id = $1 AND id = $2 AND author_id = $3 FOR UPDATE`, pageID, postID, authorID).Scan(&id)
-	if err != nil {
-		return lookupError(err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM forum_comments WHERE post_id = $1`, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM forum_likes WHERE post_id = $1`, id); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM forum_posts WHERE id = $1`, id)
-	return err
+func (s *Store) moderateForum(ctx context.Context, pageID, userID string, write func(*sql.Tx) error) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		allowed, err := forumModerator(ctx, tx, pageID, userID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrForbidden
+		}
+		return write(tx)
+	})
 }
 
-// The handler authorizes the admin before either moderation operation. Both
-// updates still scope the target to the requested page (and comment's post).
-func (s *Store) HideForumPost(ctx context.Context, pageID, postID string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE forum_posts SET hidden = true WHERE id = $1 AND page_id = $2 AND NOT hidden`, postID, pageID)
-	return changed(result, err, ErrNotFound)
+func (s *Store) HideForumPost(ctx context.Context, pageID, postID, moderatorID string) error {
+	return s.moderateForum(ctx, pageID, moderatorID, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE forum_posts SET hidden = true WHERE id = $1 AND page_id = $2 AND NOT hidden`, postID, pageID)
+		return changed(result, err, ErrNotFound)
+	})
 }
 
-func (s *Store) HideForumComment(ctx context.Context, pageID, postID, commentID string) error {
-	return s.writeVisibleForumPost(ctx, pageID, postID, func(tx *sql.Tx) error {
+func (s *Store) HideForumComment(ctx context.Context, pageID, postID, commentID, moderatorID string) error {
+	return s.moderateForum(ctx, pageID, moderatorID, func(tx *sql.Tx) error {
+		if err := lockVisibleForumPost(ctx, tx, pageID, postID); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE forum_comments SET hidden = true WHERE id = $1 AND post_id = $2 AND NOT hidden`, commentID, postID)
 		return changed(result, err, ErrNotFound)
 	})

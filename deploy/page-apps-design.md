@@ -11,6 +11,6 @@ Editable HTML/CSS/JS owns the experience: forms, lists, navigation within the pa
 
 ## Sequence
 
-1. Use the posting interface on Hacker House to validate page-owned controls and trusted confirmations. Extend named Cave actions for reactions, comments and membership as real pages need them; avoid generic mutation endpoints for Cave's data.
+1. Use a custom posting board to validate page-owned controls and trusted confirmations. Extend named Cave actions for reactions, comments and membership as real pages need them; avoid generic mutation endpoints for Cave's data.
 2. Prototype shared collections with a simple ideas wall or leaderboard, then add scoped subscriptions only once a page needs cross-browser updates. A client-provided score is not an authoritative competitive score.
 3. Treat background jobs, third-party integrations, payments and authoritative multiplayer as separate backend capabilities. They need their own permissions, quotas and execution boundary; a database API alone is not enough.

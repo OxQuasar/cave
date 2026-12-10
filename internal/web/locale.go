@@ -179,7 +179,6 @@ var chineseMessages = map[string]string{
 	"Sign in again to set an AI credential.":                                              "请重新登录以设置 AI 凭据。",
 	"Cave could not save the credential. Try again with a valid credential.":              "凭据保存失败，请使用有效凭据重试。",
 	"Enter an unexpired Codex access token, not your whole auth file or a refresh token.": "请输入有效期内的 Codex 访问令牌。请勿粘贴完整认证文件或刷新令牌。",
-	"Invalid project form.":                                                               "项目表单无效。",
 	"Invalid shared account form.":                                                        "共享账户表单无效。",
 	"Choose one of the listed models.":                                                    "请从列表中选择模型。",
 	"Connect your own API key or token before choosing a model.":                          "请先连接自己的 API 密钥或令牌，再选择模型。",

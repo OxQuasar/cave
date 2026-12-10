@@ -9,7 +9,7 @@ import (
 // membership. Root admin is not a substitute for this community's admin role.
 func reviewCommunityMembership(ctx context.Context, tx *sql.Tx, pageID, adminID, lock string) error {
 	p, err := reviewerPage(ctx, tx, pageID, adminID, lock)
-	if err == nil && !p.HasProjectBoard() {
+	if err == nil && !p.IsCommunity() {
 		return ErrNotFound
 	}
 	return err

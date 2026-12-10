@@ -10,15 +10,14 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
    For bilingual pages, write and save both English and Simplified Chinese copy in the draft. Use `await cave.getLanguage()` from `./.cave/data.js` to select `en` or `zh-CN` at runtime. Follow Cave's setting, not `navigator.language` or the draft's HTML `lang`. Leave live member content as written and do not call a translation service on page load.
 
 - `page`: `kind`, `title`, `about`, and `alias` on personal pages.
-- Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`, `alias`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
+- Community `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.
-- Forum `forum-posts`: `title`, `body`, `url`, `alias`, `likes`, `comments`.
 
-   Use `cave.open('members')` or `cave.open('forum')` from a real click for trusted roster or Forum screens. `cave.openLink(url)` opens a profile, thread, or public link.
+   Use `cave.open('members')` from a real click for the trusted community roster. `cave.openLink(url)` opens a public profile, Forum or one of its threads, or an external link.
 
    Build post forms, feeds and menus in the page files. Read `await cave.posts.list(board, {limit:25,cursor})` and `await cave.posts.access(board, ids)` for the public feed and per-visitor `{canPublish, items, entry?, draft}`. `items[id]` gives edit/delete/hide display hints, not authorization. An entry button can call `cave.enter()`. From a real click on a `type="button"` button, call `cave.posts.publish(board, {title, body, fields})`, `cave.posts.edit(board, id, content)`, `cave.posts.delete(board, id)`, or `cave.posts.hide(board, id)`. Live actions use a short trusted confirmation; drafts simulate, never write. Refresh on `done` or `simulated`; keep inputs on cancellation or errors (`error.fields`). Use `alias` for display only.
 
-   Built-in `projects` takes title, description as body, `fields.needs`, and `fields.contact`. `forum` takes title and body. A custom board needs a root `boards.json`, e.g. `{"ideas":{"label":"Ideas","fields":[{"key":"topic","label":"Topic","required":true}]}}`. Custom posts take a body, optional title (required if `titleRequired: true`), and declared text fields. New boards go live when their revision is published. Starter project controls and templates are editable page files.
+   A custom board needs a root `boards.json`, e.g. `{"ideas":{"label":"Ideas","fields":[{"key":"topic","label":"Topic","required":true}]}}`. Custom posts take a body, optional title (required if `titleRequired: true`), and declared text fields. New boards go live when their revision is published. No board is built in; `projects` is available as a custom board key.
 
    For browser-local app state, load `<script src="./.cave/storage.js"></script>` before your script. Use `await cave.storage.get(key)`, `await cave.storage.set(key, jsonValue)`, or `await cave.storage.delete(key)`. Keys are up to 128 characters; the page budget is 256 KiB. Draft and published data are separate. Handle storage errors; native `localStorage` is blocked. Do not store secrets.
 

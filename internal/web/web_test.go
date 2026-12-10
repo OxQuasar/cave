@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
-	"github.com/OxQuasar/cave/internal/postboard"
 	"github.com/OxQuasar/cave/internal/store"
 )
 
@@ -133,7 +132,6 @@ func TestSessionCookiesAndPreviewIsolation(t *testing.T) {
 func TestTrustedShellTemplates(t *testing.T) {
 	user := store.User{ID: "user", Approved: true}
 	page := store.Page{ID: "page", Slug: "hacker-house", Title: "Hacker House", Kind: "shared"}
-	forum := store.Page{ID: "forum", Slug: "forum", Title: "Forum", Kind: "shared"}
 	tests := []struct {
 		name string
 		v    view
@@ -164,7 +162,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"confirmLogin", view{Screen: "confirmLogin", Data: loginConfirmation{}}, []string{`CAVE(1)`, `method="post" action="/login/confirm"`, `type="hidden" name="token"`}},
 		{"problem", view{Title: "Not Found"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Not Found`}},
 		{"agentGuide", view{Title: "Agent API guide"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Connect your agent`}},
-		{"forum", view{Data: forumView{Page: forum}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `href="/forum/discussions"`}},
+		{"forum", view{Data: forumView{}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `<h1>Forum</h1>`, `href="/login?next=forum"`}},
 		{"forumThread", view{Data: forumView{Post: store.ForumPost{Title: "Discussion"}}}, []string{`CAVE(1)`, `href="/static/forum.css"`, `<h1>Discussion</h1>`}},
 		{"board", view{Data: boardView{Page: page, Path: "/shared/hacker-house", LiveURL: "http://127.0.0.1:8081/live/hacker-house/"}}, []string{`CAVE(1)`, `src="http://127.0.0.1:8081/live/hacker-house/#cave-storage=`, `sandbox="allow-scripts"`}},
 		{"personal", view{User: user, PersonalTab: "page", Data: personalView{Previewing: true, editorView: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Surface: homeEditor, Active: store.Thread{ID: "thread"}, PreviewSite: "https://preview.example", PreviewURL: "https://preview.example/grant"}}}, []string{`CAVE(1)`, `class="personal-main"`, `<details class="chat-dock" data-home-chat open>`, `class="chat-working" x-cloak x-show="busy" aria-hidden="true"`, `action="/threads/thread/run"`, `action="/pages/mine/draft/apply?from=home"`, `href="/personal/links"`, `href="/personal/ai-settings"`, `sandbox="allow-scripts"`}},
@@ -174,7 +172,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 			[]string{`CAVE(1)`, `Your Anthropic API key is set`, `name="anthropic_key"`, `action="/personal/anthropic-key/remove"`, `action="/personal/ai-model"`, `<option value="claude-opus-5-5" selected>`, `claude-sonnet-5-5 (default)`}},
 		{"personal", view{User: user, PersonalTab: "page", Data: personalView{Previewing: true, editorView: editorView{Page: store.Page{ID: "mine", Kind: "personal"}, Surface: homeEditor, Active: store.Thread{ID: "thread"}, aiStatus: aiStatus{AIKind: string(anthropicKey)},
 			Usage: store.ThreadUsage{Calls: 2, LastInput: 3020, LastOutput: 13, LastCached: 3000, Input: 6032, Output: 20}}}}, []string{`CAVE(1)`, `data-usage="2 3020 13 3000"`, `Your Anthropic API key`, `x-text="usageLine"`}},
-		{"forum", view{User: user, Data: forumView{Page: forum, Workspace: boardView{Editing: true, Editor: editorView{Page: forum, Surface: boardEditor, Active: store.Thread{ID: "thread"}, Draft: store.Draft{BaseID: "base-id", HeadID: "head-id"}, PreviewSite: "https://preview.example", Messages: []store.Message{{Role: "user", Content: "<script>alert(1)</script>"}}}}}}, []string{`CAVE(1)`, `src="/static/editor.js"`, `x-data="caveEditor"`, `action="/shared/forum/threads/thread/run"`, `data-page-forum="/forum/discussions"`, `name="base_id" value="base-id"`, `name="head_id" value="head-id" :value="head"`, `&lt;script&gt;`}},
+		{"forum", view{User: user, Lang: chinese, Data: forumView{Posts: []store.ForumPost{{ID: "thread", Title: "<script>alert(1)</script>"}}}}, []string{`CAVE(1)`, `<h1>论坛</h1>`, `action="/forum/posts"`, `href="/forum/thread">&lt;script&gt;`}},
 		{"proposals", view{User: user, Data: proposalsView{Page: page, PagePath: "/shared/hacker-house", Proposals: []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{
 			`CAVE(1)`, `/pages/page/proposals/pinned`, `candidate`, `pending`,
 			`<a class="auth-back" href="/shared/hacker-house"><span aria-hidden="true">← </span>Back to Hacker House</a>` + "\n  <h1>Page proposals</h1>",
@@ -188,8 +186,6 @@ func TestTrustedShellTemplates(t *testing.T) {
 			Members: []store.MemberUsage{{Profile: store.Profile{ID: "m1", Alias: "<b>Ana</b>"}, Email: "ana@example.test", SharedAI: true, SharedInput: 12345, SharedOutput: 678, Input: 2_500_000, Output: 900}}}},
 			[]string{`CAVE(1)`, `DeepSeek`, `<option value="deepseek-v4-pro">deepseek-v4-pro (default)</option>`, `<option value="deepseek-flash" selected>`, `action="/admin/shared-model"`, `&lt;b&gt;Ana&lt;/b&gt;`, `12.3K / 0.7K`, `2.5M / 0.9K`, `action="/admin/shared/m1"`, `value="revoke"`, `href="/admin/entry"`}},
 		{"accountSettings", view{User: user, PersonalTab: "account"}, []string{`CAVE(1)`, `class="brand-mark"`, `href="/personal/settings" aria-current="page"`, `name="alias"`}},
-		{"proposals", view{User: user, Data: proposalsView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
-		{"review", view{User: user, Data: reviewView{Page: forum}}, []string{`CAVE(1)`, `href="/static/entry.css"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -252,18 +248,5 @@ func TestTrustedHeadersAndVendorArtifact(t *testing.T) {
 	digest := sha256.Sum256(w.Body.Bytes())
 	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "javascript") || hex.EncodeToString(digest[:]) != "48c170c92032e527cbae71b8ce75cf1f96ca06fa869a6120ef0fe438d8e92c36" {
 		t.Fatalf("vendored asset: %d %v sha256:%x", w.Code, w.Header(), digest)
-	}
-}
-
-func TestProjectContactValidation(t *testing.T) {
-	for _, good := range []string{"https://team.example/contact?src=board", "http://team.example", "mailto:person@example.com"} {
-		if !postboard.ValidContact(good) {
-			t.Errorf("rejected %q", good)
-		}
-	}
-	for _, bad := range []string{"", "/local", "//external.example", "javascript:alert(1)", "data:text/html,hi", "https:external.example", "https://trusted.example@elsewhere.example", `https:\\example.test`, "mailto:person@example.com?bcc=x"} {
-		if postboard.ValidContact(bad) {
-			t.Errorf("accepted %q", bad)
-		}
 	}
 }

@@ -11,10 +11,10 @@
   <link rel="icon" type="image/png" href="/static/cave-mark.png">
   <link rel="stylesheet" href="/static/app.css" referrerpolicy="no-referrer">
   {{if $manual}}<link rel="stylesheet" href="/static/entry.css">{{end}}
-  {{if eq .Screen "board" "review" "forum" "rebase"}}<link rel="stylesheet" href="/static/board.css">{{end}}
-  {{if eq .Screen "forum" "forumDiscussions" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
+  {{if eq .Screen "board" "review" "rebase"}}<link rel="stylesheet" href="/static/board.css">{{end}}
+  {{if eq .Screen "forum" "forumThread"}}<link rel="stylesheet" href="/static/forum.css">{{end}}
   {{if .PageStorage}}<script src="/static/page-storage.js"></script>{{end}}
-  {{if or $publishedHome (eq .Screen "personal" "board" "review" "forum" "rebase")}}<script src="/static/page-language.js"></script>{{end}}
+  {{if or $publishedHome (eq .Screen "personal" "board" "review" "rebase")}}<script src="/static/page-language.js"></script>{{end}}
 </head>
 <body{{if eq .PersonalTab "page"}} class="personal-body"{{else if $publishedHome}} class="member-home-body"{{end}}>
 <a class="skip-link" href="#content">{{.Lang.T "Skip to content" "跳至正文"}}</a>
@@ -55,7 +55,7 @@
     </div>
   </nav>
 </header>
-<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "review" "rebase"}} class="review-main"{{else if or (eq .Screen "board") (and (eq .Screen "forum") .Data.LiveURL)}} class="community-main"{{end}}>
+<main id="content"{{if eq .PersonalTab "page"}} class="personal-main"{{else if $publishedHome}} class="member-home-main"{{else if eq .Screen "review" "rebase"}} class="review-main"{{else if eq .Screen "board"}} class="community-main"{{end}}>
 {{end}}
 
 {{define "foot"}}</main>

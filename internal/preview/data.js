@@ -115,7 +115,7 @@
         hide: (board, id) => act(board, 'hide', id),
     });
     function open(action) {
-        if (!['members', 'forum'].includes(action)) throw new TypeError('Unknown Cave page action.');
+        if (action !== 'members') throw new TypeError('Unknown Cave page action.');
         parent.postMessage({type: 'cave:page-action', action}, '*');
     }
     function openLink(url) {

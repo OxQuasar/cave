@@ -13,7 +13,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), p.live_id::text, p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join`
+const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -211,106 +211,4 @@ func permittedPage(ctx context.Context, q queryer, pageID, userID, lock, permiss
 		return Page{}, ErrForbidden
 	}
 	return p, nil
-}
-
-const projectColumns = `id::text, page_id::text, author_id::text, title, description, needs, contact, hidden`
-
-func scanProject(row scanner) (Project, error) {
-	var p Project
-	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.Title, &p.Description, &p.Needs, &p.Contact, &p.Hidden)
-	return p, err
-}
-
-const readProjects = `SELECT ` + projectColumns + `, created_at,
-	(SELECT alias FROM users WHERE users.id=projects.author_id) FROM projects WHERE page_id=$1
-	AND EXISTS (SELECT 1 FROM pages WHERE id=$1 AND kind='shared')`
-
-func scanProjectWithAuthor(row scanner) (Project, error) {
-	var p Project
-	var alias string
-	err := row.Scan(&p.ID, &p.PageID, &p.AuthorID, &p.Title, &p.Description, &p.Needs, &p.Contact, &p.Hidden, &p.CreatedAt, &alias)
-	p.Alias = (Profile{ID: p.AuthorID, Alias: alias}).DisplayAlias()
-	return p, err
-}
-
-// Projects lists projects on a shared page. The caller must authorize hidden reads.
-func (s *Store) Projects(ctx context.Context, pageID string, includeHidden bool) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, readProjects+` AND ($2 OR NOT hidden) ORDER BY created_at,id`, pageID, includeHidden)
-	if err != nil {
-		return nil, lookupError(err)
-	}
-	return collect(rows, scanProjectWithAuthor)
-}
-
-func (s *Store) PublicProjects(ctx context.Context, pageID string, limit, offset int) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, readProjects+` AND NOT hidden ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`, pageID, limit, offset)
-	if err != nil {
-		return nil, lookupError(err)
-	}
-	return collect(rows, scanProjectWithAuthor)
-}
-
-// PublicProjectTitles is the bounded public projection used by chat. Never
-// include hidden posts, contact fields, or authors' account data.
-func (s *Store) PublicProjectTitles(ctx context.Context, pageID string) ([]string, bool, error) {
-	const limit = 24
-	rows, err := s.db.QueryContext(ctx, `SELECT title FROM projects WHERE page_id = $1 AND NOT hidden
-		AND EXISTS (SELECT 1 FROM pages p WHERE p.id = $1 AND p.kind = 'shared') ORDER BY created_at, id LIMIT $2`, pageID, limit+1)
-	if err != nil {
-		return nil, false, lookupError(err)
-	}
-	titles, err := collect(rows, func(r scanner) (string, error) {
-		var title string
-		err := r.Scan(&title)
-		return title, err
-	})
-	return titles[:min(len(titles), limit)], len(titles) > limit, err
-}
-
-func insertProject(ctx context.Context, q queryer, p Project) (Project, error) {
-	return projectWrite(q.QueryRowContext(ctx, `INSERT INTO projects (page_id, author_id, title, description, needs, contact)
-		SELECT pg.id, u.id, $3, $4, $5, $6 FROM pages pg CROSS JOIN users u
-		WHERE pg.id = $1 AND pg.kind = 'shared' AND u.id = $2 RETURNING `+projectColumns,
-		p.PageID, p.AuthorID, p.Title, p.Description, p.Needs, p.Contact))
-}
-
-// SaveProject ignores the submitted Hidden flag. Only HideProject can change it.
-func (s *Store) SaveProject(ctx context.Context, p Project) (Project, error) {
-	if p.ID == "" {
-		return insertProject(ctx, s.db, p)
-	}
-	return projectWrite(s.db.QueryRowContext(ctx, `UPDATE projects SET title = $3, description = $4, needs = $5, contact = $6
-		WHERE page_id = $1 AND author_id = $2 AND id = $7
-		AND EXISTS (SELECT 1 FROM pages pg WHERE pg.id = $1 AND pg.kind = 'shared') RETURNING `+projectColumns,
-		p.PageID, p.AuthorID, p.Title, p.Description, p.Needs, p.Contact, p.ID))
-}
-
-func projectWrite(row scanner) (Project, error) {
-	out, err := scanProject(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Project{}, ErrForbidden
-	}
-	return out, lookupError(err)
-}
-
-func (s *Store) HideProject(ctx context.Context, pageID, projectID, userID string) error {
-	var allowed, hidden bool
-	err := s.db.QueryRowContext(ctx, `WITH permitted AS (
-		SELECT 1 FROM page_admins a JOIN pages p ON p.id = a.page_id
-		WHERE a.page_id = $1 AND a.user_id = $3 AND p.kind = 'shared'
-	), updated AS (
-		UPDATE projects SET hidden = true WHERE page_id = $1 AND id = $2
-		AND EXISTS (SELECT 1 FROM permitted) RETURNING id
-	)
-	SELECT EXISTS (SELECT 1 FROM permitted), EXISTS (SELECT 1 FROM updated)`, pageID, projectID, userID).Scan(&allowed, &hidden)
-	if err != nil {
-		return lookupError(err)
-	}
-	if !allowed {
-		return ErrForbidden
-	}
-	if !hidden {
-		return ErrNotFound
-	}
-	return nil
 }

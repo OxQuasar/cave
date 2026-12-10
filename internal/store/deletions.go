@@ -86,10 +86,10 @@ func (s *Store) ProposeDeletion(ctx context.Context, pageID, userID string) erro
 			return lookupError(err)
 		}
 		var deletable, admin, active bool
-		err := tx.QueryRowContext(ctx, `SELECT p.kind = 'shared' AND p.slug <> $3,
+		err := tx.QueryRowContext(ctx, `SELECT p.kind = 'shared',
 			EXISTS(SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id WHERE a.page_id = p.id AND a.user_id = $2 AND u.approved),
 			EXISTS(SELECT 1 FROM page_deletions d WHERE d.page_id = p.id AND d.status IN ('voting', 'open'))
-			FROM pages p WHERE p.id = $1`, pageID, userID, ForumSlug).Scan(&deletable, &admin, &active)
+			FROM pages p WHERE p.id = $1`, pageID, userID).Scan(&deletable, &admin, &active)
 		if err != nil {
 			return lookupError(err)
 		}

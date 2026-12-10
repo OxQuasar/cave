@@ -1,7 +1,7 @@
 {{define "pageDocument"}}
   {{with .Data}}
     {{if .Available}}
-      <iframe class="preview" data-cave-preview{{if .Draft}} data-draft-frame{{end}}{{if .Storage}} data-storage-page="{{.PageID}}" data-post-page="{{.PageID}}"{{if .Draft}} data-storage-drafter="{{.Drafter}}"{{end}}{{if .Base}} data-storage-base="{{.Base}}"{{end}}{{end}}{{if .Members}} data-community-join="{{.Members}}"{{end}}{{if .Forum}} data-page-forum="{{.Forum}}"{{end}}
+      <iframe class="preview" data-cave-preview{{if .Draft}} data-draft-frame{{end}}{{if .Storage}} data-storage-page="{{.PageID}}" data-post-page="{{.PageID}}"{{if .Draft}} data-storage-drafter="{{.Drafter}}"{{end}}{{if .Base}} data-storage-base="{{.Base}}"{{end}}{{end}}{{if .Members}} data-community-join="{{.Members}}"{{end}}
         title="{{.Title}}" sandbox="allow-scripts" referrerpolicy="no-referrer" {{if .URL}}src="{{if .Storage}}{{storageURL .URL}}{{else}}{{.URL}}{{end}}"{{else}}hidden{{end}}></iframe>
     {{end}}
     {{if or (not .Available) .Draft}}<p{{if .URL}} hidden{{end}}{{if .Available}} :hidden="previewAvailable"{{end}}>{{$.Lang.T "Preview unavailable." "预览暂不可用。"}}</p>{{end}}

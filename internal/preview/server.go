@@ -28,10 +28,8 @@ type Source interface {
 	Revision(context.Context, string, string) (store.Revision, error)
 	RevisionImage(context.Context, string, string, string) (string, []byte, error)
 	CommunityMembers(context.Context, string, int, int) ([]store.CommunityMember, error)
-	PublicProjects(context.Context, string, int, int) ([]store.Project, error)
 	PublicProfile(context.Context, string) (store.Profile, error)
 	PublicBookmarks(context.Context, string) ([]store.Bookmark, error)
-	ForumPosts(context.Context, string, string, int, int) ([]store.ForumPost, error)
 	PostBoard(context.Context, store.Page, string) (postboard.Board, error)
 	PublicPagePosts(context.Context, string, string, int, int) ([]store.PagePost, error)
 }
@@ -210,7 +208,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Named public data stays public. A temporary snapshot may also declare
 		// a new custom board; preview it with an empty feed, not live writes.
 		manifest := candidate.Files[postboard.Manifest]
-		if key, ok := strings.CutPrefix(dataset, "posts/"); route == "p" && ok && postboard.ValidName(key) && key != postboard.Projects && key != postboard.Forum {
+		if key, ok := strings.CutPrefix(dataset, "posts/"); route == "p" && ok && postboard.ValidBoardName(key) {
 			if rev, err := s.source.Revision(r.Context(), pageID, revisionID); err == nil && rev.PageID == pageID && rev.ID == revisionID {
 				manifest = rev.Files[postboard.Manifest]
 			}

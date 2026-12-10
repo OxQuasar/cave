@@ -147,7 +147,7 @@ func (a *app) pagePostAction(w http.ResponseWriter, r *http.Request, u store.Use
 	if phase == "simulate" {
 		draft, err := a.store.DraftPostBoard(r.Context(), p, key, in.Revision, u.ID)
 		if err == nil && (in.Action == "publish" || in.Action == "edit") {
-			in.Content, err = draft.Normalize(key, in.Content)
+			in.Content, err = draft.Normalize(in.Content)
 		}
 		if err != nil {
 			a.postActionError(w, r, err)
@@ -168,13 +168,6 @@ func (a *app) pagePostAction(w http.ResponseWriter, r *http.Request, u store.Use
 		a.postActionError(w, r, err)
 		return
 	}
-	lang := requestLanguage(r)
-	label := board.Label
-	if key == postboard.Projects {
-		label = lang.T("Project board", "项目板")
-	} else if key == postboard.Forum {
-		label = lang.T("Forum discussions", "论坛讨论")
-	}
 	page := p.Title
 	if p.Kind == "personal" {
 		profile, err := a.store.PublicProfile(r.Context(), p.OwnerID)
@@ -187,5 +180,5 @@ func (a *app) pagePostAction(w http.ResponseWriter, r *http.Request, u store.Use
 	// Return the signed canonical command and target only to the trusted shell.
 	payload := postActionInput{PostCommand: command, Revision: p.PublicRevisionID(), Expires: time.Now().UTC().Add(5 * time.Minute).Unix()}
 	payload.Confirmation = base64.RawURLEncoding.EncodeToString(postConfirmation(requestSession(r), p.ID, key, payload))
-	postJSON(w, http.StatusOK, map[string]any{"page": page, "board": label, "target": target, "payload": payload, "fields": board.Fields})
+	postJSON(w, http.StatusOK, map[string]any{"page": page, "board": board.Label, "target": target, "payload": payload, "fields": board.Fields})
 }

@@ -10,11 +10,10 @@
 Include `<script src="./.cave/data.js"></script>` before your own script. `await cave.data.list(name, {limit:25, cursor})` returns `{items, nextCursor}`. Default limit is 25 (1–50 allowed); omit `cursor` on the first fetch, pass back `nextCursor`, and stop at `null`. Paging is bounded; changes between reads may shift boundaries.
 
 - `page`: `kind`, `title`, `about`, and `alias` on personal pages.
-- Community `projects`: `id`, `title`, `description`, `needs`, `contactURL`; `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
+- Community `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.
-- Forum `forum-posts`: `title`, `body`, `url`, `alias`, `likes`, `comments`.
 
-The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('members')` or `cave.open('forum')` in a real click handler to navigate to a page-scoped trusted screen; `cave.openLink(url)` opens public profile and thread destinations or prompts to open an external link. Cave still checks sign-in, authorization, and any required confirmation there.
+The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('members')` in a real click handler to open the trusted community roster; `cave.openLink(url)` opens public profiles, Forum and its threads, or prompts to open an external link. Cave still checks sign-in, authorization, and any required confirmation there.
 
 ## Visitor language
 
@@ -22,14 +21,12 @@ After loading `./.cave/data.js`, call `const lang = await cave.getLanguage()`. I
 
 ## Posting boards
 
-Load `./.cave/data.js` and build the form, cards, controls, and feedback in editable page files.
+Load `./.cave/data.js` and build the form, cards, controls, and feedback in editable page files. All boards must be declared in `boards.json`; `projects` is available as an ordinary board key.
 
 - `cave.posts.list(board, {limit, cursor})` returns public `{items, nextCursor}`. Each item has `id`, `alias`, `createdAt`, `body`, and optional `title` and `fields`.
 - `cave.posts.access(board, ids)` returns `{canPublish, items, entry?, draft}`. Pass up to 50 post IDs; `items[id]` contains `edit`, `delete`, and `hide` display hints. Missing means unavailable. Use `cave.enter()` on a real click for the Cave-provided entry flow when `entry` is present. Do not infer authority from aliases.
 - From a real `type="button"` click, use `cave.posts.publish(board, content)`, `edit(board, id, content)`, `delete(board, id)`, or `hide(board, id)`. `content` is `{title, body, fields}`. Cave validates the request and shows a read-only confirmation of the live destination and content or target. Results are `{status:"done", id}`, `{status:"cancelled"}`, or `{status:"simulated", id}` in a draft. Refresh the list after success. Rejections can carry `fields` keyed by `title`, `body`, or `fields.<key>`; keep form contents on errors and cancellation. Native form submission from the sandbox is blocked.
 
-- Built-in `projects` uses existing community projects: `title`, `body` (description), `fields.needs`, and `fields.contact` (public HTTP(S) or `mailto:` link) are required. Legacy `cave.data.list('projects')` still works.
-- Built-in `forum` uses the existing site Forum; `title` and `body` are required. Use `cave.data.list('forum-posts')` for discussion URLs and reaction counts.
 - In any editable page, add a root `boards.json` to declare custom boards, e.g. `{"ideas":{"label":"Ideas"},"offers":{"label":"Offers","titleRequired":true,"fields":[{"key":"skill","label":"Skill","required":true}]}}`. Custom posts require a nonempty `body` (up to 2,500 characters), an optional `title` (up to 120), and only the board's declared text fields (up to 500 each). Use stable lowercase board and field keys (letter, then letters/digits/hyphens; up to 32 characters). Up to 32 boards and 8 extra fields per board.
 
 A new board goes live only when its revision is published. Draft previews simulate mutations in memory against the draft schema and public feed; reload clears the simulation. Neither pinned proposal previews nor standalone preview URLs can run post actions. Removing a board definition closes it without deleting records. Approved members can post, authors can edit/delete their own posts, and page owners or community admins can hide posts within their scope. These checks run on the server. Optional autosave uses browser-local `cave.storage`. Render post fields as text unless validated for their intended use.

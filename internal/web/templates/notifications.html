@@ -21,10 +21,10 @@
 
 {{define "notice"}}{{$n := .Data}}{{$d := $n.Deletion}}
   {{if eq $n.Kind "community-invite"}}
-    <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "invited you to join" "邀请你加入"}} {{if $n.Community.HasProjectBoard}}<a href="/shared/{{$n.Community.Slug}}">{{$n.Community.Title}}</a>{{else}}<strong>{{$n.Community.Title}}</strong>{{end}}{{.Lang.T "." "。"}}</p>
+    <p><a href="/members/{{$n.Actor.ID}}">{{$n.Actor.DisplayAlias}}</a> {{.Lang.T "invited you to join" "邀请你加入"}} {{if $n.Community.IsCommunity}}<a href="/shared/{{$n.Community.Slug}}">{{$n.Community.Title}}</a>{{else}}<strong>{{$n.Community.Title}}</strong>{{end}}{{.Lang.T "." "。"}}</p>
     {{if eq $n.Response "accepted"}}<p>{{.Lang.T "You accepted this invitation." "你已接受此邀请。"}}</p>
     {{else if eq $n.Response "declined"}}<p>{{.Lang.T "You declined this invitation." "你已拒绝此邀请。"}}</p>
-    {{else if $n.Community.HasProjectBoard}}
+    {{else if $n.Community.IsCommunity}}
       <form class="actions" method="post" action="/notifications/{{$n.ID}}">
         <button type="submit" name="action" value="accept">{{.Lang.T "Accept" "接受"}}</button>
         <button type="submit" class="secondary" name="action" value="decline">{{.Lang.T "Decline" "拒绝"}}</button>

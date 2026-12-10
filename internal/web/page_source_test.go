@@ -135,22 +135,21 @@ func TestDownloadPageSourcePostgreSQL(t *testing.T) {
 	archive(publishedPath+"?revision="+edit.HeadID, ownerCookie, p.Slug+"-published.zip", published)
 	request(publishedPath, guestCookie, 404)
 
-	for _, slug := range []string{"hacker-house", "forum"} {
-		page, err := st.GetPageBySlug(ctx, slug)
-		if err != nil {
-			t.Fatal(err)
-		}
-		live, err := st.Revision(ctx, page.ID, page.LiveID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		draftURL, publishedURL := sourcePath(page.ID, "draft"), sourcePath(page.ID, "published")
-		secret := map[string]string{"index.html": "<h1>Unsubmitted shared draft</h1>"}
-		d := commit(page.ID, ownerID, secret)
-		findLink(sharedPath(slug), guestCookie, publishedURL)
-		findLink(sharedPath(slug)+"?view=draft", ownerCookie, draftURL)
-		archive(draftURL, ownerCookie, slug+"-draft.zip", secret)
-		archive(draftURL+"?revision="+d.HeadID, guestCookie, slug+"-draft.zip", live.Files)
-		archive(publishedURL+"?revision="+d.HeadID, guestCookie, slug+"-published.zip", live.Files)
+	const slug = "hacker-house"
+	page, err := st.GetPageBySlug(ctx, slug)
+	if err != nil {
+		t.Fatal(err)
 	}
+	live, err := st.Revision(ctx, page.ID, page.LiveID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draftURL, publishedURL := sourcePath(page.ID, "draft"), sourcePath(page.ID, "published")
+	secret := map[string]string{"index.html": "<h1>Unsubmitted shared draft</h1>"}
+	d := commit(page.ID, ownerID, secret)
+	findLink(sharedPath(slug), guestCookie, publishedURL)
+	findLink(sharedPath(slug)+"?view=draft", ownerCookie, draftURL)
+	archive(draftURL, ownerCookie, slug+"-draft.zip", secret)
+	archive(draftURL+"?revision="+d.HeadID, guestCookie, slug+"-draft.zip", live.Files)
+	archive(publishedURL+"?revision="+d.HeadID, guestCookie, slug+"-published.zip", live.Files)
 }

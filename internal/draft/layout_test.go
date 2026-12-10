@@ -23,11 +23,26 @@ func TestUpgradeProjectsPreservesValidSnapshots(t *testing.T) {
 	}
 }
 
+func TestStarterCommunityHasNoBuiltInBoard(t *testing.T) {
+	files := map[string]string{"index.html": "<!doctype html><main>Keep this</main>"}
+	if err := StarterCommunity(files); err != nil {
+		t.Fatal(err)
+	}
+	html := files["index.html"]
+	if !strings.Contains(html, `data-cave-canvas`) || !strings.Contains(html, `data-cave-field="about"`) ||
+		strings.Contains(html, "projects") || files["boards.json"] != "" {
+		t.Fatalf("unexpected default community canvas: %s", html)
+	}
+}
+
 func TestUpgradeBody(t *testing.T) {
 	const source = `<!doctype html><html><head><script>const tag = '</body>';</script></head><body><main id="original">Keep this</main></body></html>`
 	files := map[string]string{"index.html": source, "cave-starter.css": "/* existing */", LayoutPath: `{"sections":["title","about","projects","canvas"],"background":"images/ABCDEFGHIJKLMNOPQRSTUVWXYZ.png","surfaces":{"projects":"glass"}}`}
-	if err := StarterCommunity(files, "community"); err != nil {
+	if err := UpgradeBody(files, "community"); err != nil {
 		t.Fatal(err)
+	}
+	if changed, err := UpgradeProjects(files); err != nil || !changed {
+		t.Fatalf("historical upgrade: changed=%v err=%v", changed, err)
 	}
 	html := files["index.html"]
 	for _, want := range []string{`<script>const tag = '</body>';</script>`, `src="images/ABCDEFGHIJKLMNOPQRSTUVWXYZ.png"`, `data-surface="glass"`, `<main id="original">Keep this</main>`, `./.cave/data.js`, `./_cave-starter.css`} {
