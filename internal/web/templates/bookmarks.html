@@ -1,7 +1,7 @@
 {{define "personalLinks"}}{{template "head" .}}
   <h1 id="homepage-links">{{.Lang.T "Links" "链接"}}</h1>
   <p>{{.Lang.T "Your bookmarks are private unless you choose to show them on your public profile." "收藏默认私有。你可以选择在公开资料上展示链接。"}}</p>
-  <p><a href="/directory">{{.Lang.T "Browse Communities" "浏览社区"}}</a> · <a href="/members/{{.User.ID}}">{{.Lang.T "View public profile" "查看公开资料"}}</a></p>
+  <p><a href="/directory">{{.Lang.T "Browse Communities" "浏览社区"}}</a> · <a href="/members/{{.User.ID}}">{{.Lang.T "My page" "我的页面"}}</a> · <a href="/users">{{.Lang.T "Users" "用户"}}</a></p>
   {{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
   {{$pending := .Data.Pending}}
   <details class="bookmark-composer narrow" {{if and .Message (not $pending.ID)}}open{{end}}>
