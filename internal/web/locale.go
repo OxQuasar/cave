@@ -123,7 +123,7 @@ var chineseMessages = map[string]string{
 	"superseded":            "已被替代",
 	"The selected revision was submitted. The live page did not change.":                                                               "已提交所选版本，审核通过后会更新已发布的页面。",
 	"Saved privately. Your public homepage did not change.":                                                                            "已私下保存，公开主页未变更。",
-	"Published to your public homepage.":                                                                                               "已发布到你的公开主页。",
+	"Saved privately and published to your public homepage.":                                                                           "已私下保存，并发布到你的公开主页。",
 	"Draft restored to your last private save.":                                                                                        "草稿已恢复到上次私下保存的版本。",
 	"Draft restored to the published version. Your private save is unchanged.":                                                         "草稿已恢复到已发布的版本。上次私下保存的版本未变更。",
 	"Draft rebased onto the latest live version. Nothing was published.":                                                               "草稿已变基到最新线上版本。未发布任何内容。",

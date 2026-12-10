@@ -243,6 +243,10 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	if err := st.PublishPersonal(ctx, draft, ""); err != nil {
 		t.Fatal(err)
 	}
+	draft, err = st.GetDraft(ctx, personal.ID, author.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	personal.PublishedID = rev.ID
 	guest := post(peerToken, personal, "ideas", `"body":"A homepage guest post"`, 200)
 	if got := live(p.Slug, "ideas", 200); strings.Contains(got, "guest post") {

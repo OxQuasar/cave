@@ -154,19 +154,32 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		t.Fatalf("missing fixture image: %v, %v", images, err)
 	}
 	firstPin := publicPath + d.HeadID + "/"
-	request(ownerToken, actionPath+"apply?from=home", fields(d, ""), 303)
-	d = getDraft()
-	if d.BaseID != d.HeadID {
-		t.Fatal("private save did not advance the private base")
-	}
 	profile("")
 	previewFile(publicPath, 404, "")
 	previewFile(firstPin+"style.css", 404, "")
 	previewFile(firstPin+images[0], 404, "")
-	request(otherToken, actionPath+"publish?from=home", fields(d, ""), 404)
-	if after := request(ownerToken, actionPath+"publish?from=home", fields(d, ""), 303).Header().Get("Location"); !strings.Contains(after, "notice=published") {
-		t.Fatalf("missing successful publication redirect: %s", after)
+	publish := actionPath + "publish?from=home"
+	request(otherToken, publish, fields(d, ""), 404)
+	publishAndSave := func(want store.Draft, previous string) store.Draft {
+		t.Helper()
+		loc := request(ownerToken, publish, fields(want, previous), 303).Header().Get("Location")
+		if !strings.Contains(loc, "notice=published") {
+			t.Fatalf("missing successful publication redirect: %s", loc)
+		}
+		if body := request(ownerToken, loc, nil, 200).Body.String(); !strings.Contains(body, "Saved privately and published to your public homepage.") {
+			t.Fatal("missing confirmation that publication also saved privately")
+		}
+		kept := getDraft()
+		page, err := st.PersonalPage(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept.HeadID != want.HeadID || kept.BaseID != want.HeadID || kept.CanUndoAI || page.LiveID != want.HeadID || page.PublishedID != want.HeadID {
+			t.Fatalf("publication did not save the exact draft in both places: draft %+v, page %+v", kept, page)
+		}
+		return kept
 	}
+	d = publishAndSave(d, "")
 	profile(firstPin)
 	previewFile(firstPin, 200, firstHTML)
 	previewFile(firstPin+"style.css", 200, "body { color: green }")
@@ -176,6 +189,9 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 	secondPin := publicPath + second.HeadID + "/"
 	request(ownerToken, actionPath+"apply?from=home", fields(second, d.HeadID), 303)
 	second = getDraft()
+	if second.BaseID != second.HeadID {
+		t.Fatal("private save did not advance the private base")
+	}
 	profile(firstPin)
 	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(documentSource(t, body), firstPin) || strings.Contains(body, second.HeadID) {
 		t.Fatal("privately saving edits changed the default My Home view")
@@ -223,12 +239,17 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 	fourthHTML := `<p>New edit after cancel</p>`
 	fourth := commit(getDraft(), fourthHTML, "body { color: black }")
 	fourthPin := publicPath + fourth.HeadID + "/"
-	request(ownerToken, actionPath+"publish?from=home", fields(fourth, d.HeadID), 303)
+	fourth = publishAndSave(fourth, d.HeadID)
 	profile(fourthPin)
 	previewFile(fourthPin, 200, fourthHTML)
 	previewFile(firstPin, 404, "")
 	previewFile(firstPin+images[0], 404, "")
-	if kept := getDraft(); kept.HeadID != fourth.HeadID || kept.BaseID != second.HeadID || !kept.CanUndoAI {
-		t.Fatalf("publication changed the private draft, saved version, or undo point: %+v", kept)
+
+	fifth := commit(fourth, `<p>Unsaved after publishing</p>`, "")
+	request(ownerToken, cancel, fields(fifth, fourth.HeadID), 303)
+	if reset := getDraft(); reset.HeadID != fourth.HeadID || reset.BaseID != fourth.HeadID {
+		t.Fatalf("cancel did not return to the newly published checkpoint: %+v", reset)
 	}
+	request(ownerToken, cancel, fields(fourth, fourth.HeadID), 409) // Both checkpoints now match.
+	profile(fourthPin)
 }

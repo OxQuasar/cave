@@ -261,12 +261,21 @@ func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
 		if d.BaseID == d.HeadID {
 			return ErrConflict
 		}
-		if err := publish(ctx, tx, d.PageID, d.BaseID, d.HeadID); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, `UPDATE drafts SET base_id = head_id, ai_undo_id = NULL WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
-		return changed(result, err, ErrConflict)
+		return savePersonalRevision(ctx, tx, d, false)
 	})
+}
+
+// savePersonalRevision advances the private checkpoint and, optionally, the
+// public pin. The caller holds the page and draft locks.
+func savePersonalRevision(ctx context.Context, tx *sql.Tx, d Draft, makePublic bool) error {
+	result, err := tx.ExecContext(ctx, `UPDATE pages SET live_id = $3,
+		published_id = CASE WHEN $4::boolean THEN $3 ELSE published_id END
+		WHERE id = $1 AND live_id = $2`, d.PageID, d.BaseID, d.HeadID, makePublic)
+	if err := changed(result, err, ErrConflict); err != nil {
+		return err
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE drafts SET base_id = head_id, ai_undo_id = NULL WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
+	return changed(result, err, ErrConflict)
 }
 
 // lockPersonalDraft pins the public and privately saved revisions so actions
@@ -284,7 +293,7 @@ func lockPersonalDraft(ctx context.Context, tx *sql.Tx, d Draft, expectedPublish
 	return page, d, err
 }
 
-// PublishPersonal publishes the exact owner-visible draft without advancing the private save.
+// PublishPersonal saves and publishes the exact owner-visible draft atomically.
 func (s *Store) PublishPersonal(ctx context.Context, d Draft, expectedPublished string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		page, d, err := lockPersonalDraft(ctx, tx, d, expectedPublished, pagePublish)
@@ -294,8 +303,7 @@ func (s *Store) PublishPersonal(ctx context.Context, d Draft, expectedPublished 
 		if d.HeadID == page.PublishedID {
 			return ErrConflict
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE pages SET published_id = $2 WHERE id = $1`, page.ID, d.HeadID)
-		return err
+		return savePersonalRevision(ctx, tx, d, true)
 	})
 }
 

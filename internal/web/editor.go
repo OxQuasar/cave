@@ -230,7 +230,7 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 	} else {
 		switch r.URL.Query().Get("notice") {
 		case "published":
-			v.Notice = "Published to your public homepage."
+			v.Notice = "Saved privately and published to your public homepage."
 		}
 		profile := store.Profile{ID: u.ID, Alias: u.Alias, AboutMe: u.AboutMe}
 		v.Public, err = a.publicHome(ctx, p, profile, requestLanguage(r))

@@ -147,7 +147,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 			`CAVE(1)`, `Support and abuse reports`, `href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>`, `approved Cave account to send a message`,
 			`Your personal page is your home to build what you like with AI.`, `<strong>Edit draft</strong>`, `<strong>Use Cave’s AI Chat.</strong>`, `href="/personal/ai-settings#credentials-heading">AI settings</a>`,
 			`href="/personal/ai-settings#local-agent-heading">AI settings → Pair an external agent</a>`, `<strong>Authorize and copy</strong>`,
-			`<strong>Save privately</strong>`, `<strong>Publish this version</strong>`, `Neither AI option publishes for you.`,
+			`<strong>Save privately</strong>`, `<strong>Publish this version</strong>`, `to save and publish the version you’re previewing.`, `Neither AI option publishes for you.`,
 			`<strong>Cancel changes</strong>`, `click again to return to the published version`,
 			`<strong>Members → Join community</strong>`, `href="/directory/new">My Home → Create community</a>`,
 			`<h3>Proposing changes to community pages:</h3>`, `<strong>Submit for review</strong>`, `<strong>Approve and publish</strong>`,
