@@ -2,8 +2,7 @@
   {{$path := .Data.Path}}
   {{$admin := .Data.Admin}}
   {{$editing := .Data.Editing}}
-  <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}
-       data-published-preview="{{.Data.LiveURL}}"{{end}}>
+  <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}{{end}}>
     <div class="community-nav">
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
@@ -11,52 +10,33 @@
         <a href="{{$path}}/projects">{{.Lang.T "Project board" "项目板"}}</a>
         <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
-      {{if $editing}}
+      {{if .User.Approved}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
           {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
-          <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
-          <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Open shared-page editor" "打开共享页面编辑器"}}</a>
-        </div>
-      {{else if and .Data.PublishedOnly .User.Approved}}
-        <a href="{{$path}}">{{.Lang.T "Back to editing" "返回编辑"}}</a>
-      {{end}}
-    </div>
-    <section class="community-preview" aria-labelledby="community-page-heading">
-      <header class="community-canvas-toolbar">
-        <div class="actions">
-          <h2 id="community-page-heading">
-            <span{{if .Data.ShowPrivateDraft}} hidden{{end}}{{if $editing}} :hidden="showPrivateDraft"{{end}}>{{.Lang.T "Published page" "已发布页面"}}</span>
-            {{if $editing}}<span{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Your private draft" "你的私有草稿"}}</span>{{end}}
-          </h2>
           {{if $editing}}
-            <a href="{{.Data.PublishedPath}}" target="_blank" rel="noopener noreferrer"{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "View published page" "查看已发布页面"}}</a>
-            {{if not .Data.Editor.Stale}}
-              {{template "submitSharedDraft" .Data.Editor}}
-              {{template "imageUpload" .Data.Editor}}
-            {{end}}
+            <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
+            <a href="{{$path}}">{{.Lang.T "View published page" "查看已发布页面"}}</a>
+          {{else}}
+            <a href="{{.Data.DraftPath}}">{{.Lang.T "Preview draft" "预览草稿"}}</a>
           {{end}}
         </div>
-        {{if $editing}}
-          <p{{if not .Data.ShowPrivateDraft}} hidden{{end}} :hidden="showPublishedPage">{{.Lang.T "Only you see this draft. Project posts and membership stay live while you edit how they appear. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。编辑显示方式时，项目帖子和成员名单仍保持实时更新。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
-          {{with .Data.Editor.Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
-          <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
-          {{if .Data.Editor.Stale}}{{template "restartDraft" .Data.Editor}}{{else}}{{template "newlyStaleDraft" .Data.Editor}}{{end}}
-        {{end}}
-      </header>
+      {{end}}
+    </div>
+    <section class="community-preview" {{if $editing}}aria-labelledby="community-page-heading"{{else}}aria-label="{{.Lang.T "Published page" "已发布页面"}}"{{end}}>
+      {{if $editing}}{{template "sharedDraftToolbar" .Data.Editor}}{{end}}
       {{with .Data.Deletion}}{{if eq .Status "open"}}
         <section id="deletion" class="deletion-banner" aria-labelledby="deletion-title">
           <h2 id="deletion-title">{{$.Lang.T "Scheduled for deletion" "计划删除"}}</h2>
           <p>{{$.Lang.T "The admins agreed to delete this community. It will be deleted at" "管理员已同意删除此社区。社区将于"}} {{utc .ClosesAt}} {{$.Lang.T "unless members step up as admins. Everyone who steps up by then becomes an admin." "删除，除非有成员站出来担任管理员。届时所有站出来的成员都将成为管理员。"}}</p>
           {{template "deletionState" (pair $.Lang .)}}
-          {{if $editing}}{{template "deletionActions" (deletionForm $.Lang . "board")}}{{end}}
+          {{if and $.User.Approved (not $.Data.PublishedOnly)}}{{template "deletionActions" (deletionForm $.Lang . "board")}}{{end}}
         </section>
       {{end}}{{end}}
       <div class="community-canvas">{{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}</div>
     </section>
-    {{if $editing}}
-      <script type="module" src="/static/editor.js"></script>
-      {{template "editorDock" .Data.Editor}}
-      {{if $admin}}
+    {{if or $editing $admin}}<script type="module" src="/static/editor.js"></script>{{end}}
+    {{if $editing}}{{template "editorDock" .Data.Editor}}{{end}}
+    {{if $admin}}
       <dialog id="board-admin" class="board-dialog" aria-labelledby="board-admin-title" {{if eq .Data.OpenPanel "admin"}}data-auto-open{{end}}>
         <header class="board-dialog-header">
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
@@ -70,7 +50,7 @@
               {{if eq .ID $.Data.Page.CreatorID}}
                 <span>{{$.Lang.T "Creator admin" "创建者兼管理员"}}</span>
               {{else if and (ne .ID $.User.ID) (not $.Data.Deletion)}}
-                <form data-chat-return method="post" action="{{$path}}/admins/{{.ID}}?thread={{$.Data.Editor.Active.ID}}">
+                <form data-chat-return method="post" action="{{$path}}/admins/{{.ID}}?thread={{$.Data.Editor.Active.ID}}{{if $editing}}&amp;view=draft{{end}}">
                   <button class="secondary" type="submit" name="action" value="remove" aria-label="{{printf ($.Lang.T "Remove %s as admin" "取消 %s 的管理员权限") .DisplayAlias}}">{{$.Lang.T "Remove admin" "移除管理员"}}</button>
                 </form>
               {{end}}
@@ -79,7 +59,7 @@
         </ul>
         {{if .Data.Deletion}}<p class="notice">{{.Lang.T "Admin changes are paused during community deletion." "社区删除流程进行期间，暂停更改管理员。"}}</p>{{else}}<p><a href="{{$path}}/members">{{.Lang.T "Add an admin from the Members roster" "从成员名单添加管理员"}}</a></p>{{end}}
         {{if .Data.AboutSaved}}<p role="status" class="notice">{{.Lang.T "Description saved." "简介已保存。"}}</p>{{end}}
-        <form class="board-form" data-chat-return method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}">
+        <form class="board-form" data-chat-return method="post" action="{{$path}}/about?thread={{.Data.Editor.Active.ID}}{{if $editing}}&amp;view=draft{{end}}">
           <label>{{.Lang.T "About" "简介"}}
             <textarea name="about" maxlength="280" rows="3" required>{{.Data.Page.About}}</textarea>
           </label>
@@ -107,7 +87,12 @@
           </form>
         {{end}}
       </dialog>
-      {{end}}
+    {{end}}
+    {{if $editing}}{{template "boardAISettings" (pair .Lang .Data)}}{{end}}
+  </div>
+{{template "foot" .}}{{end}}
+
+{{define "boardAISettings"}}
       <dialog id="board-ai-settings" class="board-dialog" aria-labelledby="board-ai-settings-title" {{if eq .Data.OpenPanel "settings"}}data-auto-open{{end}}>
         <header class="board-dialog-header">
           <h2 id="board-ai-settings-title">{{.Lang.T "AI settings" "AI 设置"}}</h2>
@@ -117,9 +102,7 @@
         {{template "chatCredentials" (pair .Lang .Data.Settings)}}
         {{template "agentSettings" (pair .Lang .Data.Settings)}}
       </dialog>
-    {{end}}
-  </div>
-{{template "foot" .}}{{end}}
+{{end}}
 
 {{define "projectBoard"}}{{template "head" .}}
   <p><a href="{{.Data.Path}}">{{.Data.Page.Title}}</a></p>

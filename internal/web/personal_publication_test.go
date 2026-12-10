@@ -130,8 +130,11 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		t.Fatal("Users does not link to the member's homepage")
 	}
 	profile("")
+	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(body, "Public introduction") || !strings.Contains(body, "Public bookmark") || !strings.Contains(body, `href="/personal?view=draft">Preview draft</a>`) || strings.Contains(body, "<iframe") || strings.Contains(body, "data-chat-panel") {
+		t.Fatal("unpublished My Home should show only the public profile and link to the draft")
+	}
 	d := getDraft()
-	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(body, "Publish this version") || !strings.Contains(body, "Save privately") {
+	if body := request(ownerToken, "/personal?view=draft", nil, 200).Body.String(); !strings.Contains(body, "Publish this version") || !strings.Contains(body, "Save privately") {
 		t.Fatal("owner is missing My Home publishing controls")
 	}
 	firstHTML := `<p>First version</p>`
@@ -169,6 +172,12 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 	request(ownerToken, actionPath+"apply?from=home", fields(second, d.HeadID), 303)
 	second = getDraft()
 	profile(firstPin)
+	if body := request(ownerToken, "/personal", nil, 200).Body.String(); !strings.Contains(documentSource(t, body), firstPin) || strings.Contains(body, second.HeadID) {
+		t.Fatal("privately saving edits changed the default My Home view")
+	}
+	if body := request(ownerToken, "/personal?view=draft", nil, 200).Body.String(); !strings.Contains(documentSource(t, body), second.HeadID) || !strings.Contains(body, `href="/personal">View published page</a>`) {
+		t.Fatal("the draft view did not preserve privately saved edits and provide a way back")
+	}
 	previewFile(publicPath, 200, firstHTML)
 	previewFile(secondPin, 404, "")
 	thirdHTML := `<p>Third version</p>`

@@ -113,7 +113,7 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	if forumDraft.PageKind != "forum" || !strings.Contains(forumDraft.Files["index.html"], `data-cave-list="forum-posts"`) {
 		t.Fatal("Forum pairing did not begin in the Forum document")
 	}
-	if body := call("GET", board, alice, "", nil, 200).Body.String(); !strings.Contains(body, `data-agent-events="`+board+`/agent/events"`) || !strings.Contains(body, `data-agent-path="`+board+`/agent"`) {
+	if body := call("GET", board+"?view=draft", alice, "", nil, 200).Body.String(); !strings.Contains(body, `data-agent-events="`+board+`/agent/events"`) || !strings.Contains(body, `data-agent-path="`+board+`/agent"`) {
 		t.Fatal("member's board does not point pairing and preview to the community")
 	}
 	personal := pair(personalPath, alice)

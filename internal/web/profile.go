@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -88,19 +89,28 @@ func (a *app) memberProfile(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	links, err := a.store.PublicBookmarks(r.Context(), p.ID)
-	if err != nil {
-		a.fail(w, r, u, err, "/users")
-		return
-	}
 	page, err := a.store.PersonalPage(r.Context(), p.ID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		a.fail(w, r, u, err, "/users")
 		return
 	}
-	canvas := a.publishedCanvasURL(page)
-	a.render(w, r, http.StatusOK, "memberProfile", view{Title: requestLanguage(r).T("Member profile", "成员资料"), User: u, ExternalApps: canvas != "",
-		Data: memberProfileView{Profile: p, Bookmarks: links, Frame: newPageFrame(page, canvas, requestLanguage(r).T("Published homepage", "已发布的个人主页"))}})
+	lang := requestLanguage(r)
+	v, err := a.publicHome(r.Context(), page, p, lang)
+	if err != nil {
+		a.fail(w, r, u, err, "/users")
+		return
+	}
+	a.render(w, r, http.StatusOK, "memberProfile", view{Title: lang.T("Member profile", "成员资料"), User: u, ExternalApps: v.Frame.URL != "", Data: v})
+}
+
+func (a *app) publicHome(ctx context.Context, page store.Page, p store.Profile, lang language) (memberProfileView, error) {
+	v := memberProfileView{Profile: p, Frame: newPageFrame(page, a.publishedCanvasURL(page), lang.T("Published homepage", "已发布的个人主页"))}
+	if !v.Frame.Available {
+		var err error
+		v.Bookmarks, err = a.store.PublicBookmarks(ctx, p.ID)
+		return v, err
+	}
+	return v, nil
 }
 
 func (a *app) accountSettings(w http.ResponseWriter, r *http.Request, u store.User) {

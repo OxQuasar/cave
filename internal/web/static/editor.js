@@ -116,7 +116,7 @@ async function screenshotAttachment(file) {
 }
 
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, publishedPreview;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
     let personalPublished, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
@@ -137,7 +137,6 @@ function editor() {
             this.canUndo = state.canUndo === "true";
             this.previewOrigin = state.previewOrigin;
             this.previewURL = frame?.getAttribute("src") || null;
-            publishedPreview = state.publishedPreview;
             this.liveID = state.publishedRevision || "";
             personalPublished = state.personalPublished;
             agentCursor = state.agentCursor;
@@ -275,7 +274,6 @@ function editor() {
                 let changed = this.head !== data.revision_id || this.base !== data.base_id;
                 if (this.liveID && revisionID.test(data.published_id)) {
                     changed ||= this.liveID !== data.published_id;
-                    if (publishedPreview && typeof data.published_url === "string") publishedPreview = data.published_url;
                     this.liveID = data.published_id;
                 }
                 this.base = data.base_id;
@@ -365,8 +363,6 @@ function editor() {
         },
         get hasDraftChanges() { return this.base !== this.head; },
         get noDraftChanges() { return !this.hasDraftChanges; },
-        get showPrivateDraft() { return this.hasDraftChanges && this.head !== this.liveID; },
-        get showPublishedPage() { return !this.showPrivateDraft; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get publishDisabled() { return this.busy || this.stale || this.head === personalPublished; },
         get previewAvailable() { return this.previewURL !== null; },
@@ -377,9 +373,8 @@ function editor() {
             // The toolbar and hidden form head follow the same revision.
             this.head = data.revision_id;
             if (frame && this.previewOrigin) {
-                const nextURL = publishedPreview && this.showPublishedPage ? publishedPreview : data.url;
                 let url;
-                try { url = new URL(nextURL); } catch { /* Report a bad grant below. */ }
+                try { url = new URL(data.url); } catch { /* Report a bad grant below. */ }
                 // The Alpine CSP build does not evaluate directives on iframes.
                 if (url && `${url.protocol}//${url.host}` === this.previewOrigin && !url.username && !url.password) {
                     if (frame.src.split("#", 1)[0] !== url.href) {

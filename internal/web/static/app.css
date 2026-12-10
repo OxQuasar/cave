@@ -140,9 +140,6 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .image-upload { margin: .6rem 0; min-width: 0; overflow-wrap: anywhere; }
 .image-upload ul { max-height: 7rem; overflow-y: auto; }
 .image-upload input[type="file"] { max-width: 100%; font-weight: 400; }
-.page-workspace { margin-top: 1rem; }
-.page-workspace > section { min-width: 0; }
-.page-workspace > section > p { margin: .55rem 0; }
 .personal-body { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .personal-body .site-header nav { width: calc(100% - 2 * var(--gutter)); }
 .personal-main { width: 100%; min-height: 0; margin: 0; padding: 0; }
@@ -157,6 +154,9 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .personal-profile details[open] { flex-basis: 100%; }
 .personal-profile details p { max-width: 65ch; margin: .45rem 0; }
 .personal-canvas { position: relative; min-height: 0; }
+.personal-public-home { height: 100%; overflow: auto; }
+.personal-public-home .member-home { height: 100%; border: 0; }
+.personal-public-home .member-summary, .personal-public-home .profile-bookmarks { padding-inline: var(--gutter); }
 .personal-canvas .preview { height: 100%; border: 0; }
 .personal-canvas > p { margin-inline: 1rem; }
 .chat-dock { --chat-summary-height: 2.85rem; position: fixed; z-index: 10; inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto; min-width: 7rem; max-width: calc(100% - 2rem); border-top: 2px solid var(--rule); box-shadow: 0 .4rem 1.5rem #0003; }
@@ -217,7 +217,6 @@ main > h1 + p, main > .actions, main > .revisions, main > .plain-list, .panel > 
 .message strong { font-size: .8rem; color: var(--accent); }
 .message p { margin-top: .2rem; }
 .chat-dock-content .transcript { flex: 1 0 4rem; max-height: none; margin-block: .65rem; align-content: start; overscroll-behavior: contain; }
-@media (min-width: 68rem) { .page-workspace { padding-right: 25rem; } }
 @media (max-width: 31rem) { .chat-dock[open] { width: calc(100% - 2rem); } }
 @media (max-width: 52rem) {
   .settings-layout, .editor-grid { grid-template-columns: minmax(0, 1fr); }

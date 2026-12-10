@@ -32,6 +32,9 @@ func (a *app) changeCommunityAdmin(w http.ResponseWriter, r *http.Request, u sto
 		}
 	case "remove":
 		query := url.Values{"panel": {"admin"}}
+		if r.URL.Query().Get("view") == "draft" {
+			query.Set("view", "draft")
+		}
 		if thread := r.URL.Query().Get("thread"); revisionID(thread) {
 			query.Set("thread", thread)
 		}

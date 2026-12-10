@@ -36,6 +36,9 @@ func (v reviewView) Frame(lang language) pageFrame {
 }
 
 func (v forumView) Frame(lang language) pageFrame {
+	if v.Workspace.Editing {
+		return v.Workspace.Editor.Frame()
+	}
 	return newPageFrame(v.Page, v.LiveURL, lang.T("Forum", "论坛")).withActions(v.Page)
 }
 

@@ -39,6 +39,9 @@ func (v settingsView) CredentialAction(suffix string) string {
 		return personalPath + suffix
 	}
 	path := v.BoardPath + suffix
+	if v.BoardPath == forumPath {
+		path = "/shared/" + store.ForumSlug + suffix
+	}
 	if v.ThreadID != "" {
 		path += "?" + url.Values{"thread": {v.ThreadID}}.Encode()
 	}
@@ -48,7 +51,6 @@ func (v settingsView) CredentialAction(suffix string) string {
 type editorSurface string
 
 const (
-	fullEditor  editorSurface = ""
 	homeEditor  editorSurface = "home"
 	boardEditor editorSurface = "board"
 )
@@ -130,11 +132,29 @@ type editorView struct {
 	AISelection      string
 	AgentCursor      int64
 	AgentEventsPath  string
-	Pairing          *settingsView
 	ImagePaths       []string
 	WebSearchEnabled bool
 	Usage            store.ThreadUsage // Of the active chat.
 	aiStatus
+}
+
+type personalView struct {
+	editorView
+	Previewing bool
+	Public     memberProfileView
+}
+
+func draftView(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("view") == "draft" || (q.Get("view") == "" && q.Get("panel") == "" && revisionID(q.Get("thread")))
+}
+
+func draftPath(p store.Page, threadID string) string {
+	q := url.Values{"view": {"draft"}}
+	if threadID != "" {
+		q.Set("thread", threadID)
+	}
+	return pagePath(p) + "?" + q.Encode()
 }
 
 type proposalsView struct {
@@ -190,24 +210,39 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	cursor, err := a.store.AgentCursor(ctx, p.ID, u.ID)
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
+	v := personalView{Previewing: draftView(r)}
+	if v.Previewing {
+		active, err := a.selectedThread(r, p.ID, u)
+		if err != nil {
+			a.fail(w, r, u, err, personalPath)
+			return
+		}
+		cursor, err := a.store.AgentCursor(ctx, p.ID, u.ID)
+		if err == nil {
+			v.editorView, err = a.loadEditor(r, u, p.ID, active, homeEditor)
+		}
+		if err != nil {
+			a.fail(w, r, u, err, personalPath)
+			return
+		}
+		v.AgentCursor = cursor
+		v.AgentEventsPath = personalPath + "/agent/events"
+	} else {
+		switch r.URL.Query().Get("notice") {
+		case "published":
+			v.Notice = "Published to your public homepage."
+		case "unpublished":
+			v.Notice = "Unpublished. Your profile is still public."
+		}
+		profile := store.Profile{ID: u.ID, Alias: u.Alias, AboutMe: u.AboutMe}
+		v.Public, err = a.publicHome(ctx, p, profile, requestLanguage(r))
+		if err != nil {
+			a.fail(w, r, u, err, personalPath)
+			return
+		}
 	}
-	active, err := a.selectedThread(r, p.ID, u)
-	if err != nil {
-		a.fail(w, r, u, err, personalPath)
-		return
-	}
-	data, err := a.loadEditor(r, u, p.ID, active, homeEditor)
-	if err != nil {
-		a.fail(w, r, u, err, "/")
-		return
-	}
-	data.AgentCursor = cursor
-	data.AgentEventsPath = personalPath + "/agent/events"
-	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: data, ExternalApps: data.PreviewSite != ""})
+	a.render(w, r, http.StatusOK, "personal", view{Title: "My Home", User: u, PersonalTab: "page", Data: v,
+		ExternalApps: v.PreviewSite != "" || v.Public.Frame.URL != ""})
 }
 
 func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -248,29 +283,12 @@ func (a *app) thread(w http.ResponseWriter, r *http.Request, u store.User) {
 }
 
 func (a *app) showEditor(w http.ResponseWriter, r *http.Request, u store.User, pageID string, t store.Thread) {
-	data, err := a.loadEditor(r, u, pageID, t, fullEditor)
+	p, err := a.participant(r, pageID, u)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	cursor, err := a.store.AgentCursor(r.Context(), pageID, u.ID)
-	if err != nil {
-		a.fail(w, r, u, err, data.PagePath)
-		return
-	}
-	agent, err := a.store.AgentConnection(r.Context(), pageID, u.ID)
-	if err != nil {
-		a.fail(w, r, u, err, data.PagePath)
-		return
-	}
-	data.Pairing = &settingsView{Origin: a.origin, Agent: agent}
-	if data.Page.Kind == "shared" {
-		data.Pairing.BoardPath = sharedPath(data.Page.Slug)
-	}
-	data.AgentCursor = cursor
-	data.AgentEventsPath = data.Pairing.AgentPath() + "/events"
-	lang := requestLanguage(r)
-	a.render(w, r, http.StatusOK, "editor", view{Title: lang.T("Edit ", "编辑 · ") + data.Page.Title, User: u, Data: data, ExternalApps: data.PreviewSite != ""})
+	http.Redirect(w, r, draftPath(p, t.ID), http.StatusSeeOther)
 }
 
 func (a *app) selectedThread(r *http.Request, pageID string, u store.User) (store.Thread, error) {
@@ -313,7 +331,7 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	if surface == boardEditor && p.Kind != "shared" {
 		return editorView{}, store.ErrNotFound
 	}
-	if surface != fullEditor && t.ID == "" {
+	if t.ID == "" {
 		t, err = a.store.DefaultThread(ctx, p.ID, u.ID)
 		if err != nil {
 			return editorView{}, err
@@ -341,10 +359,6 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "The selected revision was submitted. The live page did not change."
 	case "applied":
 		notice = "Saved privately. Your public homepage did not change."
-	case "published":
-		notice = "Published to your public homepage."
-	case "unpublished":
-		notice = "Unpublished. Your profile is still public."
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	case "rebased":
@@ -390,42 +404,24 @@ func (v editorView) NeedsCredential() bool {
 func (v editorView) Home() bool  { return v.Surface == homeEditor }
 func (v editorView) Board() bool { return v.Surface == boardEditor }
 
-func (v editorView) SurfaceQuery() string {
-	if v.Surface != fullEditor {
-		return "?from=" + string(v.Surface)
-	}
-	return ""
-}
+func (v editorView) SurfaceQuery() string { return "?from=" + string(v.Surface) }
 
 func (v editorView) ThreadPath(id string) string {
-	return chatPath(v.Page, id, v.Surface)
+	return draftPath(v.Page, id)
 }
 
 func (v editorView) ThreadPanelPath(id string) string {
-	query := url.Values{}
-	if v.Surface != fullEditor {
-		query.Set("from", string(v.Surface))
-	}
+	query := url.Values{"from": {string(v.Surface)}}
 	if id != "" {
 		query.Set("thread", id)
 	}
-	path := "/pages/" + v.Page.ID + "/threads"
-	if len(query) != 0 {
-		path += "?" + query.Encode()
-	}
-	return path
+	return "/pages/" + v.Page.ID + "/threads?" + query.Encode()
 }
 
 func (v editorView) DeleteQuery() string {
-	query := url.Values{}
-	if v.Surface != fullEditor {
-		query.Set("from", string(v.Surface))
-	}
+	query := url.Values{"from": {string(v.Surface)}}
 	if v.Active.ID != "" {
 		query.Set("thread", v.Active.ID)
-	}
-	if len(query) == 0 {
-		return ""
 	}
 	return "?" + query.Encode()
 }
@@ -434,37 +430,16 @@ func chatTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 U
 
 func (v editorView) RunPath() string {
 	if v.Board() {
-		return v.PagePath + threadPath(v.Active.ID) + "/run"
+		return "/shared/" + url.PathEscape(v.Page.Slug) + threadPath(v.Active.ID) + "/run"
 	}
 	return threadPath(v.Active.ID) + "/run"
 }
 
-func chatPath(p store.Page, threadID string, surface editorSurface) string {
-	if surface != fullEditor {
-		path := pagePath(p)
-		if threadID != "" {
-			path += "?" + url.Values{"thread": {threadID}}.Encode()
-		}
-		return path
+func pageEditor(p store.Page) editorSurface {
+	if p.Kind == "personal" {
+		return homeEditor
 	}
-	if threadID == "" {
-		return editorPath(p.ID)
-	}
-	return threadPath(threadID)
-}
-
-func (a *app) actionSurface(r *http.Request, p store.Page, u store.User) (editorSurface, error) {
-	switch editorSurface(r.URL.Query().Get("from")) {
-	case homeEditor:
-		if p.Kind == "personal" {
-			return homeEditor, nil
-		}
-	case boardEditor:
-		if p.Kind == "shared" {
-			return boardEditor, nil
-		}
-	}
-	return fullEditor, nil
+	return boardEditor
 }
 
 func (a *app) chatPanel(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -473,22 +448,17 @@ func (a *app) chatPanel(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
 	t, err := a.selectedThread(r, p.ID, u)
 	if err != nil {
 		a.fail(w, r, u, err, pagePath(p))
 		return
 	}
-	a.renderChatPanel(w, r, u, p, t, surface)
+	a.renderChatPanel(w, r, u, p, t)
 }
 
-func (a *app) renderChatPanel(w http.ResponseWriter, r *http.Request, u store.User, p store.Page, t store.Thread, surface editorSurface) {
-	back := chatPath(p, "", surface)
-	data, err := a.loadEditor(r, u, p.ID, t, surface)
+func (a *app) renderChatPanel(w http.ResponseWriter, r *http.Request, u store.User, p store.Page, t store.Thread) {
+	back := draftPath(p, "")
+	data, err := a.loadEditor(r, u, p.ID, t, pageEditor(p))
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
@@ -510,32 +480,22 @@ func (a *app) createThread(w http.ResponseWriter, r *http.Request, u store.User)
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
 	t, err := a.store.NewThread(r.Context(), p.ID, u.ID)
 	if err != nil {
-		a.fail(w, r, u, err, chatPath(p, "", surface))
+		a.fail(w, r, u, err, draftPath(p, ""))
 		return
 	}
 	if wantsChatPanel(r) {
-		a.renderChatPanel(w, r, u, p, t, surface)
+		a.renderChatPanel(w, r, u, p, t)
 		return
 	}
-	http.Redirect(w, r, chatPath(p, t.ID, surface), http.StatusSeeOther)
+	http.Redirect(w, r, draftPath(p, t.ID), http.StatusSeeOther)
 }
 
 func (a *app) deleteThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	p, err := a.participant(r, r.PathValue("pageID"), u)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
-		return
-	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
 		return
 	}
 	active, err := a.selectedThread(r, p.ID, u)
@@ -545,7 +505,7 @@ func (a *app) deleteThread(w http.ResponseWriter, r *http.Request, u store.User)
 	}
 	id := r.PathValue("id")
 	if err := a.store.DeleteThread(r.Context(), p.ID, id, u.ID); err != nil {
-		a.fail(w, r, u, err, chatPath(p, active.ID, surface))
+		a.fail(w, r, u, err, draftPath(p, active.ID))
 		return
 	}
 	if active.ID == id || active.ID == "" {
@@ -560,10 +520,10 @@ func (a *app) deleteThread(w http.ResponseWriter, r *http.Request, u store.User)
 		}
 	}
 	if wantsChatPanel(r) {
-		a.renderChatPanel(w, r, u, p, active, surface)
+		a.renderChatPanel(w, r, u, p, active)
 		return
 	}
-	http.Redirect(w, r, chatPath(p, active.ID, surface), http.StatusSeeOther)
+	http.Redirect(w, r, draftPath(p, active.ID), http.StatusSeeOther)
 }
 
 func (v aiStatus) OwnOpenAI() bool           { return v.AIKind == string(openAIKey) }
@@ -723,12 +683,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
-	back := chatPath(p, "", surface)
+	back := draftPath(p, "")
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
 		return
@@ -738,7 +693,7 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, back)
 		return
 	}
-	back = chatPath(p, t.ID, surface)
+	back = draftPath(p, t.ID)
 	// Do not fetch the latest draft or rewrite these IDs. The store atomically
 	// compares the revision shown to the participant with the current draft.
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
@@ -785,6 +740,9 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
+	}
+	if action == "publish" || action == "unpublish" {
+		back = pagePath(p)
 	}
 	sep := "?"
 	if strings.Contains(back, "?") {
@@ -917,6 +875,10 @@ func proposalNavigation(r *http.Request, p store.Page, proposalID string) (revie
 		return
 	}
 	from, back := url.Values{"from": {string(boardEditor)}}, url.Values{"panel": {"admin"}}
+	if r.URL.Query().Get("view") == "draft" {
+		from.Set("view", "draft")
+		back.Set("view", "draft")
+	}
 	if t := r.URL.Query().Get("thread"); revisionID(t) {
 		from.Set("thread", t)
 		back.Set("thread", t)

@@ -137,7 +137,7 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 	run(defaultChatProvider, 412) // No credential and no grant.
 
 	setAccess(root, "grant", 303)
-	home := get(member, personalPath, 200)
+	home := get(member, personalPath+"?view=draft", 200)
 	if !strings.Contains(home, `data-ai-selection="shared"`) || !strings.Contains(home, "Cave shared account (DeepSeek)") {
 		t.Fatal("a granted member's chat does not select the shared account")
 	}
@@ -242,7 +242,7 @@ func TestSharedAIPostgreSQL(t *testing.T) {
 		t.Fatal("the personal credential crossed sign-ins")
 	}
 	request(member, "POST", personalPath+"/ai-model", "application/x-www-form-urlencoded", "model=deepseek-v4-pro", "", 303)
-	_, rest, _ := strings.Cut(get(member, personalPath, 200), `data-ai-selection="`)
+	_, rest, _ := strings.Cut(get(member, personalPath+"?view=draft", 200), `data-ai-selection="`)
 	selection, _, _ := strings.Cut(rest, `"`)
 	if selection == "" || selection == "shared" || selection == defaultChatProvider {
 		t.Fatal("chat did not select the personal DeepSeek credential")

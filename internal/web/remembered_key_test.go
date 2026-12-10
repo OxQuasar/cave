@@ -162,7 +162,7 @@ func TestRememberedCredentialsPostgreSQL(t *testing.T) {
 		t.Fatal("remembered key cannot switch models")
 	}
 	selection := rememberedSelectionPrefix + version
-	if home := request(second, "GET", personalPath, nil, 200); !strings.Contains(home, `data-ai-selection="`+selection+`"`) {
+	if home := request(second, "GET", personalPath+"?view=draft", nil, 200); !strings.Contains(home, `data-ai-selection="`+selection+`"`) {
 		t.Fatal("My Home did not select the remembered key for chat")
 	}
 	page, err := st.PersonalPage(ctx, u.ID)

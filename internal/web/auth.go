@@ -124,7 +124,7 @@ func validEmail(email string) bool {
 // authorization (and a separate POST for mutations).
 var loginDestinations = map[string]string{
 	"":         personalPath,
-	"chat":     personalPath + "#chat-heading",
+	"chat":     personalPath + "?view=draft#chat-heading",
 	"links":    personalLinksPath + "#homepage-links",
 	"settings": aiSettings,
 	"agent":    aiSettings + "#local-agent-heading",

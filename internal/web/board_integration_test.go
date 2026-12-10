@@ -229,13 +229,13 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 			t.Fatalf("signed-out board exposed %s", private)
 		}
 	}
-	memberBoard := get(member, board+"?panel=settings", 200)
+	memberBoard := get(member, board+"?panel=settings&view=draft", 200)
 	if strings.Contains(memberBoard, `id="board-admin"`) || strings.Contains(memberBoard, `id="community-admins-heading"`) || !strings.Contains(memberBoard, `id="board-ai-settings"`) ||
 		!strings.Contains(memberBoard, `<details class="chat-dock" open>`) || !strings.Contains(memberBoard, "data-draft-frame") ||
 		!strings.Contains(memberBoard, "Cave demo") {
 		t.Fatal("a member's board should have chat, draft preview and AI settings, but no Admin panel")
 	}
-	if got := post(member, "/pages/"+p.ID+"/threads?from=board", nil, 303); !strings.HasPrefix(got, board+"?thread=") {
+	if got := post(member, "/pages/"+p.ID+"/threads?from=board", nil, 303); !strings.HasPrefix(got, board+"?thread=") || !strings.HasSuffix(got, "&view=draft") {
 		t.Fatalf("member new chat redirect = %q", got)
 	}
 	memberThread, err := st.DefaultThread(ctx, p.ID, memberUser.ID)
@@ -263,6 +263,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	adminRun := board + threadPath(thread.ID) + "/run"
+	body = get(admin, board+"?view=draft", 200)
 	for _, want := range []string{`id="board-admin"`, `id="board-ai-settings"`, `<details class="chat-dock" open>`, `action="` + adminRun + `"`, "data-draft-frame"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("admin board missing %s", want)
@@ -270,23 +271,23 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	}
 	run(admin, adminRun, "", 200) // Admins follow the same provider rule as members.
 	run(peer, adminRun, "", 404)
-	get(peer, board+"?thread="+thread.ID, 404)
+	get(peer, draftPath(p, thread.ID), 404)
 	run(admin, "/shared/wrong"+threadPath(thread.ID)+"/run", "", 404)
 
 	query := "?thread=" + thread.ID
-	if got := post(admin, board+"/openai-key"+query, url.Values{"api_key": {key}}, 303); got != board+"?panel=settings&thread="+thread.ID {
+	if got := post(admin, board+"/openai-key"+query, url.Values{"api_key": {key}}, 303); got != board+"?panel=settings&thread="+thread.ID+"&view=draft" {
 		t.Fatalf("credential redirect = %q", got)
 	}
-	body = get(admin, board+"?panel=settings&thread="+thread.ID, 200)
+	body = get(admin, board+"?panel=settings&thread="+thread.ID+"&view=draft", 200)
 	_, tail, _ := strings.Cut(body, `data-ai-selection="`)
 	selection, _, _ := strings.Cut(tail, `"`)
 	if selection == "" || selection == defaultChatProvider || !strings.Contains(body, "data-auto-open") {
 		t.Fatal("board did not reconnect the active chat to the saved credential")
 	}
-	if !strings.Contains(get(admin, personalPath, 200), `data-ai-selection="`+selection+`"`) {
+	if !strings.Contains(get(admin, personalPath+"?view=draft", 200), `data-ai-selection="`+selection+`"`) {
 		t.Fatal("My Home did not use the same session credential")
 	}
-	peerBoard := get(peer, board, 200)
+	peerBoard := get(peer, board+"?view=draft", 200)
 	if strings.Contains(peerBoard, selection) || !strings.Contains(peerBoard, "Cave demo") {
 		t.Fatal("credential leaked across admin sessions")
 	}
@@ -309,11 +310,11 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		t.Helper()
 		src := documentSource(t, body)
 		if strings.Count(body, `data-cave-preview`) != 1 || !strings.HasPrefix(src, srcPrefix) ||
-			private != strings.Contains(body, `<span :hidden="showPublishedPage">Your private draft</span>`) {
+			private != strings.Contains(body, `data-draft-frame`) {
 			t.Fatal("community canvas does not show the expected revision and visible label")
 		}
 	}
-	privateBoard, otherBoard := get(admin, board+query, 200), get(peer, board, 200)
+	privateBoard, otherBoard := get(admin, draftPath(p, thread.ID), 200), get(peer, board, 200)
 	if !strings.Contains(privateBoard, prompt) || strings.Contains(otherBoard, prompt) {
 		t.Fatal("chat transcript was not private to the editing admin")
 	}
@@ -379,12 +380,19 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		return src
 	}
 	draftPrefix := previewOrigin + "/p/" + p.ID + "." + d.HeadID + "."
-	assertDocument(get(admin, board+query, 200), draftPrefix, true)
-	assertDocument(get(admin, editorPath(p.ID), 200), draftPrefix, true)
+	assertDocument(get(admin, draftPath(p, thread.ID), 200), draftPrefix, true)
+	if got := request(admin, "GET", editorPath(p.ID), "", "", "", 303).Header().Get("Location"); got != draftPath(p, "") {
+		t.Fatalf("old editor URL did not redirect to the inline draft: %q", got)
+	}
 	assertDocument(get(peer, board, 200), liveURL, false)
+	defaultView := get(admin, board, 200)
+	assertCanvas(defaultView, liveURL, false)
+	if !strings.Contains(defaultView, `href="`+draftPath(p, "")+`">Preview draft</a>`) || strings.Contains(defaultView, prompt) || strings.Contains(defaultView, d.HeadID) {
+		t.Fatal("default board should link to the draft without exposing it")
+	}
 	publishedPath := board + "?view=published"
-	if body := get(admin, board+query, 200); !strings.Contains(body, `href="`+publishedPath+`" target="_blank"`) {
-		t.Fatal("draft page lost its published comparison link")
+	if body := get(admin, draftPath(p, thread.ID), 200); !strings.Contains(body, `href="`+board+`">View published page</a>`) {
+		t.Fatal("draft page lost its published view link")
 	}
 	if !strings.Contains(get(admin, board+"/projects", 200), hiddenProject) || strings.Contains(get("", board+"/projects", 200), hiddenProject) {
 		t.Fatal("hidden project should only appear in trusted admin view")
@@ -400,7 +408,7 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 		}
 	}
 	form := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "thread_id": {thread.ID}}
-	if got := post(admin, "/pages/"+p.ID+"/draft/submit?from=board", form, 303); got != board+query+"&notice=submitted" {
+	if got := post(admin, "/pages/"+p.ID+"/draft/submit?from=board", form, 303); got != draftPath(p, thread.ID)+"&notice=submitted" {
 		t.Fatalf("submit redirect = %q", got)
 	}
 	if !strings.Contains(get(peer, board, 200), d.HeadID) {

@@ -96,7 +96,7 @@ func TestLoginContinuation(t *testing.T) {
 	for key, destination := range map[string]string{
 		"post":                          "/shared/hacker-house/projects#post-project",
 		"projects:club":                 "/shared/club/projects#post-project",
-		"chat":                          "/personal#chat-heading",
+		"chat":                          "/personal?view=draft#chat-heading",
 		"links":                         "/personal/links#homepage-links",
 		"settings":                      "/personal/ai-settings",
 		"agent":                         "/personal/ai-settings#local-agent-heading",

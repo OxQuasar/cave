@@ -1,11 +1,20 @@
 {{define "forum"}}{{template "head" .}}
-  <nav class="community-nav" aria-label="{{.Lang.T "Forum controls" "论坛操作"}}">
-    <a href="/forum/discussions">{{.Lang.T "Browse or post discussions" "浏览或发布讨论"}}</a>
-    {{template "forumEditorLinks" .}}
-  </nav>
-  <section class="community-canvas" aria-label="{{.Lang.T "Forum" "论坛"}}">
-    {{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}
-  </section>
+  {{$workspace := .Data.Workspace}}
+  <div {{if $workspace.Editing}}class="community-editing" {{template "editorState" $workspace.Editor}}{{end}}>
+    <nav class="community-nav" aria-label="{{.Lang.T "Forum controls" "论坛操作"}}">
+      <a href="/forum/discussions">{{.Lang.T "Browse or post discussions" "浏览或发布讨论"}}</a>
+      {{template "forumEditorLinks" .}}
+    </nav>
+    <section class="community-preview" aria-label="{{.Lang.T "Forum" "论坛"}}">
+      {{if $workspace.Editing}}{{template "sharedDraftToolbar" $workspace.Editor}}{{end}}
+      <div class="community-canvas">{{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}</div>
+    </section>
+    {{if $workspace.Editing}}
+      <script type="module" src="/static/editor.js"></script>
+      {{template "editorDock" $workspace.Editor}}
+      {{template "boardAISettings" (pair .Lang $workspace)}}
+    {{end}}
+  </div>
 {{template "foot" .}}{{end}}
 
 {{define "forumDiscussions"}}{{template "head" .}}
@@ -97,7 +106,12 @@
 {{define "forumEditorLinks"}}
   {{if .User.Approved}}
     <div class="actions forum-meta">
-      <a href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "Edit shared page" "编辑共享页面"}}</a>
+      {{if .Data.Workspace.Editing}}
+        <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
+        <a href="/forum">{{.Lang.T "View published page" "查看已发布页面"}}</a>
+      {{else}}
+        <a href="/forum?view=draft">{{.Lang.T "Preview draft" "预览草稿"}}</a>
+      {{end}}
       {{if .Data.Admin}}<a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Review page proposals" "审核页面提案"}}</a>{{end}}
     </div>
   {{end}}

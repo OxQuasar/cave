@@ -250,21 +250,18 @@ func (a *app) watchAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 			if err != nil {
 				return
 			}
-			var publishedURL, publishedID string
+			var publishedID string
 			if p.Kind == "shared" {
 				current, err := a.store.GetPage(r.Context(), p.ID)
 				if err != nil || current.Kind != "shared" {
 					return
 				}
 				publishedID = current.LiveID
-				if current.HasProjectBoard() {
-					publishedURL = a.publishedCanvasURL(current)
-				}
 			}
 			send := func(kind string, id int64) error {
 				payload, err := json.Marshal(map[string]any{"kind": kind, "base_id": d.BaseID, "revision_id": d.HeadID,
 					"url": a.revisionURL(p.ID, d.HeadID), "can_undo": d.CanUndoAI,
-					"published_url": publishedURL, "published_id": publishedID})
+					"published_id": publishedID})
 				if err == nil {
 					_, err = fmt.Fprintf(w, "id: %d\nevent: agent\ndata: %s\n\n", id, payload)
 				}

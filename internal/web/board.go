@@ -27,8 +27,8 @@ type boardView struct {
 	Page          store.Page
 	Admin         bool // Can approve proposals, edit About, propose deletion.
 	Admins        []store.Profile
-	Editing       bool // Approved members can edit outside the published view.
-	PublishedOnly bool
+	Editing       bool // An approved member is previewing their draft.
+	PublishedOnly bool // Honor old links to the visitor view without admin controls.
 	LiveURL       string
 	Path          string
 	Editor        editorView
@@ -41,20 +41,6 @@ type boardView struct {
 
 type communityLink struct{ Title, Path, About string }
 
-// ShowPrivateDraft drives the first render; the chat and pairing streams can
-// then switch the same canvas to a newer revision without a page reload.
-func (v boardView) ShowPrivateDraft() bool {
-	d := v.Editor.Draft
-	return v.Editing && d.HeadID != d.BaseID && d.HeadID != v.Editor.Page.LiveID
-}
-
-func (v boardView) CanvasURL() string {
-	if v.ShowPrivateDraft() {
-		return v.Editor.PreviewURL
-	}
-	return v.LiveURL
-}
-
 type projectBoardView struct {
 	Page        store.Page
 	Projects    []store.Project
@@ -66,18 +52,23 @@ type projectBoardView struct {
 func (v projectBoardView) Path() string { return sharedPath(v.Page.Slug) }
 
 func (v boardView) Frame(lang language) pageFrame {
-	f := newPageFrame(v.Page, v.CanvasURL(), lang.T("Community page", "社区页面")).withActions(v.Page)
 	if v.Editing {
-		f = f.withDraft(v.Editor.Draft, v.Editor.PreviewSite != "")
-		f.Base = v.Editor.Draft.BaseID
+		return v.Editor.Frame()
 	}
-	return f
+	return newPageFrame(v.Page, v.LiveURL, lang.T("Community page", "社区页面")).withActions(v.Page)
 }
 
-func (v boardView) PublishedPath() string { return v.Path + "?view=published" }
+func (v boardView) DraftPath() string { return draftPath(v.Page, "") }
 
 func (v boardView) ReviewQuery() string {
-	return "?" + url.Values{"from": {"board"}, "thread": {v.Editor.Active.ID}}.Encode()
+	q := url.Values{"from": {"board"}}
+	if v.Editing {
+		q.Set("view", "draft")
+	}
+	if v.Editor.Active.ID != "" {
+		q.Set("thread", v.Editor.Active.ID)
+	}
+	return "?" + q.Encode()
 }
 
 func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -173,7 +164,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	v := boardView{Page: p, Path: sharedPath(p.Slug), PublishedOnly: r.URL.Query().Get("view") == "published"}
+	v := boardView{Page: p, Path: sharedPath(p.Slug), OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
 	viewerID := ""
 	if !v.PublishedOnly {
 		viewerID = u.ID
@@ -182,11 +173,22 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			a.fail(w, r, u, err, "/")
 			return
 		}
-		if u.Approved {
+		if u.Approved && draftView(r) {
 			if err := a.loadBoardEditor(r, u, &v); err != nil {
 				a.fail(w, r, u, err, v.Path)
 				return
 			}
+		}
+		if v.Admin {
+			v.Admins, err = a.store.CommunityAdmins(r.Context(), p.ID)
+			if err == nil {
+				v.Proposals, err = a.store.Proposals(r.Context(), p.ID)
+			}
+			if err != nil {
+				a.fail(w, r, u, err, v.Path)
+				return
+			}
+			v.AboutSaved = r.URL.Query().Get("about") == "saved"
 		}
 	}
 	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, viewerID); err == nil {
@@ -199,11 +201,11 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		v.Page = v.Editor.Page
 	}
 	v.LiveURL = a.publishedCanvasURL(v.Page)
-	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != ""})
+	a.render(w, r, http.StatusOK, "board", view{Title: p.Title, User: u, Data: v, ExternalApps: v.LiveURL != "" || v.Editor.PreviewSite != ""})
 }
 
-// loadBoardEditor gives an approved member the page's chat and draft preview,
-// and admins their Admin panel.
+// loadBoardEditor gives an approved member the shared page's private draft,
+// chat, and AI settings.
 func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error {
 	ctx := r.Context()
 	cursor, err := a.store.AgentCursor(ctx, v.Page.ID, u.ID)
@@ -227,15 +229,7 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agent: agent}
 	v.Editor.AgentEventsPath = v.Settings.AgentPath() + "/events"
 	v.OpenPanel = r.URL.Query().Get("panel")
-	if v.Admin {
-		v.Admins, err = a.store.CommunityAdmins(ctx, v.Page.ID)
-		if err != nil {
-			return err
-		}
-		v.Proposals, err = a.store.Proposals(ctx, v.Page.ID)
-		v.AboutSaved = r.URL.Query().Get("about") == "saved"
-	}
-	return err
+	return nil
 }
 
 func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -261,6 +255,9 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 		return
 	}
 	query := url.Values{"panel": {"admin"}, "about": {"saved"}}
+	if r.URL.Query().Get("view") == "draft" {
+		query.Set("view", "draft")
+	}
 	if thread := r.URL.Query().Get("thread"); revisionID(thread) {
 		query.Set("thread", thread)
 	}
@@ -269,7 +266,11 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {
 	return func(w http.ResponseWriter, r *http.Request, u store.User) {
-		p, err := a.sharedPage(r)
+		load := a.sharedPage
+		if r.PathValue("slug") == store.ForumSlug {
+			load = a.forumPage
+		}
+		p, err := load(r)
 		if err != nil {
 			a.fail(w, r, u, err, "/")
 			return
@@ -279,7 +280,7 @@ func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.U
 			a.fail(w, r, u, err, pagePath(p))
 			return
 		}
-		query := url.Values{"panel": {"settings"}}
+		query := url.Values{"panel": {"settings"}, "view": {"draft"}}
 		if t.ID != "" {
 			query.Set("thread", t.ID)
 		}

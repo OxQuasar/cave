@@ -1,16 +1,3 @@
-{{define "editor"}}{{template "head" .}}
-  {{$page := .Data.Page}}
-  <script type="module" src="/static/editor.js"></script>
-  <p class="kicker">{{if eq $page.Kind "shared"}}{{$.Lang.T "Shared page · edits are private until approved" "共享页面 · 修改通过审核后公开"}}{{else}}{{$.Lang.T "Private page editor · only published versions are public" "私人主页编辑器 · 只有已发布的版本可公开查看"}}{{end}}</p>
-  <h1>{{printf ($.Lang.T "Edit %s" "编辑%s") $page.Title}}</h1>
-  {{if .Data.Notice}}<p role="status" class="notice">{{$.Lang.Message .Data.Notice}}</p>{{end}}
-  <div class="page-workspace" {{template "editorState" .Data}}>
-    {{template "editorPreview" .Data}}
-    {{with .Data.Pairing}}<details><summary>{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</summary>{{template "agentSettings" (pair $.Lang .)}}</details>{{end}}
-    {{template "editorDock" .Data}}
-  </div>
-{{template "foot" .}}{{end}}
-
 {{define "editorDock"}}
   <details class="chat-dock" open>
     <summary aria-label="{{$.Lang.T "Toggle chat panel" "展开或收起对话面板"}}">
@@ -26,6 +13,16 @@
         <p class="warning" role="alert" x-cloak x-show="chatError" x-text="chatError"></p>
         {{template "chatPanel" .}}
       </section>
+      {{template "directMessages" .Lang}}
+    </div>
+  </details>
+  <script type="module" src="/static/direct.js"></script>
+{{end}}
+
+{{define "messagesDock"}}
+  <details class="chat-dock">
+    <summary><span>{{.Lang.T "Messages" "私信"}} <span data-dm-badge class="badge" hidden></span></span><span class="chat-dock-disclosure" aria-hidden="true"></span></summary>
+    <div class="chat-dock-content" data-message-user="{{.User.ID}}">
       {{template "directMessages" .Lang}}
     </div>
   </details>
@@ -133,27 +130,17 @@
       {{else}}<p>{{$.Lang.T "Start a new chat or open an existing one to edit the draft." "新建对话或打开已有对话，即可编辑草稿。"}}</p>{{end}}
 {{end}}
 
-{{define "editorPreview"}}
-    {{$page := .Page}}
-    <section aria-labelledby="draft-heading">
-      <h2 id="draft-heading">{{if .Home}}{{$.Lang.T "My private page" "我的私人主页"}}{{else}}{{$.Lang.T "Draft preview" "草稿预览"}}{{end}}</h2>
-      <p>{{$.Lang.T "Draft revision:" "草稿版本："}} <code x-text="head">{{.Draft.HeadID}}</code></p>
-      {{template "draftFrame" .}}
-      {{if .Stale}}
-        {{template "restartDraft" .}}
-      {{else}}
-        {{template "newlyStaleDraft" .}}
-        {{template "imageUpload" .}}
-        {{if eq $page.Kind "shared"}}
-          <p>{{$.Lang.T "Submit this exact revision as a public proposal. Anyone can view it; an admin decides whether to publish it. It won’t change the live page now." "将此版本提交为公开提案。所有人都可以查看，由管理员决定是否发布。提交不会立即改变线上页面。"}}</p>
-          {{template "submitSharedDraft" .}}
-        {{else}}
-          {{template "savePersonal" .}}
-        {{end}}
-      {{end}}
-      {{if eq $page.Kind "personal"}}{{template "personalPublishing" .}}{{end}}
-      {{if and (not .Home) (not .Board)}}<p><a href="{{.PagePath}}">{{$.Lang.T "Back to page" "返回页面"}}</a></p>{{end}}
-    </section>
+{{define "sharedDraftToolbar"}}
+  <header class="community-canvas-toolbar">
+    <div class="actions">
+      <h2 id="community-page-heading">{{.Lang.T "Your private draft" "你的私有草稿"}}</h2>
+      {{if not .Stale}}{{template "submitSharedDraft" .}}{{template "imageUpload" .}}{{end}}
+    </div>
+    <p>{{.Lang.T "Only you see this draft. Submitting makes a proposal public; admin approval updates the published page." "只有你能看到此草稿。提交会公开提案，管理员批准后才会更新已发布页面。"}}</p>
+    {{with .Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
+    <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
+    {{if .Stale}}{{template "restartDraft" .}}{{else}}{{template "newlyStaleDraft" .}}{{end}}
+  </header>
 {{end}}
 
 {{define "draftFrame"}}{{template "pageDocument" (pair .Lang .Frame)}}{{end}}
@@ -197,7 +184,7 @@
   <div class="panel warning">
     <h3>{{$.Lang.T "This draft is out of date" "此草稿的基础版本已过期"}}</h3>
     <p>{{$.Lang.T "The live page changed since you started this draft. You can inspect your edits here, but you cannot publish or submit this draft as-is." "线上页面已有更新。你仍可以查看草稿中的修改，但暂时不能直接提交或发布。"}}</p>
-    {{if eq .Page.Kind "shared"}}{{template "rebaseForm" .}}{{end}}
+    {{if .Board}}{{template "rebaseForm" .}}{{end}}
     <details>
       <summary>{{$.Lang.T "Discard stale draft and restart" "舍弃过期草稿并重新开始"}}</summary>
       <form class="stack" method="post" action="/pages/{{.Page.ID}}/draft/restart{{.SurfaceQuery}}">

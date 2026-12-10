@@ -21,12 +21,7 @@ func (a *app) uploadImage(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
-	back := chatPath(p, "", surface)
+	back := draftPath(p, "")
 	r.Body = http.MaxBytesReader(w, r.Body, store.MaxImageBytes+(16<<10))
 	if err := r.ParseMultipartForm(store.MaxImageBytes + (16 << 10)); err != nil {
 		a.problem(w, r, http.StatusBadRequest, u, "Choose a PNG, JPEG or GIF up to 2 MiB.", back)
@@ -38,7 +33,7 @@ func (a *app) uploadImage(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, back)
 		return
 	}
-	back = chatPath(p, t.ID, surface)
+	back = draftPath(p, t.ID)
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("expected_base"), HeadID: r.PostForm.Get("expected_head")}
 	if !revisionID(d.BaseID) || !revisionID(d.HeadID) {
 		a.problem(w, r, http.StatusBadRequest, u, "Reload the editor before uploading an image.", back)

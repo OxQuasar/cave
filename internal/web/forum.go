@@ -18,6 +18,7 @@ type forumView struct {
 	Page       store.Page
 	Admin      bool
 	LiveURL    string
+	Workspace  boardView
 	Posts      []store.ForumPost
 	Post       store.ForumPost
 	Comments   []store.ForumComment
@@ -89,9 +90,16 @@ func (a *app) forum(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	v := forumView{Page: p, Admin: admin}
-	if r.URL.Path == forumPath && a.preview != "" {
+	if r.URL.Path == forumPath && (a.preview != "" || (u.Approved && draftView(r))) {
 		v.LiveURL = a.publishedCanvasURL(p)
-		a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != ""})
+		v.Workspace = boardView{Page: p, Path: forumPath}
+		if u.Approved && draftView(r) {
+			if err := a.loadBoardEditor(r, u, &v.Workspace); err != nil {
+				a.fail(w, r, u, err, forumPath)
+				return
+			}
+		}
+		a.render(w, r, http.StatusOK, "forum", view{Title: requestLanguage(r).T("Forum", "论坛"), User: u, Data: v, ExternalApps: v.LiveURL != "" || v.Workspace.Editing})
 		return
 	}
 	offset := forumOffset(r)

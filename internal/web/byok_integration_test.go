@@ -145,7 +145,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	if settings := request("GET", aiSettings, "", "", "", 200).Body.String(); !strings.Contains(settings, `<option value="gpt-6.2-sol" selected>`) {
 		t.Fatal("AI settings do not show the chosen model")
 	}
-	home := request("GET", personalPath, "", "", "", 200).Body.String()
+	home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String()
 	_, rest, found := strings.Cut(home, `data-ai-selection="`)
 	selection, _, _ := strings.Cut(rest, `"`)
 	if !found || selection == "" || selection == defaultChatProvider {
@@ -164,7 +164,7 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 		usage.LastRunNew == nil || *usage.LastRunNew != 400 {
 		t.Fatalf("usage was not recorded for the thread: %+v, %v", usage, err)
 	}
-	if home := request("GET", personalPath, "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 400"`) {
+	if home := request("GET", personalPath+"?view=draft", "", "", "", 200).Body.String(); !strings.Contains(home, `data-usage="1 1200 800 400"`) {
 		t.Fatal("homepage chat does not show the recorded usage")
 	}
 	if body := chat(selection, 200); !strings.Contains(body, "The AI provider rejected your API key") || !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {

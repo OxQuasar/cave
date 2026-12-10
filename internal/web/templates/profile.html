@@ -26,6 +26,10 @@
 {{end}}
 
 {{define "memberProfile"}}{{template "head" .}}
+  {{template "publicHome" .}}
+{{template "foot" .}}{{end}}
+
+{{define "publicHome"}}
   {{if .Data.Frame.URL}}
     {{if and .User.Approved (ne .User.ID .Data.ID)}}<nav class="member-summary"><a href="/personal?message={{.Data.ID}}">{{.Lang.T "Message" "发私信"}}</a></nav>{{end}}
     <section class="member-home" aria-label="{{.Lang.T "Published homepage" "已发布的个人主页"}}">
@@ -47,7 +51,7 @@
       </section>
     {{end}}
   {{end}}
-{{template "foot" .}}{{end}}
+{{end}}
 
 {{define "memberBookmarkList"}}
   <ul class="plain-list link-index" role="list">

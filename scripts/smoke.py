@@ -256,11 +256,14 @@ def project_flow(guest, admin, author, other, label):
     check(updated["title"] in admin.page(PROJECTS).text, "hidden project disappeared from moderation view")
 
 
-def new_thread(app, editor):
-    page = editor.removesuffix("/editor")
-    thread = app.post(page + "/threads", {})
-    check(re.fullmatch(f"/threads/{UUID}", thread), "new chat did not redirect to a thread")
-    return thread
+def new_thread(app, page, canvas):
+    path = app.post(page + "/threads", {})
+    target = urlsplit(path)
+    query = parse_qs(target.query)
+    thread = one(query.get("thread", []), "chat thread")
+    check(target.path == canvas and query.get("view") == ["draft"] and re.fullmatch(UUID, thread),
+          "new chat did not return to its draft")
+    return "/threads/" + thread, path
 
 
 def preview_bytes(preview, link, page_id, revision_id=None):
@@ -271,11 +274,14 @@ def preview_bytes(preview, link, page_id, revision_id=None):
     return preview.get(path)
 
 
+HOME_DRAFT = "/personal?view=draft"
+
+
 def api_key_flow(guest, author, email, mailpit):
     path = "/personal/openai-key"
     key = "sk-proj-fixture-not-a-live-key"
     settings = "/personal/ai-settings"
-    initial = author.page("/personal")
+    initial = author.page(HOME_DRAFT)
     assert_login_redirect(guest, settings)
     check(not initial.attrs("input", name="api_key") and author.page(settings).attrs("input", type="password", name="api_key"),
           "masked API key field should appear only on the settings tab")
@@ -284,31 +290,31 @@ def api_key_flow(guest, author, email, mailpit):
     guest.post(path, {"api_key": key}, 401)
     author.post(path, {"api_key": key}, 403, origin=False)
     author.post(path, {"api_key": key}, location=settings)
-    active = author.page("/personal")
+    active = author.page(HOME_DRAFT)
     first = active.attr("form", "data-ai-selection", action=run)
     check(first and first != "default" and key not in active.text
           and "Provider: Your OpenAI API key" in active.text, "key selection missing or credential rendered")
     same_user = HTTP(author.origin, session=True)
     login(same_user, mailpit, email)
-    check(same_user.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+    check(same_user.page(HOME_DRAFT).attr("form", "data-ai-selection", action=run) == "default",
           "another login to the same account inherited the key")
     author.post(path, {"api_key": key + "-replacement"}, location=settings)
-    active = author.page("/personal")
+    active = author.page(HOME_DRAFT)
     second = active.attr("form", "data-ai-selection", action=run)
     check(second and second != first and key not in active.text, "replacement did not change the selection")
     author.post(path + "/remove", {}, location=settings)
-    check(author.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+    check(author.page(HOME_DRAFT).attr("form", "data-ai-selection", action=run) == "default",
           "key removal left an active key")
     same_user.post(path, {"api_key": key}, location=settings)
     same_user.post("/logout", {}, location="/")
     assert_login_redirect(same_user, "/personal")
     login(same_user, mailpit, email)
-    check(same_user.page("/personal").attr("form", "data-ai-selection", action=run) == "default",
+    check(same_user.page(HOME_DRAFT).attr("form", "data-ai-selection", action=run) == "default",
           "key survived sign out and sign in")
 
 
 def private_flow(guest, admin, author, other, preview, label):
-    personal = author.page("/personal")
+    personal = author.page(HOME_DRAFT)
     links = personal.link("Links")
     assert_login_redirect(guest, links)
     check('class="personal-main"' in personal.text and 'id="homepage-links"' not in personal.text,
@@ -321,28 +327,31 @@ def private_flow(guest, admin, author, other, preview, label):
     check("open" in dock, "chat panel did not open automatically")
     run = one([attrs["action"] for attrs in personal.attrs("form", method="post")
                if re.fullmatch(f"/threads/{UUID}/run", attrs.get("action", ""))], "ready homepage chat form")
-    check(run in author.page("/personal").text, "homepage did not reuse its chat")
-    editor = personal.link("Open private editor")
-    check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid personal editor link")
-    check(other.page("/personal").link("Open private editor") != editor, "participants share a personal page")
+    check(run in author.page(HOME_DRAFT).text, "homepage did not reuse its chat")
+    published = author.page("/personal")
+    check(published.link("Preview draft") == HOME_DRAFT and personal.link("View published page") == "/personal" and
+          not any("data-draft-frame" in attrs for attrs in published.attrs("iframe")), "My Home should open on the public view")
+    page = one([action.removesuffix("/draft/apply?from=home") for action in personal.form_fields
+                if re.fullmatch(f"/pages/{UUID}/draft/apply\\?from=home", action or "")], "personal page")
+    editor = page + "/editor"
     assert_login_redirect(guest, editor)
     for visitor in (other, admin):
         visitor.get(editor, 404)
-        visitor.post(editor.removesuffix("/editor") + "/threads", {}, 404)
+        visitor.post(page + "/threads", {}, 404)
     link = personal.attr("iframe", "src", title="Your private page preview")
     request = Request(link)
     author.cookies.add_cookie_header(request)
     check(request.get_header("Cookie") is None, "app session cookie would be sent to preview")
     preview_bytes(preview, link, editor.split("/")[2])
-    check("Private page" in author.page(editor).text, "owner's personal editor was not available")
+    with author.open(editor, 303) as response:
+        check(response.headers['Location'] == HOME_DRAFT, "old editor link did not open the private draft")
     thread = run.removesuffix("/run")
     assert_login_redirect(guest, thread)
     assert_thread_denied(other, thread)
-    other.get("/personal?thread=" + thread.split("/")[2], 404)
-    page = editor.removesuffix("/editor")
+    other.get(HOME_DRAFT + "&thread=" + thread.split("/")[2], 404)
     head, body = run_chat(author, preview, thread, page.split("/")[2], f"{label} personal edit")
     action = page + "/draft/apply?from=home"
-    fields = revision_form(author.page("/personal"), action)
+    fields = revision_form(author.page(HOME_DRAFT), action)
     check(fields["head_id"] == head and fields["base_id"] != head, "personal homepage did not show its draft")
     after = author.post(action, fields)
     check(urlsplit(after).path == "/personal" and parse_qs(urlsplit(after).query).get("notice") == ["applied"],
@@ -387,7 +396,7 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
             if status == 200:
                 return json.load(reply)
 
-    home = author.page("/personal")
+    home = author.page(HOME_DRAFT)
     settings = author.page("/personal/ai-settings")
     check(settings.attr("div", "data-agent-origin", **{"class": "agent-settings"}) == author.origin,
           "agent handoff would use the wrong site")
@@ -396,8 +405,8 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
     guide = guest.get("/static/cave-agent.md").decode()
     check(all(path in guide for path in ("/api/agent/exchange", "/api/agent/messages", "/api/agent/finish", "/api/agent/rebase")),
           "agent protocol guide is incomplete")
-    page = home.link("Open private editor").split("/")[2]
-    other_home = other.page("/personal")
+    page = preview.local_path(home.attr("iframe", "src", title="Your private page preview")).split("/")[2].split(".")[0]
+    other_home = other.page(HOME_DRAFT)
     old_other = other_home.attr("div", "data-head", **{"class": "personal-workspace"})
     cursor = home.attr("div", "data-agent-cursor", **{"class": "personal-workspace"})
     call(guest, "/personal/agent/pair", {}, 401)
@@ -418,14 +427,14 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
     check(call(guest, finish, edit, token=token)["revision_id"] == rev, "retried edit created a revision")
     call(guest, finish, dict(edit, turn_id=late["turn_id"]), 409, token)
     call(guest, finish, dict(edit, files=baseline["files"]), 409, token)
-    current = author.page("/personal")
+    current = author.page(HOME_DRAFT)
     frame = current.attr("iframe", "src", title="Your private page preview")
     check(preview_bytes(preview, frame, page, rev) == files["index.html"].encode(), "agent did not update the draft preview")
     action = f"/pages/{page}/draft/apply?from=home"
     form = revision_form(current, action)
     check(form["base_id"] == baseline["revision_id"] and form["head_id"] == rev,
           "local agent unexpectedly applied the draft")
-    check(other.page("/personal").attr("div", "data-head", **{"class": "personal-workspace"}) == old_other,
+    check(other.page(HOME_DRAFT).attr("div", "data-head", **{"class": "personal-workspace"}) == old_other,
           "local agent affected a different user's homepage")
     # Replay the events that happened while this browser was disconnected.
     with author.open("/personal/agent/events?after=" + cursor) as stream:
@@ -452,7 +461,7 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
     check(done["revision_id"] == rev, "pure chat created a revision")
     applied = author.page(author.post(action, form))
     check(revision_form(applied, action)["base_id"] == rev, "manual Apply did not advance the saved page")
-    img = upload_image(author, preview, "/personal", f"/pages/{page}/images?from=home", "Your private page preview", check_invalid=True)
+    img = upload_image(author, preview, HOME_DRAFT, f"/pages/{page}/images?from=home", "Your private page preview", check_invalid=True)
     other_frame = preview.local_path(other_home.attr("iframe", "src", title="Your private page preview")).removesuffix("index.html")
     preview.get(other_frame + img, 404)
     # Make an unapplied browser draft after the agent opened its turn.
@@ -462,10 +471,10 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
     run = one([f["action"] for f in current.attrs("form", method="post")
                if re.fullmatch(f"/threads/{UUID}/run", f.get("action", ""))], "homepage chat")
     head, _ = run_chat(author, preview, run.removesuffix("/run"), page, "Keep my browser draft")
-    frame = author.page("/personal").attr("iframe", "src", title="Your private page preview")
+    frame = author.page(HOME_DRAFT).attr("iframe", "src", title="Your private page preview")
     check(preview.get(preview.local_path(frame).removesuffix("index.html") + img) == PNG, "browser edit dropped the uploaded image")
     call(guest, finish, dict(snapshot, turn_id=pending["turn_id"], files=baseline["files"]), 409, token)
-    check(author.page("/personal").attr("div", "data-head", **{"class": "personal-workspace"}) == head,
+    check(author.page(HOME_DRAFT).attr("div", "data-head", **{"class": "personal-workspace"}) == head,
           "conflicting agent commit displaced a browser draft")
     fresh = call(guest, "/api/agent/rebase", {"turn_id": pending["turn_id"]}, token=token)
     check(fresh["revision_id"] == head, "agent did not rebase on the newer browser draft")
@@ -522,7 +531,7 @@ def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
         app.post("/enter", fields, location="/personal")
         check(email not in admin.page("/admin/entry").text and not mailpit.ids(email, subject),
               "auto-admission should not queue a review or send approval mail")
-    home = app.page("/personal")
+    home = app.page(HOME_DRAFT)
     profile = home.link("Smoke member")
     check(re.fullmatch(rf"/members/{UUID}", profile), "My Home is missing the member profile link")
     body = public.page(profile)
@@ -591,7 +600,9 @@ def run_chat(app, preview, thread, page_id, prompt):
                 check(usage_seen, "SSE done arrived without recorded token usage")
                 done = True
     check(done, "SSE ended without done")
-    check(prompt in app.page(thread).text, "chat transcript did not persist the prompt")
+    with app.open(thread, 303) as redirect:
+        chat = redirect.headers["Location"]
+    check(prompt in app.page(chat).text, "chat transcript did not persist the prompt")
     return revision, body
 
 
@@ -610,28 +621,32 @@ def restart_draft(app, editor, page, *, live=None):
     if state.get("data-stale") != "true":
         check(live is None, "expected the draft to be stale after publication")
         return
-    action = page + "/draft/restart"
+    action = page + "/draft/restart?from=board"
     form = revision_form(markup, action)
-    app.post(action, dict(form, confirmation="discard"), location=editor + "?notice=restarted")
-    form = revision_form(app.page(editor), page + "/draft/submit")
+    after = app.post(action, dict(form, confirmation="discard"))
+    query = parse_qs(urlsplit(after).query)
+    check(urlsplit(after).path == urlsplit(editor).path and query.get("view") == ["draft"] and
+          query.get("notice") == ["restarted"], "discard did not return to the draft")
+    form = revision_form(app.page(editor), page + "/draft/submit?from=board")
     check(form["base_id"] == form["head_id"] and (live is None or form["base_id"] == live),
           "restarted draft is not pinned to the latest live revision")
 
 
-def submit(app, thread, page, revision):
-    action = page + "/draft/submit"
-    form = revision_form(app.page(thread), action)
+def submit(app, thread, editor, page, revision):
+    action = page + "/draft/submit?from=board"
+    form = revision_form(app.page(editor), action)
     check(form["head_id"] == revision and form.get("thread_id") == thread.split("/")[2],
           "editor did not select the streamed draft head and active thread")
-    app.post(action, form, location=thread + "?notice=submitted")
+    app.post(action, form, location=editor + "&notice=submitted")
     return form["base_id"]
 
 
 def proposal_flow(guest, admin, author, other, preview, live_url, label):
     board = author.page(BOARD)
-    editor = board.link("Open shared-page editor")
-    check(re.fullmatch(f"/pages/{UUID}/editor", editor), "invalid shared editor link")
-    page = editor.removesuffix("/editor")
+    editor = board.link("Preview draft")
+    check(editor == BOARD + "?view=draft" and not any("data-draft-frame" in attrs for attrs in board.attrs("iframe")),
+          "community should open on the public view")
+    page = board.link("Proposals").removesuffix("/proposals")
     page_id = page.split("/")[2]
     proposals = page + "/proposals"
     check(guest.page(proposals).attrs("h1"), "proposals should be public")
@@ -640,18 +655,18 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     before = preview.get(live)
     check(preview.get(pinned) == before, "public canvas is not pinned to the current live revision")
     restart_draft(author, editor, page)
-    thread = new_thread(author, editor)
+    thread, chat_editor = new_thread(author, page, BOARD)
     assert_thread_denied(other, thread)
 
     first = f"{label} candidate one"
     second = f"{label} candidate two"
     head1, body1 = run_chat(author, preview, thread, page_id, first)
-    base = submit(author, thread, page, head1)
+    base = submit(author, thread, chat_editor, page, head1)
     check(preview.get(live) == before, "submitting the first candidate changed the live page")
 
     head2, body2 = run_chat(author, preview, thread, page_id, second)
     check(head1 != head2 and body1 != body2 and first.encode() in body2, "second run did not extend the draft")
-    check(submit(author, thread, page, head2) == base, "candidates did not share the same live base")
+    check(submit(author, thread, chat_editor, page, head2) == base, "candidates did not share the same live base")
     check(preview.get(live) == before, "the later run or submission changed the live page")
 
     queue = admin.page(BOARD)
@@ -681,10 +696,10 @@ def proposal_flow(guest, admin, author, other, preview, live_url, label):
     admin.post(review2, {"decision": "reject"}, location=review2)
     check(preview.get(live) == body1, "rejecting the stale candidate changed live output")
     restart_draft(author, editor, page, live=head1)
-    img = upload_image(author, preview, editor, page + "/images", "Current draft preview")
+    img = upload_image(author, preview, editor, page + "/images?from=board", "Current draft preview")
     preview.get(live + img, 404)
-    image_form = revision_form(author.page(editor), page + "/draft/submit")
-    author.post(page + "/draft/submit", image_form)
+    image_form = revision_form(author.page(editor), page + "/draft/submit?from=board")
+    author.post(page + "/draft/submit?from=board", image_form)
     image_review = admin.page(proposals).link(f"Review revision {image_form['head_id']}")
     image_link = admin.page(image_review).link(img)
     check(preview.get(preview.local_path(image_link)) == PNG, "admin did not get the pinned image")
@@ -715,15 +730,17 @@ def forum_flow(guest, admin, author, other, preview, label, author_email):
     public = guest.page(thread)
     check("member-" in public.text and author_email not in public.text and "&lt;b&gt;plain-text&lt;/b&gt;" in public.text,
           "forum must use a generated alias and show post bodies as text")
-    my_home = author.page("/personal")
+    my_home = author.page(HOME_DRAFT)
     check(my_home.link("Settings") == settings, "My Home is missing the alias settings tab")
     check(author.page(settings).attrs("html", **{"class": "manual-page"}), "personal settings should use the manual theme")
     check(not admin.page(BOARD).attrs("html", **{"class": "manual-page"}), "Hacker House board should keep its existing theme")
-    for markup in (my_home, author.page(my_home.link("Open private editor")),
-                   author.page(author.page(BOARD).link("Open shared-page editor"))):
-        check(markup.attrs("html", **{"class": "manual-page"}) and markup.attrs("iframe", **{"data-draft-frame": None}),
-              "personal and shared editing surfaces should have the manual theme and a draft preview")
-    for viewer, label_text in ((author, "Edit shared page"), (admin, "Review page proposals")):
+    check(my_home.attrs("html", **{"class": "manual-page"}) and my_home.attrs("iframe", **{"data-draft-frame": None}),
+          "personal editing should use the manual theme and a draft preview")
+    check(author.page(BOARD + "?view=draft").attrs("iframe", **{"data-draft-frame": None}), "community draft frame is missing")
+    forum_draft = author.page(author.page(forum).link("Preview draft"))
+    check(forum_draft.attrs("iframe", **{"data-draft-frame": None}) and forum_draft.link("View published page") == forum,
+          "forum should use the same draft and published flow")
+    for viewer, label_text in ((author, "Preview draft"), (admin, "Review page proposals")):
         markup = viewer.page(viewer.page(forum).link(label_text))
         check(markup.attrs("html", **{"class": "manual-page"}),
               "Forum's shared-page tools should use the manual theme")
@@ -833,20 +850,21 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     print("  sign-in and replay (admin first)", flush=True)
     login(admin, mailpit, admin_email)
     admin_board = admin.page(BOARD)
-    check(admin.page("/personal").link("Entry queue") == "/admin/entry", "root admin cannot find Entry queue in My Home")
+    check(admin.page(HOME_DRAFT).link("Entry queue") == "/admin/entry", "root admin cannot find Entry queue in My Home")
     for page in (landing, admin_board, admin.page("/"), admin.page("/personal/settings"), admin.page("/about")):
         check(not page.attrs("a", href="/admin/entry"), "Entry queue link appeared outside root admin My Home")
-    for panel in ("board-admin", "board-ai-settings"):
-        check(admin_board.attrs("dialog", id=panel) and not board.attrs("dialog", id=panel),
-              f"{panel} should only appear for the seeded admin {admin_email}")
-    check(admin_board.attrs("details", **{"class": "chat-dock", "open": None})
-          and not board.attrs("details", **{"class": "chat-dock"}), "signed-out visitors should get no board chat")
+    check(admin_board.attrs("dialog", id="board-admin") and not board.attrs("dialog", id="board-admin"),
+          f"the seeded admin {admin_email} should have the Admin panel")
+    admin_draft = admin.page(admin_board.link("Preview draft"))
+    check(admin_draft.attrs("dialog", id="board-ai-settings") and not admin_board.attrs("dialog", id="board-ai-settings")
+          and admin_draft.attrs("details", **{"class": "chat-dock", "open": None})
+          and not board.attrs("details", **{"class": "chat-dock"}), "board chat and AI settings should only appear in draft view")
     author_email = f"smoke-author-{run_id}@cave.test"
     print("  Enter form, membership gate and public profile", flush=True)
     enter_member(author, mailpit, admin, author_email, require_approval=require_approval, verify=True)
     enter_member(other, mailpit, admin, f"smoke-other-{run_id}@cave.test", require_approval=require_approval)
-    check(not author.page("/personal").attrs("a", href="/admin/entry"), "regular member can see Entry queue")
-    author_board = author.page(BOARD)
+    check(not author.page(HOME_DRAFT).attrs("a", href="/admin/entry"), "regular member can see Entry queue")
+    author_board = author.page(author.page(BOARD).link("Preview draft"))
     check(author_board.attrs("details", **{"class": "chat-dock", "open": None})
           and author_board.attrs("dialog", id="board-ai-settings") and not author_board.attrs("dialog", id="board-admin"),
           "members should get the board chat and AI settings, but not the Admin panel")

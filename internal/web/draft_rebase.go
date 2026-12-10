@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -42,12 +41,7 @@ func (a *app) rebaseDraft(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	surface, err := a.actionSurface(r, p, u)
-	if err != nil {
-		a.fail(w, r, u, err, pagePath(p))
-		return
-	}
-	back := chatPath(p, "", surface)
+	back := draftPath(p, "")
 	r.Body = http.MaxBytesReader(w, r.Body, 3*draft.MaxBytes+(64<<10))
 	if r.ParseForm() != nil {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid rebase form.", back)
@@ -58,7 +52,7 @@ func (a *app) rebaseDraft(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.fail(w, r, u, err, back)
 		return
 	}
-	back = chatPath(p, t.ID, surface)
+	back = draftPath(p, t.ID)
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
 	live := r.PostForm.Get("live_id")
 	if !revisionID(d.BaseID) || !revisionID(d.HeadID) || !revisionID(live) {
@@ -81,9 +75,6 @@ func (a *app) rebaseDraft(w http.ResponseWriter, r *http.Request, u store.User) 
 		return
 	}
 	v := rebaseView{Draft: d, Plan: plan, Action: "/pages/" + p.ID + "/draft/rebase", Back: back, ThreadID: t.ID}
-	if surface != fullEditor {
-		v.Action += "?from=" + url.QueryEscape(string(surface))
-	}
 	resolutions := make(map[string]draft.File, len(plan.Conflicts))
 	for i, c := range plan.Conflicts {
 		field := strconv.Itoa(i)

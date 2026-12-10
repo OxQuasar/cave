@@ -103,10 +103,10 @@ function stashDraft() {
 }
 
 function setTab(messages) {
-    aiPane.hidden = messages;
+    if (aiPane) aiPane.hidden = messages;
     dmPane.hidden = !messages;
-    aiTab.setAttribute("aria-pressed", String(!messages));
-    dmTab.setAttribute("aria-pressed", String(messages));
+    aiTab?.setAttribute("aria-pressed", String(!messages));
+    dmTab?.setAttribute("aria-pressed", String(messages));
     if (messages) {
         dock.open = true;
         void refresh(true);
@@ -212,9 +212,10 @@ async function refresh(report = false) {
     finally { polling = false; }
 }
 
-dock.querySelector(".chat-switch").hidden = false;
-aiTab.addEventListener("click", () => setTab(false));
-dmTab.addEventListener("click", () => setTab(true));
+if (aiTab) dock.querySelector(".chat-switch").hidden = false;
+else dmPane.hidden = false;
+aiTab?.addEventListener("click", () => setTab(false));
+dmTab?.addEventListener("click", () => setTab(true));
 back.addEventListener("click", showInbox);
 search.addEventListener("submit", async event => {
     event.preventDefault();
