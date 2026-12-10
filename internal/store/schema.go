@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36} {
 			version := i + 1
 			if version == pageBodySchemaVersion {
 				if err := migratePageBodies(ctx, tx); err != nil {
@@ -541,4 +541,13 @@ var schemaV35 = []string{
 			AND actor_id <> user_id AND deletion_id IS NULL AND (response IS NULL OR response IN ('accepted', 'declined'))))`,
 	`CREATE UNIQUE INDEX community_invites_pending ON notifications (user_id, community_id)
 		WHERE kind = 'community-invite' AND response IS NULL`,
+}
+
+var schemaV36 = []string{
+	`ALTER TABLE users ADD COLUMN password_hash bytea`,
+	// Old links granted a full session; they cannot carry over to either new purpose.
+	`DELETE FROM login_tokens`,
+	`ALTER TABLE login_tokens RENAME TO account_email_tokens`,
+	`ALTER TABLE account_email_tokens ADD COLUMN purpose text NOT NULL CHECK (purpose IN ('signup', 'reset'))`,
+	`CREATE INDEX account_email_tokens_expiry ON account_email_tokens (expires_at)`,
 }

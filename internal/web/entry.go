@@ -97,14 +97,26 @@ func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) 
 	intro := strings.TrimSpace(r.PostForm.Get("intro"))
 	shareEmail := r.PostForm.Get("share_email") == "yes"
 	lang := requestLanguage(r)
+	password := r.PostForm.Get("password")
+	var message string
 	if !validAlias(alias) || !validText(intro, 500) {
-		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: back, Next: next,
-			Message: lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。"),
-			Data:    entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail}})
+		message = lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。")
+	} else if !validNewPassword(password) {
+		message = passwordRule
+	}
+	if message != "" {
+		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: back, Next: next, Message: message,
+			Data: entryView{Alias: alias, Intro: intro, RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail}})
 		return
 	}
+	if !a.startPasswordWork(w, r, u, back) {
+		return
+	}
+	passwordHash := hashPassword(password)
+	<-passwordWork
+	session := requestSession(r)
 	err := a.store.SubmitEntry(r.Context(), u.ID, alias, intro, string(lang), store.EntryOptions{
-		RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail,
+		RequireApproval: a.config.RequireApproval, ShareEmail: shareEmail, PasswordHash: passwordHash, SessionHash: session.hash[:],
 	})
 	if err != nil && !errors.Is(err, store.ErrConflict) {
 		a.fail(w, r, u, err, back)
@@ -141,7 +153,9 @@ func (a *app) reviewEntry(w http.ResponseWriter, r *http.Request, u store.User) 
 	result := ""
 	switch action {
 	case "approve", "decline":
-		if err := a.store.DecideEntry(r.Context(), u.ID, id, action == "approve"); err != nil {
+		if err := a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
+			return a.store.DecideEntry(r.Context(), u.ID, id, action == "approve")
+		}); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				a.problem(w, r, http.StatusConflict, u, "This application is no longer pending.", rootPath)
 				return

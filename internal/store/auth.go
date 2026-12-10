@@ -141,73 +141,6 @@ func lockEmail(ctx context.Context, tx *sql.Tx, email string) error {
 	return err
 }
 
-func (s *Store) CreateLogin(ctx context.Context, email string, tokenHash []byte, expires time.Time) error {
-	email = normalizeEmail(email)
-	if email == "" || len(tokenHash) == 0 {
-		return ErrForbidden
-	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := lockEmail(ctx, tx, email); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO login_tokens (token_hash, email, expires_at)
-			SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = $2 AND suspended)`, tokenHash, email, expires.UTC())
-		return changed(result, err, ErrSuspended)
-	})
-}
-
-func (s *Store) ConsumeLogin(ctx context.Context, tokenHash, sessionHash, previousSessionHash []byte, now, sessionExpiry time.Time) (User, error) {
-	if len(sessionHash) == 0 || !sessionExpiry.After(now) {
-		return User{}, ErrForbidden
-	}
-	return transact(ctx, s.db, func(tx *sql.Tx) (User, error) {
-		var email string
-		if err := tx.QueryRowContext(ctx, `SELECT email FROM login_tokens WHERE token_hash = $1 AND expires_at > $2`, tokenHash, now.UTC()).Scan(&email); err != nil {
-			return User{}, lookupError(err)
-		}
-		// Take the email lock before deleting tokens, in the same order as suspension.
-		if err := lockEmail(ctx, tx, email); err != nil {
-			return User{}, err
-		}
-		result, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE token_hash = $1 AND email = $2 AND expires_at > GREATEST($3, clock_timestamp())`, tokenHash, email, now.UTC())
-		if err := changed(result, err, ErrNotFound); err != nil {
-			return User{}, err
-		}
-		var user User
-		var suspended bool
-		if err := tx.QueryRowContext(ctx, `
-			INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-			RETURNING id::text, email, alias, about_me, approved,
-				EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1), share_email, suspended`, email).
-			Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &user.ShareEmail, &suspended); err != nil {
-			return User{}, err
-		}
-		if suspended {
-			return User{}, ErrSuspended
-		}
-		// Configured roots can bootstrap only after verifying their own email.
-		if !user.Approved && user.RootAdmin {
-			err := tx.QueryRowContext(ctx, `UPDATE entry_applications SET status = 'approved',
-				reviewed_by = $1, reviewed_at = now() WHERE user_id = $1
-				RETURNING alias, CASE WHEN publish_intro THEN intro ELSE '' END`, user.ID).Scan(&user.Alias, &user.AboutMe)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return User{}, err
-			}
-			if err := admitMember(ctx, tx, user.ID, email, user.Alias, user.AboutMe); err != nil {
-				return User{}, err
-			}
-			user.Approved = true
-		}
-		if len(previousSessionHash) != 0 {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE session_hash = $1`, previousSessionHash); err != nil {
-				return User{}, err
-			}
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (session_hash, user_id, expires_at) VALUES ($1,$2,$3)`, sessionHash, user.ID, sessionExpiry.UTC())
-		return user, err
-	})
-}
-
 func ensurePersonalPage(ctx context.Context, tx *sql.Tx, userID string) error {
 	var pageID, liveID string
 	err := tx.QueryRowContext(ctx, `
@@ -236,14 +169,6 @@ func (s *Store) SessionUser(ctx context.Context, sessionHash []byte, now time.Ti
 		WHERE s.session_hash = $1 AND s.expires_at > $2 AND NOT u.suspended`, sessionHash, now.UTC()).
 		Scan(&user.ID, &user.Email, &user.Alias, &user.AboutMe, &user.Approved, &user.RootAdmin, &user.ShareEmail, &expiry)
 	return user, expiry.UTC(), lookupError(err)
-}
-
-// MemberLogin keeps first-time and pending sign-ins on a separate mail budget.
-func (s *Store) MemberLogin(ctx context.Context, email string) (bool, error) {
-	var member bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND approved)
-		OR EXISTS(SELECT 1 FROM root_admin_emails WHERE email = $1)`, normalizeEmail(email)).Scan(&member)
-	return member, err
 }
 
 func (s *Store) DeleteSession(ctx context.Context, sessionHash []byte) error {

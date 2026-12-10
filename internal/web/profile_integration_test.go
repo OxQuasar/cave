@@ -17,17 +17,13 @@ func TestDirectoryEmailPostgreSQL(t *testing.T) {
 	if err := st.SetRootAdmins(ctx, []string{rootEmail}); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
 	login := func(email string) (string, string) {
 		t.Helper()
 		token, hash, err := newToken()
-		if err == nil {
-			err = st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute))
-		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Hour))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +70,7 @@ func TestDirectoryEmailPostgreSQL(t *testing.T) {
 	if strings.Contains(get("/login", ""), `name="share_email"`) || !strings.Contains(get(entryPath, target), checked) {
 		t.Fatal("expected a prechecked box on Enter, not on the sign-in screen")
 	}
-	fields := url.Values{"alias": {"Target"}, "intro": {"Fixture intro"}, "share_email": {"yes"}}
+	fields := url.Values{"alias": {"Target"}, "intro": {"Fixture intro"}, "password": {fixturePassword}, "share_email": {"yes"}}
 	post(entryPath, target, fields, http.StatusSeeOther)
 	post(path, root, nil, http.StatusNotFound) // A pending applicant is not listed even when the box was checked.
 	post(path, target, nil, http.StatusForbidden)
@@ -97,7 +93,7 @@ func TestDirectoryEmailPostgreSQL(t *testing.T) {
 	if body := bad.Body.String(); !strings.Contains(body, `name="share_email"`) || strings.Contains(body, checked) {
 		t.Fatal("entry validation lost the unchecked choice")
 	}
-	post(entryPath, viewer, url.Values{"alias": {"Viewer"}, "intro": {"Fixture intro"}}, http.StatusSeeOther)
+	post(entryPath, viewer, url.Values{"alias": {"Viewer"}, "intro": {"Fixture intro"}, "password": {fixturePassword}}, http.StatusSeeOther)
 	if body := get(usersPath, root); !strings.Contains(body, `/members/`+viewerID) || strings.Contains(body, pathAttr+viewerPath) {
 		t.Fatal("opted-out member should be listed without a reveal control")
 	}

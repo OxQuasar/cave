@@ -9,7 +9,7 @@ import (
 var ErrSuspended = errors.New("Cave account suspended")
 
 // SetSuspended preserves the account, its data and grants. Resuming the account
-// never revives an old browser session, magic link or paired agent.
+// never revives an old browser session, account email link or paired agent.
 func (s *Store) SetSuspended(ctx context.Context, rootID, userID string, suspended bool) ([][]byte, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) ([][]byte, error) {
 		if err := checkRoot(ctx, tx, rootID); err != nil {
@@ -27,7 +27,7 @@ func (s *Store) SetSuspended(ctx context.Context, rootID, userID string, suspend
 		if err := changed(result, err, ErrForbidden); err != nil || !suspended {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE email = $1`, email); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM account_email_tokens WHERE email = $1`, email); err != nil {
 			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_connections WHERE user_id = $1`, userID); err != nil {

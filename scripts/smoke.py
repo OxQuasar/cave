@@ -23,7 +23,10 @@ from urllib.request import (
 
 BOARD = "/shared/hacker-house"
 CONFIRM = "/login/confirm"
-SUBJECT = "Sign in to Cave"
+SUBJECT = "Verify your Cave email"
+RESET_SUBJECT = "Reset your Cave password"
+RESET = "/forgot-password/reset"
+PASSWORD = "Fixture cave test passphrase"
 UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 TIMEOUT = 20
 
@@ -202,29 +205,37 @@ class Mailpit:
                           "Mailpit message does not match the requested ID and recipient")
                     links = [line.strip() for line in message.get("Text", "").splitlines()
                              if line.startswith(("http://", "https://"))]
-                    return one(links, "magic link in Mailpit message")
+                    return one(links, "account link in Mailpit message")
             time.sleep(0.25)
         raise SmokeFailure(f"no new Cave login email for {recipient}; check the Mailpit SMTP fixture")
 
 
-def login(app, mailpit, email, destination="/personal"):
-    old_ids = set(mailpit.ids(email))
-    app.post("/login", {"email": email}, 200)
-    path = app.local_path(mailpit.message_link(email, old_ids))
+def email_proof(app, mailpit, email, *, reset=False):
+    request, confirm, subject = ("/forgot-password", RESET, RESET_SUBJECT) if reset else ("/signup", CONFIRM, SUBJECT)
+    old_ids = set(mailpit.ids(email, subject))
+    app.post(request, {"email": email}, 200)
+    path = app.local_path(mailpit.message_link(email, old_ids, subject))
     url = urlsplit(path)
-    check(url.path == CONFIRM, "unexpected magic-link route")
-    confirm = app.page(path)
-    token = confirm.attr("input", "value", name="token", type="hidden")
-    check(token and parse_qs(url.query).get("token") == [token] and email in confirm.text,
+    check(url.path == confirm, "unexpected email link route")
+    markup = app.page(path)
+    token = markup.attr("input", "value", name="token", type="hidden")
+    check(token and parse_qs(url.query).get("token") == [token] and email in markup.text,
           "confirmation did not show the requested account and token")
     assert_login_redirect(app, "/personal")  # The GET alone must not sign in.
     form = {"token": token}
-    app.post(CONFIRM, form, 403, origin=False)
-    app.post(CONFIRM, form, location=destination)
-    # Replay in a clean browser so an existing session cannot mask a new one.
+    if reset:
+        form["password"] = PASSWORD
+    app.post(confirm, form, 403, origin=False)
+    app.post(confirm, form, location="/login?password=set" if reset else "/enter")
     replay = HTTP(app.origin, session=True)
-    replay.post(CONFIRM, form, 400)
+    replay.post(confirm, form, 400)
     assert_login_redirect(replay, "/personal")
+    if reset:
+        assert_login_redirect(app, "/personal")
+
+
+def login(app, email, destination="/personal"):
+    app.post("/login", {"email": email, "password": PASSWORD}, location=destination)
 
 
 def project_api(account):
@@ -291,7 +302,7 @@ def preview_bytes(preview, link, page_id, revision_id=None):
 HOME_DRAFT = "/personal?view=draft"
 
 
-def api_key_flow(guest, author, email, mailpit):
+def api_key_flow(guest, author, email):
     path = "/personal/openai-key"
     key = "sk-proj-fixture-not-a-live-key"
     settings = "/personal/ai-settings"
@@ -309,7 +320,7 @@ def api_key_flow(guest, author, email, mailpit):
     check(first and first != "default" and key not in active.text
           and "Provider: Your OpenAI API key" in active.text, "key selection missing or credential rendered")
     same_user = HTTP(author.origin, session=True)
-    login(same_user, mailpit, email)
+    login(same_user, email)
     check(same_user.page(HOME_DRAFT).attr("form", "data-ai-selection", action=run) == "default",
           "another login to the same account inherited the key")
     author.post(path, {"api_key": key + "-replacement"}, location=settings)
@@ -322,7 +333,7 @@ def api_key_flow(guest, author, email, mailpit):
     same_user.post(path, {"api_key": key}, location=settings)
     same_user.post("/logout", {}, location="/")
     assert_login_redirect(same_user, "/personal")
-    login(same_user, mailpit, email)
+    login(same_user, email)
     check(same_user.page(HOME_DRAFT).attr("form", "data-ai-selection", action=run) == "default",
           "key survived sign out and sign in")
 
@@ -404,7 +415,7 @@ def upload_image(app, preview, editor, action, title, *, check_invalid=False):
     return img
 
 
-def local_agent_flow(guest, author, other, preview, email, mailpit):
+def local_agent_flow(guest, author, other, preview, email):
     def call(client, route, payload, status=200, token=None):
         with client.open(route, status, payload=payload, token=token) as reply:
             if status == 200:
@@ -497,7 +508,7 @@ def local_agent_flow(guest, author, other, preview, email, mailpit):
     author.post("/logout", {}, location="/")
     assert_login_redirect(author, "/personal")
     check(call(guest, msg, first, token=token) == baseline, "sign-out revoked the agent pairing")
-    login(author, mailpit, email)
+    login(author, email)
     check("Connected until" in author.page("/personal/ai-settings").text, "pairing status missing after sign-in")
     call(author, "/personal/agent/disconnect", {}, 204)
     call(guest, msg, first, 401, token)
@@ -509,7 +520,7 @@ def assert_login_redirect(guest, path):
 
 
 def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
-    login(app, mailpit, email, destination="/enter")
+    email_proof(app, mailpit, email)
     if verify:
         with app.open("/personal", 303) as reply:
             check(reply.headers.get("Location") == "/enter", "new user reached My Home before approval")
@@ -518,7 +529,7 @@ def enter_member(app, mailpit, admin, email, *, require_approval, verify=False):
             pass
         check(not app.page("/forum").attrs("form", action="/forum/posts"), "applicant can only read Forum")
     intro = "Smoke entry check <b>plain text</b>."
-    fields = {"alias": "Smoke member", "intro": intro}
+    fields = {"alias": "Smoke member", "intro": intro, "password": PASSWORD}
     form = app.page("/enter")
     check(form.attrs("textarea", name="intro") and ">Enter</button>" in form.text, "missing Enter form")
     check(("A root admin will review" in form.text) == require_approval, "wrong review instructions")
@@ -861,7 +872,8 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     guest.get(BOARD + "/projects", 404)
 
     print("  sign-in and replay (admin first)", flush=True)
-    login(admin, mailpit, admin_email)
+    email_proof(admin, mailpit, admin_email, reset=True)
+    login(admin, admin_email)
     admin_board = admin.page(BOARD)
     check(admin.page(HOME_DRAFT).link("Entry queue") == "/admin/entry", "root admin cannot find Entry queue in My Home")
     for page in (landing, admin_board, admin.page("/"), admin.page("/personal/settings"), admin.page("/about")):
@@ -886,13 +898,13 @@ def smoke(app_url, preview_url, mailpit_url, admin_email, require_approval):
     print("  forum public reading, aliases, likes, comments, and admin moderation", flush=True)
     forum_flow(guest, admin, author, other, preview, label, author_email)
     print("  OpenAI key session isolation, replacement and removal (no upstream calls)", flush=True)
-    api_key_flow(guest, author, author_email, mailpit)
+    api_key_flow(guest, author, author_email)
     print("  project publish, edit, and moderation", flush=True)
     project_flow(guest, admin, author, other, preview, label)
     print("  personal page and chat privacy", flush=True)
     private_flow(guest, admin, author, other, preview, label)
     print("  local agent pairing, replay, manual Apply, conflicting edits, sign-out and revocation", flush=True)
-    local_agent_flow(guest, author, other, preview, author_email, mailpit)
+    local_agent_flow(guest, author, other, preview, author_email)
     print("  SSE edits, pinned review, exact publication, and stale approval", flush=True)
     proposal_flow(guest, admin, author, other, preview, live_url, label)
     print("PASS: Cave fixture smoke", flush=True)

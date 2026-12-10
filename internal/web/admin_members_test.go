@@ -41,16 +41,13 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 		return w
 	}
 	now := time.Now().UTC()
-	signIn := func(email string, link []byte) (string, store.User) {
+	signIn := func(email string) (string, store.User) {
 		t.Helper()
 		cookie, hash, err := newToken()
-		if err == nil {
-			err = st.CreateLogin(ctx, email, link, now.Add(time.Minute))
-		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		u, err := st.ConsumeLogin(ctx, link, hash, nil, now, now.Add(time.Hour))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,14 +60,14 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 			t.Fatalf("shared allowance: %+v, %v; want allowed=%v and default cap", got, err, want)
 		}
 	}
-	root, rootUser := signIn(rootEmail, []byte("root login"))
+	root, rootUser := signIn(rootEmail)
 	request(root, adminPath+"/shared-cap", url.Values{"cap": {"500000"}}, 303)
 	if body := request(root, adminPath, nil, 200).Body.String(); !strings.Contains(body, `name="enabled" value="yes" checked`) || strings.Contains(body, `/admin/members/`+rootUser.ID) {
 		t.Fatal("the checkbox should ship checked and root accounts should have no suspend control")
 	}
-	cookie, member := signIn(memberEmail, []byte("member login"))
+	cookie, member := signIn(memberEmail)
 	allow(member.ID, false) // Email verification is not admission.
-	if err := st.SubmitEntry(ctx, member.ID, "Fixture member", "Hi", "en", store.EntryOptions{RequireApproval: true}); err != nil {
+	if err := submitFixtureEntry(ctx, st, member.ID, "Fixture member", "Hi", "en", store.EntryOptions{RequireApproval: true}); err != nil {
 		t.Fatal(err)
 	}
 	allow(member.ID, false)
@@ -81,8 +78,8 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	request(cookie, adminPath+"/shared-auto-grant", url.Values{}, 403)
 	request(root, adminPath+"/shared-auto-grant", url.Values{}, 303)
 	allow(member.ID, true)
-	_, other := signIn(otherEmail, []byte("other login"))
-	if err := st.SubmitEntry(ctx, other.ID, "Later member", "Hi", "en", store.EntryOptions{}); err != nil {
+	_, other := signIn(otherEmail)
+	if err := submitFixtureEntry(ctx, st, other.ID, "Later member", "Hi", "en", store.EntryOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	allow(other.ID, false)
@@ -101,7 +98,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldLink := []byte("outstanding login link")
-	if err := st.CreateLogin(ctx, memberEmail, oldLink, now.Add(time.Minute)); err != nil {
+	if err := st.IssueEmailToken(ctx, memberEmail, store.EmailReset, oldLink, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	route := adminPath + "/members/" + member.ID
@@ -115,7 +112,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	if w := request(cookie, personalPath, nil, 303); w.Header().Get("Location") != "/login" {
 		t.Fatal("suspension did not revoke the browser session")
 	}
-	request("", "/login", url.Values{"email": {memberEmail}}, 200)
+	request("", forgotPath, url.Values{"email": {memberEmail}}, 200)
 	if sent != 0 {
 		t.Fatal("mailed a new login link to a suspended account")
 	}
@@ -128,22 +125,22 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	}
 	request(root, route, url.Values{"action": {"unsuspend"}}, 303)
 	request(cookie, personalPath, nil, 303) // The old browser cookie stays dead.
-	if _, err := st.ConsumeLogin(ctx, oldLink, []byte("new session"), nil, now, now.Add(time.Hour)); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("old magic link revived: %v", err)
+	if _, err := st.ResetPassword(ctx, oldLink, []byte(fixturePassword), now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("old reset link revived: %v", err)
 	}
 	if err := st.CheckAgent(ctx, agent); !errors.Is(err, store.ErrForbidden) {
 		t.Fatalf("old paired agent revived: %v", err)
 	}
 	allow(member.ID, true) // Original grant and data were preserved.
 	request(root, adminPath+"/shared/"+member.ID, url.Values{"action": {"revoke"}}, 303)
-	newCookie, _ := signIn(memberEmail, []byte("fresh login"))
+	newCookie, _ := signIn(memberEmail)
 	request(newCookie, personalPath, nil, 200)
 	allow(member.ID, false) // Sign-in must not silently re-grant access.
 	request(root, route, suspend, 303)
 	if err := st.SetRootAdmins(ctx, []string{memberEmail}); err != nil {
 		t.Fatal(err)
 	}
-	newRoot, verified := signIn(memberEmail, []byte("new root login"))
+	newRoot, verified := signIn(memberEmail)
 	if !verified.RootAdmin {
 		t.Fatal("server configuration did not recover the suspended member as root")
 	}

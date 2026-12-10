@@ -68,34 +68,70 @@
   <section class="entry-auth" aria-labelledby="entry-title">
     <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Sign in to Cave" "登录 Cave"}}</h1>
-    <p>{{.Lang.T "We’ll email you a one-time sign-in link. New members use the Enter form after verifying their email." "我们会向你的邮箱发送一次性登录链接。新成员验证邮箱后可填写加入申请。"}}</p>
+    {{if .Message}}<p role="status" class="notice">{{.Message}}</p>{{end}}
     <form class="entry-form" method="post" action="/login">
       {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
       <label for="entry-email">{{.Lang.T "Email address" "电子邮箱"}}</label>
-      <input id="entry-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
-      <button type="submit">{{.Lang.T "Send sign-in link" "发送登录链接"}}</button>
+      <input id="entry-email" type="email" name="email" maxlength="254" required autocomplete="username" value="{{with .Data}}{{.}}{{end}}" placeholder="you@example.com">
+      <label for="login-password">{{.Lang.T "Password" "密码"}}</label>
+      <input id="login-password" type="password" name="password" maxlength="512" required autocomplete="current-password">
+      <button type="submit">{{.Lang.T "Sign in" "登录"}}</button>
+    </form>
+    <p><a href="/signup{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Create an account" "创建账号"}}</a> · <a href="/forgot-password{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Forgot password?" "忘记密码？"}}</a></p>
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "emailRequest"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <a class="auth-back" href="/login{{with .Next}}?next={{.}}{{end}}"><span aria-hidden="true">← </span>{{.Lang.T "Back to sign in" "返回登录"}}</a>
+    <h1 id="entry-title">{{.Title}}</h1>
+    <p>{{if .Data.Reset}}{{.Lang.T "Enter your email address. We’ll send a link to set a password for your account." "输入邮箱地址。我们会向你发送设置密码的链接。"}}{{else}}{{.Lang.T "Verify your email first. Then choose an alias, write a short intro, and set a password on the Enter form." "请先验证邮箱，然后在加入表单中选择昵称、填写简介并设置密码。"}}{{end}}</p>
+    <form class="entry-form" method="post" action="{{.Data.Path}}">
+      {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <label for="request-email">{{.Lang.T "Email address" "电子邮箱"}}</label>
+      <input id="request-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
+      <button type="submit">{{if .Data.Reset}}{{.Lang.T "Send password reset link" "发送密码重置链接"}}{{else}}{{.Lang.T "Send verification link" "发送验证链接"}}{{end}}</button>
     </form>
   </section>
 {{template "foot" .}}{{end}}
 
 {{define "loginSent"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <a class="auth-back" href="/"><span aria-hidden="true">← </span>{{.Lang.T "Back to Cave" "返回 Cave 首页"}}</a>
     <h1 id="entry-title">{{.Lang.T "Check your inbox" "查看收件箱"}}</h1>
-    <p>{{.Lang.T "Open the email and confirm your sign-in. The link expires in 15 minutes." "打开邮件并确认登录。链接在 15 分钟内有效。"}}</p>
-    <a class="entry-followup" href="/login{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Use a different email" "使用其他邮箱"}}</a>
+    <p>{{.Lang.T "If this address is eligible, we’ll email a link that expires in 15 minutes. If it doesn’t arrive, check your spam folder or try again later." "如果此邮箱符合条件，我们会发送 15 分钟内有效的链接。如果没有收到，请检查垃圾邮件或稍后重试。"}}</p>
+    <a class="entry-followup" href="{{.Data.Path}}{{with .Next}}?next={{.}}{{end}}">{{.Lang.T "Use a different email" "使用其他邮箱"}}</a>
   </section>
 {{template "foot" .}}{{end}}
 
 {{define "confirmLogin"}}{{template "head" .}}
   <section class="entry-auth" aria-labelledby="entry-title">
-    <h1 id="entry-title">{{.Lang.T "Confirm sign-in" "确认登录"}}</h1>
-    <p>{{.Lang.T "Sign in as" "即将使用以下账号登录"}} <strong>{{.Data.Email}}</strong></p>
-    <p>{{.Lang.T "Continue only if you requested this link for your account." "如果登录链接是你本人申请的，请继续。"}}</p>
+    <h1 id="entry-title">{{.Lang.T "Verify email" "验证邮箱"}}</h1>
+    <p>{{.Lang.T "Continue to the application as" "使用此邮箱继续申请："}} <strong>{{.Data.Email}}</strong></p>
     <form class="entry-form" method="post" action="/login/confirm">
       {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
       <input type="hidden" name="token" value="{{.Data.Token}}">
-      <button type="submit">{{.Lang.T "Confirm sign-in" "确认登录"}}</button>
+      <button type="submit">{{.Lang.T "Verify email" "验证邮箱"}}</button>
+    </form>
+  </section>
+{{template "foot" .}}{{end}}
+
+{{define "newPasswordField"}}
+      <label for="new-password">{{.Lang.T "Password" "密码"}}</label>
+      <input id="new-password" type="password" name="password" autocomplete="new-password" minlength="15" maxlength="512" aria-describedby="password-hint" required>
+      <small id="password-hint">{{.Lang.T "Use at least 15 characters. A passphrase works well." "至少 15 个字符，可以使用便于记忆的长短语。"}}</small>
+{{end}}
+
+{{define "resetPassword"}}{{template "head" .}}
+  <section class="entry-auth" aria-labelledby="entry-title">
+    <h1 id="entry-title">{{.Lang.T "Set a new password" "设置新密码"}}</h1>
+    <p>{{.Lang.T "Set a password for" "为以下账号设置密码："}} <strong>{{.Data.Email}}</strong></p>
+    {{if .Message}}<p role="alert" class="notice">{{.Message}}</p>{{end}}
+    <form class="entry-form" method="post" action="/forgot-password/reset">
+      {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <input type="hidden" name="token" value="{{.Data.Token}}">
+      <input type="hidden" name="email" value="{{.Data.Email}}" autocomplete="username">
+      {{template "newPasswordField" .}}
+      <button type="submit">{{.Lang.T "Save password" "保存密码"}}</button>
     </form>
   </section>
 {{template "foot" .}}{{end}}

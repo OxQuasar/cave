@@ -81,17 +81,11 @@ func languageLinks(r *http.Request, v view) (string, string) {
 	query := r.URL.Query()
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		path = v.Back
-		if v.Screen == "loginSent" {
-			path = "/login/sent"
-		}
 		back, err := url.Parse(path)
 		if err != nil || back.Host != "" || back.Scheme != "" || !strings.HasPrefix(back.Path, "/") || strings.HasPrefix(back.Path, "//") || strings.ContainsAny(back.Path, "\\\r\n") {
 			back = &url.URL{Path: "/"}
 		}
 		path, query = back.EscapedPath(), back.Query()
-		if v.Screen == "loginSent" && v.Next != "" {
-			query.Set("next", v.Next)
-		}
 	}
 	query.Set("lang", "en")
 	en := path + "?" + query.Encode()
@@ -110,7 +104,10 @@ var chineseMessages = map[string]string{
 	"Root admin":            "站点管理",
 	"Notifications":         "通知",
 	"Review proposal":       "审核提案",
-	"Confirm sign-in":       "确认登录",
+	"Create an account":     "创建账号",
+	"Forgot password":       "忘记密码",
+	"Verify email":          "验证邮箱",
+	"Set a new password":    "设置新密码",
 	"Check your inbox":      "请查收邮件",
 	"Bad Request":           "请求有误",
 	"Unauthorized":          "需要登录",
@@ -136,26 +133,29 @@ var chineseMessages = map[string]string{
 	"This item does not exist or is not available to you.":                                                                             "此内容不存在，或你没有访问权限。",
 	"You do not have permission to do that.":                                                                                           "你没有执行此操作的权限。",
 	"This action no longer matches the current state, or there are no new changes. Reload and check the revision before trying again.": "页面状态已变更，或没有新的修改。请刷新并核对版本后重试。",
-	"Invalid entry form.":                                                         "加入表单无效，请重新填写。",
-	"This application is no longer pending.":                                      "此申请已处理。",
-	"Invalid sign-in form.":                                                       "登录表单无效，请重新填写。",
-	"Enter a valid email address.":                                                "请输入有效的邮箱地址。",
-	"Email sign-in is unavailable.":                                               "邮箱登录暂不可用。",
-	"Too many sign-in requests. Try again later.":                                 "登录请求过多，请稍后重试。",
-	"Cave could not send the sign-in email. Try again later.":                     "登录邮件发送失败，请稍后重试。",
-	"This sign-in link is invalid, expired, or already used. Request a new link.": "登录链接无效、已过期或已使用。请重新获取链接。",
-	"Invalid revision form.":                                                      "版本表单无效，请刷新后重试。",
-	"Select a valid base and draft revision.":                                     "请选择有效的基础版本和草稿版本。",
-	"Confirm that you want to discard the stale draft edits.":                     "请确认要舍弃过期草稿中的修改。",
-	"Invalid review form.":                                                        "审核表单无效，请刷新后重试。",
-	"Choose approve or reject.":                                                   "请选择批准或拒绝。",
-	"Choose a PNG, JPEG or GIF up to 2 MiB.":                                      "请选择不超过 2 MiB 的 PNG、JPEG 或 GIF 图片。",
-	"Reload the editor before uploading an image.":                                "请刷新编辑器后再上传图片。",
-	"Choose an image to upload.":                                                  "请选择要上传的图片。",
-	"The maximum image size is 2 MiB.":                                            "图片大小上限为 2 MiB。",
-	"Could not read the image.":                                                   "无法读取图片。",
-	"Choose a valid PNG, JPEG or GIF up to 16 megapixels.":                        "请选择不超过 1600 万像素的有效 PNG、JPEG 或 GIF 图片。",
-	"This draft already has the maximum of 20 images.":                            "此草稿已达到 20 张图片的上限。",
+	"Invalid entry form.":                         "加入表单无效，请重新填写。",
+	"This application is no longer pending.":      "此申请已处理。",
+	"Invalid sign-in form.":                       "登录表单无效，请重新填写。",
+	"Enter a valid email address.":                "请输入有效的邮箱地址。",
+	"Account email is unavailable.":               "账号邮件暂不可用。",
+	"Too many sign-in requests. Try again later.": "登录请求过多，请稍后重试。",
+	"This email link is invalid, expired, or already used. Request a new link.": "邮件链接无效、已过期或已使用。请重新获取链接。",
+	"Email or password is incorrect.":                                           "邮箱或密码不正确。",
+	"Password saved. Sign in with your new password.":                           "密码已保存，请使用新密码登录。",
+	"Sign-in is busy. Try again shortly.":                                       "登录服务繁忙，请稍后重试。",
+	passwordRule:                                                                "请使用至少 15 个字符的密码。",
+	"Invalid revision form.":                                                    "版本表单无效，请刷新后重试。",
+	"Select a valid base and draft revision.":                                   "请选择有效的基础版本和草稿版本。",
+	"Confirm that you want to discard the stale draft edits.":                   "请确认要舍弃过期草稿中的修改。",
+	"Invalid review form.":                                                      "审核表单无效，请刷新后重试。",
+	"Choose approve or reject.":                                                 "请选择批准或拒绝。",
+	"Choose a PNG, JPEG or GIF up to 2 MiB.":                                    "请选择不超过 2 MiB 的 PNG、JPEG 或 GIF 图片。",
+	"Reload the editor before uploading an image.":                              "请刷新编辑器后再上传图片。",
+	"Choose an image to upload.":                                                "请选择要上传的图片。",
+	"The maximum image size is 2 MiB.":                                          "图片大小上限为 2 MiB。",
+	"Could not read the image.":                                                 "无法读取图片。",
+	"Choose a valid PNG, JPEG or GIF up to 16 megapixels.":                      "请选择不超过 1600 万像素的有效 PNG、JPEG 或 GIF 图片。",
+	"This draft already has the maximum of 20 images.":                          "此草稿已达到 20 张图片的上限。",
 	"Enter an OpenAI API key from the API dashboard, not an organization admin key or a ChatGPT sign-in token.": "请输入来自 OpenAI API 控制台的普通 API 密钥。组织管理员密钥和 ChatGPT 登录令牌不适用于此处。",
 	"Enter an Anthropic API key from the Claude Console, not an admin key or a Claude sign-in token.":           "请输入来自 Claude Console 的 Anthropic API 密钥。管理员密钥和 Claude 登录令牌不适用于此处。",
 	"Enter an API key from the DeepSeek Platform.":                                                              "请输入在 DeepSeek 开放平台创建的 API 密钥。",

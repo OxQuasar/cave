@@ -24,11 +24,7 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +32,7 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	}
 	root, _ := login(rootEmail)
 	member, existing := login("existing@cave.test")
-	if err := st.SubmitEntry(ctx, existing.ID, "Existing", "Already a member", string(english), store.EntryOptions{}); err != nil {
+	if err := submitFixtureEntry(ctx, st, existing.ID, "Existing", "Already a member", string(english), store.EntryOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	_, applicant := login(applicantEmail)
@@ -44,13 +40,13 @@ func TestApprovalSurvivesMailFailure(t *testing.T) {
 	if _, err := st.PersonalPage(ctx, applicant.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("verified applicant should not own a page: %v", err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "新成员", "Hello Cave", string(chinese), store.EntryOptions{RequireApproval: true}); err != nil {
+	if err := submitFixtureEntry(ctx, st, applicant.ID, "新成员", "Hello Cave", string(chinese), store.EntryOptions{RequireApproval: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SubmitEntry(ctx, applicant.ID, "Duplicate", "Not another entry", string(english), store.EntryOptions{RequireApproval: true, ShareEmail: true}); !errors.Is(err, store.ErrConflict) {
+	if err := submitFixtureEntry(ctx, st, applicant.ID, "Duplicate", "Not another entry", string(english), store.EntryOptions{RequireApproval: true, ShareEmail: true}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate entry was not blocked: %v", err)
 	}
-	if err := st.SubmitEntry(ctx, other.ID, "Other", "Second pending request", string(english), store.EntryOptions{RequireApproval: true}); err != nil {
+	if err := submitFixtureEntry(ctx, st, other.ID, "Other", "Second pending request", string(english), store.EntryOptions{RequireApproval: true}); err != nil {
 		t.Fatal(err)
 	}
 	const origin = "https://cave.example"

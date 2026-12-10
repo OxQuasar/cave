@@ -102,30 +102,40 @@ func (s *Store) EntryStatus(ctx context.Context, userID string) (string, error) 
 type EntryOptions struct {
 	RequireApproval bool
 	ShareEmail      bool
+	PasswordHash    []byte
+	SessionHash     []byte
 }
 
-// SubmitEntry saves the application and the applicant's email preference in
-// one transaction. In open mode it also admits the member and creates their page.
+// SubmitEntry sets the password and saves the application together. In open
+// mode it also admits the member and creates their page.
 func (s *Store) SubmitEntry(ctx context.Context, userID, alias, intro, lang string, options EntryOptions) error {
+	if len(options.PasswordHash) == 0 || len(options.SessionHash) == 0 {
+		return ErrForbidden
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var email string
+		if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
+			return lookupError(err)
+		}
+		if err := lockEmail(ctx, tx, email); err != nil {
+			return err
+		}
 		status := "pending"
 		if !options.RequireApproval {
 			status = "approved"
-			if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
-				return lookupError(err)
-			}
-			if err := lockEmail(ctx, tx, email); err != nil {
-				return err
-			}
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO entry_applications (user_id, alias, intro, lang, status, publish_intro)
-			SELECT id, $2, $3, $4, $5, true FROM users WHERE id = $1 AND NOT approved FOR UPDATE
-			ON CONFLICT (user_id) DO NOTHING`, userID, alias, intro, lang, status)
+			SELECT u.id, $2, $3, $4, $5, true FROM users u JOIN sessions s ON s.user_id = u.id
+			WHERE u.id = $1 AND NOT u.approved AND NOT u.suspended AND u.password_hash IS NULL
+			AND s.session_hash = $6 AND s.expires_at > clock_timestamp() FOR UPDATE OF u, s
+			ON CONFLICT (user_id) DO NOTHING`, userID, alias, intro, lang, status, options.SessionHash)
 		if err := changed(result, err, ErrConflict); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET share_email = $2 WHERE id = $1`, userID, options.ShareEmail); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET share_email = $2, password_hash = $3 WHERE id = $1`, userID, options.ShareEmail, options.PasswordHash); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1 AND session_hash <> $2`, userID, options.SessionHash); err != nil {
 			return err
 		}
 		if !options.RequireApproval {

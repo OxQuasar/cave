@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,7 +55,52 @@ func openWebTestStore(t *testing.T) (context.Context, *store.Store) {
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return ctx, st
+	return context.WithValue(ctx, fixtureDBKey{}, db), st
+}
+
+type fixtureDBKey struct{}
+
+const fixturePassword = "A long fixture password"
+
+// Most integration tests exercise features after authentication; provision a
+// session directly through the store instead of repeating the HTTP auth flow.
+func openFixtureSession(ctx context.Context, st *store.Store, email string, sessionHash []byte, expires time.Time) (store.User, error) {
+	password, err := st.PasswordHash(ctx, email)
+	if err != nil {
+		return store.User{}, err
+	}
+	if len(password) != 0 {
+		return st.SignInPassword(ctx, email, password, sessionHash, nil, expires)
+	}
+	proof := []byte("test-proof:" + email)
+	now := time.Now().UTC()
+	recoverable, _, err := st.EmailFlowStatus(ctx, email, store.EmailReset)
+	if err != nil {
+		return store.User{}, err
+	}
+	if recoverable {
+		if err := st.IssueEmailToken(ctx, email, store.EmailReset, proof, expires); err != nil {
+			return store.User{}, err
+		}
+		password = []byte(fixturePassword)
+		if _, err := st.ResetPassword(ctx, proof, password, now); err != nil {
+			return store.User{}, err
+		}
+		return st.SignInPassword(ctx, email, password, sessionHash, nil, expires)
+	}
+	if err := st.IssueEmailToken(ctx, email, store.EmailSignup, proof, expires); err != nil {
+		return store.User{}, err
+	}
+	return st.VerifySignup(ctx, proof, sessionHash, nil, now, expires)
+}
+
+func submitFixtureEntry(ctx context.Context, st *store.Store, userID, alias, intro, lang string, options store.EntryOptions) error {
+	db := ctx.Value(fixtureDBKey{}).(*sql.DB)
+	if err := db.QueryRowContext(ctx, `SELECT session_hash FROM sessions WHERE user_id = $1 ORDER BY expires_at DESC LIMIT 1`, userID).Scan(&options.SessionHash); err != nil {
+		return err
+	}
+	options.PasswordHash = []byte(fixturePassword)
+	return st.SubmitEntry(ctx, userID, alias, intro, lang, options)
 }
 
 func TestOpenAIPostgreSQL(t *testing.T) {
@@ -63,16 +109,11 @@ func TestOpenAIPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
-	loginHash := []byte("fixture-login")
 	const email = "keytest@example.test"
 	if err := st.SetRootAdmins(ctx, []string{email}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateLogin(ctx, email, loginHash, now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	u, err := st.ConsumeLogin(ctx, loginHash, hash, nil, now, now.Add(time.Minute))
+	u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

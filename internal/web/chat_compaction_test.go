@@ -26,10 +26,7 @@ func TestFullCompactionPostgreSQL(t *testing.T) {
 	if err := st.SetRootAdmins(ctx, []string{owner}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateLogin(ctx, owner, []byte(owner), now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	u, err := st.ConsumeLogin(ctx, []byte(owner), hash, nil, now, now.Add(time.Minute))
+	u, err := openFixtureSession(ctx, st, owner, hash, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

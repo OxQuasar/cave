@@ -59,10 +59,10 @@ func TestSwitchLanguagePreservesPageState(t *testing.T) {
 		t.Fatalf("wrong language switch target %q", target)
 	}
 
-	r = httptest.NewRequest(http.MethodPost, "/login", nil)
-	_, target = languageLinks(r, view{Screen: "loginSent"})
-	if target != "/login/sent?lang=zh-CN" {
-		t.Fatalf("post-signin language switch target %q", target)
+	r = httptest.NewRequest(http.MethodPost, "/signup", nil)
+	_, target = languageLinks(r, view{Screen: "loginSent", Back: "/signup/sent?next=post"})
+	if target != "/signup/sent?lang=zh-CN&next=post" {
+		t.Fatalf("post-signup language switch target %q", target)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestChineseConfirmationAndInvalidLogin(t *testing.T) {
 	path := "/login/confirm?token=" + token + "&lang=zh-CN"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	if w.Code != http.StatusOK || w.Header().Get("Referrer-Policy") != "strict-origin" || !strings.Contains(w.Body.String(), "确认登录") || !strings.Contains(w.Body.String(), `name="token" value="`+token+`"`) {
+	if w.Code != http.StatusOK || w.Header().Get("Referrer-Policy") != "strict-origin" || !strings.Contains(w.Body.String(), "验证邮箱") || !strings.Contains(w.Body.String(), `name="token" value="`+token+`"`) {
 		t.Fatalf("language switch did not preserve the confirmation form; status %d", w.Code)
 	}
 

@@ -29,14 +29,11 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, now.Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SubmitEntry(ctx, u.ID, alias, "Public introduction", "en", store.EntryOptions{}); err != nil {
+		if err := submitFixtureEntry(ctx, st, u.ID, alias, "Public introduction", "en", store.EntryOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		return u.ID, token

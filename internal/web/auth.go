@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -162,10 +161,14 @@ func withLoginNext(path, next string) string {
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, r, http.StatusOK, "login", view{Title: "Sign in", Next: loginNext(r), User: u})
+	var message string
+	if r.URL.Query().Get("password") == "set" {
+		message = "Password saved. Sign in with your new password."
+	}
+	a.render(w, r, http.StatusOK, "login", view{Title: "Sign in", Next: loginNext(r), User: u, Message: message})
 }
 
-func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
+func (a *app) signIn(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !readForm(w, r) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid sign-in form.", "/login")
 		return
@@ -177,124 +180,89 @@ func (a *app) sendLogin(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.problem(w, r, http.StatusBadRequest, u, "Enter a valid email address.", back)
 		return
 	}
-	if a.config.Mailer == nil {
-		a.problem(w, r, http.StatusServiceUnavailable, u, "Email sign-in is unavailable.", back)
+	invalid := func() {
+		a.render(w, r, http.StatusUnauthorized, "login", view{Title: "Sign in", User: u, Next: next, Back: back,
+			Message: "Email or password is incorrect.", Data: email})
+	}
+	password := r.PostForm.Get("password")
+	if password == "" || len(password) > passwordMaxBytes {
+		invalid()
 		return
 	}
-	if a.secure {
-		member, err := a.store.MemberLogin(r.Context(), email)
-		if err != nil {
-			a.fail(w, r, u, err, back)
-			return
-		}
-		limit, cap := &a.entryLoginLimit, entryLoginDailyLimit
-		if member {
-			limit, cap = &a.loginLimit, loginDailyLimit
-		}
-		if wait := limit.reserve(email, time.Now(), cap); wait > 0 {
-			w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
-			a.problem(w, r, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", back)
-			return
-		}
+	if !a.startPasswordWork(w, r, u, back) {
+		return
 	}
-	secret, _, err := newToken()
-	token := secret + "." + tokenEncoding.EncodeToString([]byte(email))
-	if err == nil {
-		_, hash := loginTokenHash(token)
-		err = a.store.CreateLogin(r.Context(), email, hash, time.Now().UTC().Add(loginTTL))
+	if !a.passwordLimit.allow(email, time.Now().UTC()) {
+		<-passwordWork
+		a.problem(w, r, http.StatusTooManyRequests, u, "Too many sign-in requests. Try again later.", back)
+		return
 	}
-	if errors.Is(err, store.ErrSuspended) {
-		// Do not disclose an account's status based only on a submitted email.
-		a.loginSent(w, r, u)
+	hash, err := a.store.PasswordHash(r.Context(), email)
+	if err != nil {
+		<-passwordWork
+		a.fail(w, r, u, err, back)
+		return
+	}
+	valid := checkPassword(password, hash)
+	<-passwordWork
+	if !valid {
+		invalid()
+		return
+	}
+	now := time.Now().UTC()
+	token, err := a.replaceSession(r, now, func(hashNext, previous []byte) (store.User, error) {
+		return a.store.SignInPassword(r.Context(), email, hash, hashNext, previous, now.Add(sessionTTL))
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		invalid()
 		return
 	}
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
 	}
-	lang := requestLanguage(r)
-	query := url.Values{"token": {token}, "lang": {string(lang)}}
-	if next != "" {
-		query.Set("next", next)
-	}
-	link := a.origin + "/login/confirm?" + query.Encode()
-	subject := lang.T("Sign in to Cave", "登录 Cave")
-	instructions := lang.T("Open this link to confirm sign-in. It expires in 15 minutes and can be used once.", "请打开下方链接并确认登录。链接仅可使用一次，15 分钟内有效。")
-	if err := a.config.Mailer(email, subject, instructions+"\n\n"+link+"\n"); err != nil {
-		// Mailer errors may include the message or link; do not log them.
-		a.config.Log.Warn("Cave sign-in email could not be sent")
-		a.problem(w, r, http.StatusServiceUnavailable, u, "Cave could not send the sign-in email. Try again later.", back)
-		return
-	}
-	a.loginSent(w, r, u)
-}
-
-func (a *app) loginSent(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.render(w, r, http.StatusOK, "loginSent", view{Title: "Check your inbox", Next: loginNext(r), User: u})
-}
-
-func (a *app) confirmLogin(w http.ResponseWriter, r *http.Request, u store.User) {
-	token := r.URL.Query().Get("token")
-	email, hash := loginTokenHash(token)
-	if hash == nil {
-		a.invalidLogin(w, r, u)
-		return
-	}
-	// This GET does not consume the token (or create any session). Email link
-	// scanners may visit it before the recipient opens it. Strip the token from
-	// subsequent Referers without making the form POST's Origin opaque.
-	w.Header().Set("Referrer-Policy", "strict-origin")
-	a.render(w, r, http.StatusOK, "confirmLogin", view{Title: "Confirm sign-in", Next: loginNext(r), User: u, Data: loginConfirmation{Token: token, Email: email}})
-}
-
-func (a *app) consumeLogin(w http.ResponseWriter, r *http.Request, u store.User) {
-	if !readForm(w, r) {
-		a.invalidLogin(w, r, u)
-		return
-	}
-	_, hash := loginTokenHash(r.PostForm.Get("token"))
-	if hash == nil {
-		a.invalidLogin(w, r, u)
-		return
-	}
-	token, sessionHash, err := newToken()
-	now := time.Now().UTC()
-	var signedIn store.User
-	if err == nil {
-		signedIn, err = a.replaceSession(r.Context(), requestSession(r), hash, sessionHash, now)
-	}
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrSuspended) {
-		a.invalidLogin(w, r, u)
-		return
-	}
-	if err != nil {
-		a.fail(w, r, u, err, "/login")
-		return
-	}
-	http.SetCookie(w, a.sessionCookie(token, now))
-	if !signedIn.Approved {
+	a.passwordLimit.clear(email)
+	http.SetCookie(w, a.sessionCookie(token.value, now))
+	if !token.user.Approved {
 		http.Redirect(w, r, withLoginNext(entryPath, entryNext(r)), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, loginDestination(loginNext(r)), http.StatusSeeOther)
+	http.Redirect(w, r, loginDestination(next), http.StatusSeeOther)
 }
 
-func (a *app) invalidLogin(w http.ResponseWriter, r *http.Request, u store.User) {
-	a.problem(w, r, http.StatusBadRequest, u, "This sign-in link is invalid, expired, or already used. Request a new link.", loginPath(loginNext(r)))
+func (a *app) startPasswordWork(w http.ResponseWriter, r *http.Request, u store.User, back string) bool {
+	select {
+	case passwordWork <- struct{}{}:
+		return true
+	default:
+		w.Header().Set("Retry-After", "1")
+		a.problem(w, r, http.StatusServiceUnavailable, u, "Sign-in is busy. Try again shortly.", back)
+		return false
+	}
 }
 
-func (a *app) replaceSession(ctx context.Context, old sessionInfo, loginHash, newHash []byte, now time.Time) (store.User, error) {
+type signedSession struct {
+	value string
+	user  store.User
+}
+
+func (a *app) replaceSession(r *http.Request, now time.Time, save func(hash, previous []byte) (store.User, error)) (signedSession, error) {
+	value, hash, err := newToken()
+	if err != nil {
+		return signedSession{}, err
+	}
+	old := requestSession(r)
 	var previous []byte
-	if !old.expires.IsZero() {
+	if old.expires.After(now) {
 		previous = old.hash[:]
 	}
-	var user store.User
-	err := a.revokeSessionKey(old, func() error {
+	result := signedSession{value: value}
+	err = a.revokeSessionKey(old, func() error {
 		var err error
-		user, err = a.store.ConsumeLogin(ctx, loginHash, newHash, previous, now, now.Add(sessionTTL))
+		result.user, err = save(hash, previous)
 		return err
 	})
-	return user, err
+	return result, err
 }
 
 func (a *app) revokeSessionKey(s sessionInfo, revoke func() error) error {

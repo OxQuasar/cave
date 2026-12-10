@@ -40,6 +40,22 @@ func TestLoginLimit(t *testing.T) {
 	}
 }
 
+func TestPasswordLimitIsPerAddress(t *testing.T) {
+	var limit passwordLimiter
+	now := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+	for range 8 {
+		if !limit.allow("first@example.test", now) {
+			t.Fatal("premature limit")
+		}
+	}
+	if limit.allow("first@example.test", now) || !limit.allow("second@example.test", now) {
+		t.Fatal("incorrect limit or unrelated address blocked")
+	}
+	if !limit.allow("first@example.test", now.Add(10*time.Minute)) {
+		t.Fatal("limit did not expire")
+	}
+}
+
 func TestLimitedLoginKeepsLanguageAndDestination(t *testing.T) {
 	const origin = "https://sudocave.example"
 	const email = "first@example.test"
@@ -51,14 +67,13 @@ func TestLimitedLoginKeepsLanguageAndDestination(t *testing.T) {
 	if wait := a.entryLoginLimit.reserve(email, time.Now(), entryLoginDailyLimit); wait != 0 {
 		t.Fatalf("first request delayed by %v", wait)
 	}
-	r := httptest.NewRequest(http.MethodPost, origin+"/login", strings.NewReader("email=first%40example.test&next=post"))
+	r := httptest.NewRequest(http.MethodPost, origin+signupPath, strings.NewReader("email=first%40example.test&next=post"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Accept-Language", "zh-CN")
 	w := httptest.NewRecorder()
-	a.sendLogin(w, r, store.User{})
-	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" ||
-		w.Header().Get("Content-Language") != "zh-CN" || !strings.Contains(w.Body.String(), `href="/login?next=post"`) ||
-		!strings.Contains(w.Body.String(), "登录请求过多，请稍后重试。") {
-		t.Fatalf("rate-limited login lost retry, language, or destination: %d, %v", w.Code, w.Header())
+	a.sendEmailLink(w, r, store.User{}, emailLinkFlow{store.EmailSignup, signupPath, verifyPath, "Create an account"})
+	if w.Code != http.StatusOK || w.Header().Get("Content-Language") != "zh-CN" ||
+		!strings.Contains(w.Body.String(), `href="/signup?next=post"`) || !strings.Contains(w.Body.String(), "查看收件箱") {
+		t.Fatalf("rate-limited request lost the generic response, language, or destination: %d, %v", w.Code, w.Header())
 	}
 }

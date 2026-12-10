@@ -19,18 +19,14 @@ func TestCommunityAdminChangesPostgreSQL(t *testing.T) {
 	member := func(alias string) account {
 		t.Helper()
 		email := alias + "@cave.test"
-		login := []byte(email)
 		now := time.Now().UTC()
 		token, hash, err := newToken()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.CreateLogin(ctx, email, login, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, login, hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, now.Add(time.Minute))
 		if err == nil {
-			err = st.SubmitEntry(ctx, u.ID, alias, "Hello", "en", store.EntryOptions{})
+			err = submitFixtureEntry(ctx, st, u.ID, alias, "Hello", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

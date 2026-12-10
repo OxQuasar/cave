@@ -88,7 +88,11 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	login := func(email, next, target string) *http.Cookie {
 		t.Helper()
 		form := url.Values{"email": {email}, "next": {next}}
-		request("/login", nil, form, http.StatusOK)
+		path := signupPath
+		if email == adminMail {
+			path = forgotPath
+		}
+		request(path, nil, form, http.StatusOK)
 		u, err := url.Parse(mailLink)
 		if err != nil || u.Query().Get("token") == "" || u.Query().Get("next") != next {
 			t.Fatal("sign-in link did not carry the token and expected continuation")
@@ -96,7 +100,16 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 		if next != "" {
 			checkBody(request(u.RequestURI(), nil, nil, http.StatusOK), true, `name="next" value="`+next+`"`)
 		}
-		w := request("/login/confirm", nil, url.Values{"token": {u.Query().Get("token")}, "next": {next}}, http.StatusSeeOther)
+		proof := url.Values{"token": {u.Query().Get("token")}, "next": {next}}
+		if path == forgotPath {
+			proof.Set("password", fixturePassword)
+			request(resetPath, nil, proof, http.StatusSeeOther)
+			form.Set("password", fixturePassword)
+			w := request("/login", nil, form, http.StatusSeeOther)
+			redirect(w, target)
+			return w.Result().Cookies()[0]
+		}
+		w := request(verifyPath, nil, proof, http.StatusSeeOther)
 		redirect(w, target)
 		return w.Result().Cookies()[0]
 	}
@@ -119,7 +132,7 @@ func TestCommunityMembershipPostgreSQL(t *testing.T) {
 	member := login(otherMail, next, entry)
 	change(member, "join", http.StatusForbidden)
 	checkBody(request(entry, member, nil, http.StatusOK), true, `name="next" value="`+next+`"`)
-	redirect(request(entryPath, member, url.Values{"alias": {"Roster Visitor"}, "intro": {"<b>Public intro</b>"}, "next": {next}}, http.StatusSeeOther), join)
+	redirect(request(entryPath, member, url.Values{"alias": {"Roster Visitor"}, "intro": {"<b>Public intro</b>"}, "password": {fixturePassword}, "next": {next}}, http.StatusSeeOther), join)
 	redirect(request(join, member, nil, http.StatusSeeOther), anchor)
 	checkBody(request(roster, member, nil, http.StatusOK), true, `name="action" value="join"`)
 	checkBody(request(roster, nil, nil, http.StatusOK), false, "Roster Visitor")

@@ -147,7 +147,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 		{"about", view{Lang: chinese, User: user}, []string{`CAVE(1)`, `支持与滥用举报`, `请在 Cave 私信`, `href="/members/3e8e9750-abbf-4910-be02-0c5f5ffb3ff3">Kai</a>`}},
 		{"newCommunity", view{User: user, Data: communityForm{Name: `<img src=x onerror=alert(1)>`}}, []string{`CAVE(1)`, `href="/static/entry.css"`, `method="post" action="/directory/new"`, `name="about"`, `value="&lt;img`}},
 		{"login", view{Screen: "login", Next: "agent"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `method="post" action="/login"`, `name="next" value="agent"`, `type="email" name="email"`}},
-		{"loginSent", view{Screen: "loginSent", Lang: chinese}, []string{`CAVE(1)`, `查看收件箱`, `class="entry-followup" href="/login"`}},
+		{"loginSent", view{Screen: "loginSent", Lang: chinese, Data: emailLinkFlow{path: signupPath}}, []string{`CAVE(1)`, `查看收件箱`, `class="entry-followup" href="/signup"`}},
 		{"confirmLogin", view{Screen: "confirmLogin", Data: loginConfirmation{}}, []string{`CAVE(1)`, `method="post" action="/login/confirm"`, `type="hidden" name="token"`}},
 		{"problem", view{Title: "Not Found"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Not Found`}},
 		{"agentGuide", view{Title: "Agent API guide"}, []string{`CAVE(1)`, `href="/static/entry.css"`, `Connect your agent`}},

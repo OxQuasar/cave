@@ -29,17 +29,12 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		login := []byte(email)
-		if err := st.CreateLogin(ctx, email, login, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, login, hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !u.Approved && approve {
-			if err := st.SubmitEntry(ctx, u.ID, "Pairing fixture", "Fixture", "en", store.EntryOptions{}); err != nil {
+			if err := submitFixtureEntry(ctx, st, u.ID, "Pairing fixture", "Fixture", "en", store.EntryOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		}

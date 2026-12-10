@@ -59,11 +59,7 @@ func TestRememberedCredentialsPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		if err := st.CreateLogin(ctx, email, hash, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, hash, hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}

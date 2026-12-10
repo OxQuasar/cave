@@ -21,16 +21,11 @@ func TestDirectMessagesPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		loginHash := []byte(email)
-		if err := st.CreateLogin(ctx, email, loginHash, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, loginHash, hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SubmitEntry(ctx, u.ID, alias, "Fixture only", "en", store.EntryOptions{RequireApproval: !approve}); err != nil {
+		if err := submitFixtureEntry(ctx, st, u.ID, alias, "Fixture only", "en", store.EntryOptions{RequireApproval: !approve}); err != nil {
 			t.Fatal(err)
 		}
 		return member{u.ID, cookie}

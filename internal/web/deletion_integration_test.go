@@ -27,13 +27,9 @@ func TestCommunityDeletionPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		if err := st.CreateLogin(ctx, email, []byte(email), now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, []byte(email), hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err == nil {
-			err = st.SubmitEntry(ctx, u.ID, strings.Split(email, "@")[0], "Here to build", "en", store.EntryOptions{})
+			err = submitFixtureEntry(ctx, st, u.ID, strings.Split(email, "@")[0], "Here to build", "en", store.EntryOptions{})
 		}
 		if err != nil {
 			t.Fatal(err)

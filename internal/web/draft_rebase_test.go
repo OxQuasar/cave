@@ -31,17 +31,12 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UTC()
-		loginHash := []byte(email)
-		if err := st.CreateLogin(ctx, email, loginHash, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		u, err := st.ConsumeLogin(ctx, loginHash, hash, nil, now, now.Add(time.Minute))
+		u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !u.Approved {
-			if err := st.SubmitEntry(ctx, u.ID, "Merge tester", "Fixture", "en", store.EntryOptions{}); err != nil {
+			if err := submitFixtureEntry(ctx, st, u.ID, "Merge tester", "Fixture", "en", store.EntryOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		}

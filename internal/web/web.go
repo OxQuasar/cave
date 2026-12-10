@@ -65,6 +65,7 @@ type app struct {
 	keyChanges           sync.Mutex // Orders key saves against session revocation.
 	loginLimit           loginLimiter
 	entryLoginLimit      loginLimiter
+	passwordLimit        passwordLimiter
 }
 
 type view struct {
@@ -118,12 +119,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /help/agent", a.route(false, func(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.render(w, r, http.StatusOK, "agentGuide", view{Title: requestLanguage(r).T("Agent API guide", "Agent API 指南"), User: u})
 	}))
-	mux.HandleFunc("GET /login", a.route(false, a.login))
-	mux.HandleFunc("GET /login/sent", a.route(false, a.loginSent))
-	mux.HandleFunc("POST /login", a.route(false, a.sendLogin))
-	mux.HandleFunc("GET /login/confirm", a.route(false, a.confirmLogin))
-	mux.HandleFunc("POST /login/confirm", a.route(false, a.consumeLogin))
-	mux.HandleFunc("POST /logout", a.sessionRoute(a.logout))
+	a.registerAuth(mux)
 	a.registerEntry(mux)
 	a.registerAdmin(mux)
 	a.registerDeletions(mux)
