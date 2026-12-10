@@ -98,7 +98,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// Chat uses each member's own credential. "fake" adds a canned demo
 	// provider for members without one; it is not a real model.
 	aiProfile := env("CAVE_AI_PROVIDER", "off")
-	chat := chatrun.Service{Store: st, PreviewLink: pv.Link, Log: log}
+	chat := chatrun.Service{Store: st, Runs: new(chatrun.Runs), Lifetime: ctx, PreviewLink: pv.Link, Log: log}
 	if key := strings.TrimSpace(os.Getenv("CAVE_BRAVE_SEARCH_KEY")); key != "" {
 		chat.WebSearch = func(ctx context.Context, query string) ([]ai.WebResult, error) {
 			return ai.SearchWeb(ctx, key, query)
@@ -116,7 +116,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
-		PreviewLink: pv.Link, CandidateLink: pv.CandidateLink, Chat: chat.ServeRun, DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes",
+		PreviewLink: pv.Link, CandidateLink: pv.CandidateLink, Chat: chat.ServeRun, ChatReplay: chat.Runs.ServeReplay,
+		DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes",
 		WebSearchEnabled: chat.WebSearch != nil, RememberedKeys: rememberedKeys})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")

@@ -30,7 +30,9 @@ var guidance string
 var projectContext = "<project_context>\n<file path=\"guidance.md\">\n" + guidance + "\n</file>\n</project_context>"
 
 type Service struct {
-	Store *store.Store
+	Store    *store.Store
+	Runs     *Runs
+	Lifetime context.Context // Cancelled on app shutdown; nil uses a background context.
 	// Default serves members without their own credential; nil turns it off.
 	Default     ai.Provider
 	PreviewLink func(pageID, revisionID string) string
@@ -61,35 +63,80 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		provider, source = s.Default, "demo"
 	}
 	if provider == nil {
+		w.Header().Set("X-Cave-Run-Rejected", "1")
 		http.Error(w, "No AI provider is configured for this chat.", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), runTimeout)
-	defer cancel()
-	release, err := s.Store.HoldThread(ctx, t.ID, u.ID)
-	if err != nil {
-		s.preflightError(w, "lock thread", err)
-		return
-	}
-	defer release()
 	focus, manual := compactCommand(prompt)
 	if manual && (query != "" || screenshot != nil) {
 		http.Error(w, "Send /fullcompact without search or a screenshot.", http.StatusBadRequest)
 		return
 	}
+	id := r.Header.Get("X-Cave-Run-ID")
+	resumable := id != "" && s.Runs != nil
+	parent := r.Context()
+	if resumable {
+		// The run and its lock survive the viewer's connection, but not app shutdown.
+		parent = s.Lifetime
+		if parent == nil {
+			parent = context.Background()
+		}
+	}
+	work, cancelWork := context.WithTimeout(parent, runTimeout)
+	release, err := s.Store.HoldThread(work, t.ID, u.ID)
+	if err != nil {
+		cancelWork()
+		s.preflightError(w, "lock thread", err)
+		return
+	}
+	if !resumable {
+		defer cancelWork()
+		defer release()
+		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, &httpStream{w: w})
+		return
+	}
+	replay, status := s.Runs.begin(id, t, u)
+	if status != 0 {
+		release()
+		cancelWork()
+		w.Header().Set("X-Cave-Run-Rejected", "1")
+		http.Error(w, "This chat run could not be started.", status)
+		return
+	}
+	go func() {
+		defer cancelWork()
+		defer s.Runs.finish(id, replay)
+		defer release()
+		defer func() {
+			if recover() != nil {
+				s.logger().Error("chat run panicked", "thread", t.ID)
+			}
+		}()
+		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, replay)
+	}()
+	replay.watch(w, r.Context(), 0)
+}
+
+func (s Service) run(ctx context.Context, u store.User, t store.Thread, provider ai.Provider, source string, own bool,
+	prompt, query string, screenshot *ai.Screenshot, focus string, manual bool, stream eventStream) {
+	preflight := func(step string, err error) {
+		if direct, ok := stream.(*httpStream); ok && !direct.started {
+			s.preflightError(direct.w, step, err)
+			return
+		}
+		s.logger().Warn("chat could not start", "step", step, "kind", fmt.Sprintf("%T", err))
+		_ = stream.send("error", map[string]string{"message": runError(err)})
+	}
 	state, err := s.Store.ChatContext(ctx, t.ID, u.ID)
 	if err != nil {
-		s.preflightError(w, "load chat context", err)
+		preflight("load chat context", err)
 		return
 	}
 	history, more, err := s.Store.ContextMessages(ctx, t.ID, state.SummarizedThrough, ai.MaxContextMessages, ai.MaxContextBytes-chatHeadroom)
 	if err != nil {
-		s.preflightError(w, "load live chat history", err)
+		preflight("load live chat history", err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("X-Accel-Buffering", "no")
-	stream := eventStream{w: w, controller: http.NewResponseController(w)}
 	var cumNew int64
 	metered := meter{Provider: provider, record: func(usage ai.Usage) error {
 		// Usage.Input includes both cache reads and cache writes; only reads
@@ -97,10 +144,9 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		cumNew += max(0, usage.Input-usage.CacheRead)
 		return s.recordUsage(ctx, stream, t, u.ID, source, usage, cumNew)
 	}}
-	compacted := false
 	if manual || more || shouldCompact(state, modelHistory(state, history, prompt)) {
 		if len(history) > 0 {
-			if err := stream.compaction("start"); err != nil {
+			if err := sendCompaction(stream, "start"); err != nil {
 				return
 			}
 			state, err = s.compactHistory(ctx, t, u, state, history, more, focus, metered)
@@ -115,26 +161,18 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 				_ = stream.send("error", map[string]string{"message": message})
 				return
 			}
-			history, compacted = nil, true
-			if err := stream.compaction("done"); err != nil {
+			history = nil
+			if err := sendCompaction(stream, "done"); err != nil {
 				return
 			}
 		} else if manual {
-			if err := stream.compaction("empty"); err != nil {
+			if err := sendCompaction(stream, "empty"); err != nil {
 				return
 			}
 		}
 		if manual {
 			_ = stream.send("done", struct{}{})
 			return
-		}
-	}
-	preflight := func(step string, err error) {
-		if compacted {
-			s.logger().Warn("chat could not start after compaction", "step", step, "kind", fmt.Sprintf("%T", err))
-			_ = stream.send("error", map[string]string{"message": "Chat could not start. Try again."})
-		} else {
-			s.preflightError(w, step, err)
 		}
 	}
 	d, err := s.Store.GetDraft(ctx, t.PageID, u.ID)
@@ -243,12 +281,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		if err != nil {
 			text += "\n\n[Run interrupted.]"
 		}
-		// Persist delivered text while the thread lock is still held, including
-		// text from a run that stopped after a tool or provider error.
 		err = errors.Join(err, s.Store.AppendMessage(ctx, t.ID, "assistant", strings.ReplaceAll(text, "\x00", "\uFFFD")))
 	}
+	err = errors.Join(err, ctx.Err())
 	if err != nil {
-		if r.Context().Err() == nil {
+		if !errors.Is(ctx.Err(), context.Canceled) {
 			message := runError(err)
 			if own {
 				message = credentialRunError(err)
@@ -338,6 +375,7 @@ func (s Service) logger() *slog.Logger {
 }
 
 func (s Service) preflightError(w http.ResponseWriter, step string, err error) {
+	w.Header().Set("X-Cave-Run-Rejected", "1")
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, runError(err), http.StatusConflict)
@@ -385,22 +423,33 @@ func credentialRunError(err error) string {
 	return runError(err)
 }
 
-type eventStream struct {
-	w          http.ResponseWriter
-	controller *http.ResponseController
+type eventStream interface {
+	send(name string, body any) error
 }
 
-func (s eventStream) compaction(state string) error {
+func sendCompaction(s eventStream, state string) error {
 	return s.send("compaction", map[string]string{"state": state})
 }
 
-func (s eventStream) send(name string, body any) error {
+func setStreamHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("X-Accel-Buffering", "no")
+}
+
+type httpStream struct {
+	w       http.ResponseWriter
+	started bool
+}
+
+func (s *httpStream) send(name string, body any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
+	setStreamHeaders(s.w)
+	s.started = true
 	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, payload); err != nil {
 		return err
 	}
-	return s.controller.Flush()
+	return http.NewResponseController(s.w).Flush()
 }

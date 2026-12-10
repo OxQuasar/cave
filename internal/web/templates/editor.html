@@ -89,6 +89,10 @@
         </div>
         <div class="chat-controls">
           <p x-cloak x-show="error" class="warning" role="alert"><span x-text="error"></span> <a x-show="signInRequired" href="/login" target="_blank" rel="noopener">{{$.Lang.T "Sign in to Cave" "登录 Cave"}}</a></p>
+          <div class="actions" x-cloak x-show="showRecovery">
+            <button type="button" class="secondary" x-show="reconnectAvailable" @click="reconnect">{{$.Lang.T "Reconnect" "重新连接"}}</button>
+            <button type="button" class="secondary" x-show="continueAvailable" @click="continueDraft">{{$.Lang.T "Continue from current draft" "从当前草稿继续"}}</button>
+          </div>
           <div class="chat-activity">
             <span class="chat-working" x-cloak x-show="busy" aria-hidden="true"><i></i><i></i><i></i></span>
             <span role="status" x-text="activityLine">{{$.Lang.T "Idle" "空闲"}}</span>

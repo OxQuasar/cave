@@ -43,15 +43,16 @@ function isWebSource(source) {
 }
 
 // The fetch response uses SSE framing, but EventSource cannot send POST bodies.
-async function* readEvents(body) {
+async function* readEvents(body, onChunk) {
     const reader = body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "", event = "";
+    let buffer = "", event = "", id = "";
     let data = [], dataSize = 0;
     const limit = 1 << 20;
     try {
         while (true) {
             const { value, done } = await reader.read();
             if (done && !buffer.endsWith("\r")) return;
+            if (!done) onChunk();
             buffer += done ? "\n" : value; // Resolve a final standalone CR.
             let start = 0;
             while (true) {
@@ -64,8 +65,8 @@ async function* readEvents(body) {
                 const line = buffer.slice(start, stop);
                 start = stop + (buffer[stop] === "\r" && buffer[stop + 1] === "\n" ? 2 : 1);
                 if (!line) {
-                    if (data.length) yield [event, data.join("\n")];
-                    event = "";
+                    if (data.length) yield [event, data.join("\n"), id];
+                    event = id = "";
                     data = [];
                     dataSize = 0;
                 } else {
@@ -74,6 +75,7 @@ async function* readEvents(body) {
                     let value = colon === -1 ? "" : line.slice(colon + 1);
                     if (value[0] === " ") value = value.slice(1);
                     if (name === "event") event = value;
+                    if (name === "id") id = value;
                     if (name === "data") {
                         dataSize += value.length + 1;
                         if (dataSize > limit) throw new Error(uiText("Chat response exceeded the stream limit.", "对话回复超过了大小限制。"));
@@ -91,6 +93,10 @@ async function* readEvents(body) {
 }
 
 const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const reconnectDelays = [1000, 2000, 4000, 8000, 15000];
+const streamIdleTimeout = 30000;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+class ChatFailure extends Error {}
 
 function tokenCount(n) {
     return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n / 1e3).toFixed(1) + "K";
@@ -117,10 +123,11 @@ async function screenshotAttachment(file) {
 
 function editor() {
     let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
-    let personalPublished, scrollFrame = 0;
+    let personalPublished, pendingRun, controller, disposed = false, scrollFrame = 0;
     const encoder = new TextEncoder();
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
+        reconnectAvailable: false, continueAvailable: false, reconnecting: false,
         threadID: "", loadingChat: false, chatError: "",
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
         base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
@@ -156,7 +163,8 @@ function editor() {
             this.transcriptBytes = count(panel?.dataset.transcriptBytes);
             transcript = panel?.querySelector("[data-chat-transcript]");
         },
-        get chatLocked() { return this.busy || this.loadingChat; },
+        get chatLocked() { return this.busy || this.loadingChat || this.reconnectAvailable; },
+        get showRecovery() { return this.reconnectAvailable || this.continueAvailable; },
         openChat(event) {
             const link = event.target.closest("[data-chat-open]");
             if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -204,6 +212,7 @@ function editor() {
                 this.messages = [];
                 this.error = "";
                 this.signInRequired = false;
+                this.continueAvailable = false;
                 this.activity = "";
                 this.activityPending = false;
                 this.sources = [];
@@ -262,10 +271,12 @@ function editor() {
             if (!event.repeat && !this.chatLocked && !button.disabled) form.requestSubmit(button);
         },
         destroy() {
+            disposed = true;
+            controller?.abort();
             agentStream?.close();
         },
         watchAgent() {
-            if (!agentEvents) return;
+            if (!agentEvents || typeof EventSource === "undefined") return;
             agentStream = new EventSource(agentEvents + "?after=" + encodeURIComponent(agentCursor));
             agentStream.addEventListener("agent", event => {
                 if (event.target !== agentStream) return;
@@ -351,6 +362,7 @@ function editor() {
                 `${chat} · 上次调用缓存 ${cached} · 本轮累计未缓存 ${cumNew}`);
         },
         get activityLine() {
+            if (this.reconnecting) return uiText("Reconnecting…", "正在重新连接…");
             return this.activity || (this.busy ? uiText("Thinking…", "思考中…") : uiText("Idle", "空闲"));
         },
         get cannotUndo() { return this.stale || !this.canUndo; },
@@ -434,36 +446,153 @@ function editor() {
             this.error = "";
             this.signInRequired = false;
             this.prompt = "";
-            const replyIndex = this.messages.length + 1;
-            let started = false;
+            this.continueAvailable = false;
+            const id = crypto.randomUUID();
+            const resumeURL = `/threads/${encodeURIComponent(this.threadID)}/runs/${id}`;
+            const run = {prompt, form, resumeURL, after: 0, replyIndex: this.messages.length + 1, started: false, compacted: false};
+            pendingRun = run;
             try {
-                const screenshotInput = form.querySelector("[data-chat-screenshot]");
-                const screenshot = await screenshotAttachment(screenshotInput?.files[0]);
-                const response = await fetch(form.action, {
-                    method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
+                const screenshot = await screenshotAttachment(form.querySelector("[data-chat-screenshot]")?.files[0]).catch(err => {
+                    throw new ChatFailure(err.message);
+                });
+                await this.followRun(run, form.action, {
+                    method: "POST",
                     headers: {
-                        "Content-Type": "application/json", Accept: "text/event-stream",
+                        "Content-Type": "application/json",
                         "X-Cave-AI-Selection": form.dataset.aiSelection,
+                        "X-Cave-Run-ID": id,
                     },
                     body: JSON.stringify({ prompt, web_query: webQuery || undefined, screenshot }),
                 });
-                if (response.status === 401) {
+            } catch (err) {
+                this.chatFailure(run, err);
+            } finally {
+                this.finishFollowing();
+            }
+        },
+        async reconnect() {
+            if (!this.reconnectAvailable || this.busy || !pendingRun) return;
+            const run = pendingRun;
+            this.busy = true;
+            this.reconnectAvailable = false;
+            this.reconnecting = true;
+            agentStream?.close();
+            agentStream = null;
+            this.error = "";
+            try {
+                await this.followRun(run);
+            } catch (err) {
+                this.chatFailure(run, err);
+            } finally {
+                this.finishFollowing();
+            }
+        },
+        continueDraft() {
+            if (!this.continueAvailable || this.chatLocked) return;
+            this.prompt ||= uiText("Continue my previous request from the current draft. Check what is already done before making more changes.", "请从当前草稿继续完成我上一条请求。请先检查已经完成的内容，再继续修改。");
+            this.$root.querySelector(".chat-compose textarea")?.focus();
+        },
+        finishFollowing() {
+            this.busy = false;
+            this.reconnecting = false;
+            if (!disposed && !agentStream) this.watchAgent();
+        },
+        chatFailure(run, err) {
+            if (disposed) return;
+            this.reconnectAvailable = !(err instanceof ChatFailure);
+            if (this.reconnectAvailable) {
+                this.error = uiText("Couldn’t reconnect. Your AI run may still be working.", "未能重新连接。AI 任务可能仍在运行。");
+            } else {
+                pendingRun = null;
+                if (!run.started && !err.unknown) this.prompt ||= run.prompt;
+                if (err.unknown) {
+                    // Reconcile the saved transcript instead of assuming the POST never ran.
+                    this.busy = false;
+                    this.loadChat(this.$root.querySelector("[data-chat-panel]")?.dataset.chatPanelUrl, "GET", false).then(() => {
+                        this.error = err.message;
+                        this.continueAvailable = run.started;
+                    });
+                } else {
+                    const translated = chatErrorsZh.get(err.message);
+                    this.error = translated ? uiText(err.message, translated) : err.message;
+                    this.continueAvailable = run.started && err.continuable;
+                }
+            }
+            this.activity = uiText("Stopped", "已停止");
+        },
+        async followRun(run, path, options) {
+            if (path) {
+                try {
+                    await this.readRun(run, path, options);
+                    pendingRun = null;
+                    return;
+                } catch (err) {
+                    if (err instanceof ChatFailure || disposed) throw err;
+                }
+            }
+            this.reconnecting = true;
+            // The only requests retried are read-only GETs for the same run.
+            let failure;
+            for (const delay of path ? reconnectDelays : [0, ...reconnectDelays]) {
+                if (delay) await pause(delay);
+                if (disposed) return;
+                try {
+                    await this.readRun(run, `${run.resumeURL}?after=${run.after}`);
+                    pendingRun = null;
+                    return;
+                } catch (err) {
+                    if (err instanceof ChatFailure && !err.unknown) throw err;
+                    failure = err;
+                }
+            }
+            throw failure;
+        },
+        async readRun(run, path, options = {}) {
+            const {prompt, form, replyIndex} = run;
+            const link = new AbortController();
+            controller = link;
+            let timer;
+            const resetTimer = () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => link.abort(), streamIdleTimeout);
+            };
+            resetTimer();
+            try {
+                const response = await fetch(path, {
+                    ...options, mode: "same-origin", credentials: "same-origin", redirect: "error", signal: link.signal,
+                    headers: {Accept: "text/event-stream", ...options.headers},
+                });
+                if (response.status === 401 || response.status === 403) {
                     this.signInRequired = true;
-                    throw new Error(uiText("You’re not signed in to Cave. Sign in to send your message.", "请先登录 Cave，再发送消息。"));
+                    const err = new ChatFailure(uiText("Sign in to Cave to continue.", "请登录 Cave 后继续。"));
+                    if (!options.method) throw new Error(err.message);
+                    throw err;
+                }
+                if (!options.method && response.status === 404) {
+                    const err = new ChatFailure(uiText("This run is no longer available to reconnect. Check the saved chat and current draft before continuing.", "此任务已无法重新连接。请查看已保存的对话和当前草稿，再继续。"));
+                    err.unknown = true;
+                    throw err;
                 }
                 if (response.status === 400 || response.status === 412) {
-                    throw new Error((await response.text()).trim() || uiText("Check AI settings before sending again.", "请检查 AI 设置后再发送。"));
+                    throw new ChatFailure((await response.text()).trim() || uiText("Check AI settings before sending again.", "请检查 AI 设置后再发送。"));
                 }
-                if (response.status === 409) throw new Error(uiText("A chat or draft update is already running. Reload to see the current draft.", "对话或草稿正在更新。请重新载入页面以查看当前草稿。"));
+                if (response.status === 409) throw new ChatFailure(uiText("A chat or draft update is already running. Check the current draft before sending again.", "对话或草稿正在更新。请检查当前草稿后再发送。"));
+                if (options.method && ((response.status >= 400 && response.status < 500) || response.headers.get("X-Cave-Run-Rejected") === "1")) {
+                    throw new ChatFailure(uiText("Chat could not start. Your message hasn’t been sent.", "未能开始对话。你的消息尚未发送。"));
+                }
                 const contentType = response.headers.get("Content-Type") || "";
                 if (!response.ok || !response.body || contentType.split(";")[0].trim() !== "text/event-stream") {
-                    throw new Error(uiText("Chat could not start. Try again or reload the editor.", "无法开始对话。请重试或重新载入编辑器。"));
+                    throw new Error("Chat connection failed");
                 }
-                let compacted = false;
-                for await (const [name, json] of readEvents(response.body)) {
+                for await (const [name, json, id] of readEvents(response.body, resetTimer)) {
+                    const cursor = Number(id);
+                    if (id && cursor <= run.after) continue;
+                    if (id && cursor !== run.after + 1) throw new Error("Chat event missing");
+                    this.reconnecting = false;
                     switch (name) {
                         case "ready": {
-                            started = true;
+                            run.started = true;
+                            const screenshotInput = form.querySelector("[data-chat-screenshot]");
                             if (screenshotInput) screenshotInput.value = "";
                             const searchPanel = form.querySelector("details[data-web-search]");
                             if (searchPanel) {
@@ -481,7 +610,7 @@ function editor() {
                             if (state === "start") this.activity = uiText("Compacting chat…", "正在压缩对话…");
                             if (state === "done") this.activity = uiText("Chat compacted", "对话已压缩");
                             if (state === "empty") this.activity = uiText("No new messages to compact", "没有新的消息需要压缩");
-                            compacted = state === "done" || state === "empty";
+                            run.compacted = state === "done" || state === "empty";
                             break;
                         }
                         case "usage": {
@@ -513,25 +642,22 @@ function editor() {
                             break;
                         case "done":
                             if (!this.activity || this.activityPending) this.activity = uiText("Finished", "已完成");
-                            if (!(compacted && !started) && !this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
+                            if (!(run.compacted && !run.started) && !this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
                             return;
                         case "error": {
                             const { message } = JSON.parse(json);
-                            throw new Error(typeof message === "string" && message ? message : uiText("Chat could not finish.", "对话意外中断。"));
+                            const err = new ChatFailure(typeof message === "string" && message ? message : uiText("Chat could not finish.", "对话意外中断。"));
+                            err.continuable = true;
+                            throw err;
                         }
                     }
+                    if (id) run.after = cursor;
                 }
-                throw new Error(uiText("The chat stream ended early. Reload to see saved messages and edits.", "对话连接已中断。请重新载入页面以查看已保存的消息和修改。"));
-            } catch (err) {
-                if (!started) this.prompt ||= prompt;
-                const message = err instanceof Error ? err.message : uiText("Chat could not finish.", "对话意外中断。");
-                const translated = chatErrorsZh.get(message);
-                this.error = translated ? uiText(message, translated) : message;
-                this.activity = uiText("Stopped", "已停止");
+                throw new Error("Chat stream interrupted");
             } finally {
-                this.busy = false;
-                // Reconcile the final revision and replay any intervening events.
-                this.watchAgent();
+                clearTimeout(timer);
+                link.abort();
+                controller = null;
             }
         },
     };

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/OxQuasar/cave/internal/ai"
+	"github.com/OxQuasar/cave/internal/chatrun"
 	"github.com/OxQuasar/cave/internal/draft"
 	"github.com/OxQuasar/cave/internal/store"
 )
@@ -556,6 +557,34 @@ func (v aiStatus) HasCredential() bool {
 	return v.OwnOpenAI() || v.OwnAnthropic() || v.OwnDeepSeek() || v.CodexActive() || v.SharedActive()
 }
 
+func (a *app) replayThread(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !u.Approved || u.ID == "" {
+		http.Error(w, "Sign in to Cave first.", http.StatusUnauthorized)
+		return
+	}
+	if a.config.ChatReplay == nil || !revisionID(r.PathValue("runID")) {
+		http.NotFound(w, r)
+		return
+	}
+	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
+	if err == nil {
+		_, err = a.participant(r, t.PageID, u)
+	}
+	if err != nil {
+		a.fail(w, r, u, err, "/")
+		return
+	}
+	a.config.ChatReplay(w, a.checkChatStream(r, u.ID), u, t)
+}
+
+func (a *app) checkChatStream(r *http.Request, userID string) *http.Request {
+	session := requestSession(r)
+	return chatrun.WithStreamAccess(r, func(ctx context.Context) bool {
+		u, _, err := a.store.SessionUser(ctx, session.hash[:], time.Now().UTC())
+		return err == nil && u.Approved && u.ID == userID
+	})
+}
+
 func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 	t, err := a.store.Thread(r.Context(), r.PathValue("id"), u.ID)
 	if err != nil {
@@ -576,7 +605,12 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	if a.config.Chat == nil {
+		w.Header().Set("X-Cave-Run-Rejected", "1")
 		http.Error(w, requestLanguage(r).T("Chat is unavailable", "对话功能暂不可用"), http.StatusServiceUnavailable)
+		return
+	}
+	if id := r.Header.Get("X-Cave-Run-ID"); id != "" && !revisionID(id) {
+		http.Error(w, "Invalid chat run ID.", http.StatusBadRequest)
 		return
 	}
 	provider, source, ok := a.selectRunProvider(w, r, u)
@@ -602,7 +636,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, msg, http.StatusPreconditionFailed)
 		return
 	}
-	a.config.Chat(w, r, u, t, provider, source)
+	a.config.Chat(w, a.checkChatStream(r, u.ID), u, t, provider, source)
 }
 
 func (a *app) selectRunProvider(w http.ResponseWriter, r *http.Request, u store.User) (ai.Provider, string, bool) {
