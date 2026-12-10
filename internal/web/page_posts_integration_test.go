@@ -240,7 +240,7 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 	}
 	request("GET", api(personal.ID, "ideas")+"/access", peerToken, origin, "", 404)
 	draft.HeadID = rev.ID
-	if err := st.SetPersonalPublication(ctx, personal.ID, author.ID, "", &draft); err != nil {
+	if err := st.PublishPersonal(ctx, draft, ""); err != nil {
 		t.Fatal(err)
 	}
 	personal.PublishedID = rev.ID
@@ -252,7 +252,12 @@ func TestPagePostsPostgreSQL(t *testing.T) {
 		t.Fatalf("missing homepage post: %s", got)
 	}
 	request("POST", pagePostsPath(personal.ID)+"/ideas/"+guest+"/hide", authorToken, origin, "confirm=hide", 303)
-	if err := st.SetPersonalPublication(ctx, personal.ID, author.ID, rev.ID, nil); err != nil {
+	withoutBoard, err := st.CommitAIEdit(ctx, draft, map[string]string{"index.html": "<p>Home without a board</p>"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.HeadID = withoutBoard.ID
+	if err := st.PublishPersonal(ctx, draft, rev.ID); err != nil {
 		t.Fatal(err)
 	}
 	live(personal.Slug, "ideas", 404)

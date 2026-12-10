@@ -269,34 +269,55 @@ func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
 	})
 }
 
-// SetPersonalPublication pins the exact owner-visible draft, or clears the
-// public pin when no draft is supplied. It never advances the private save.
-func (s *Store) SetPersonalPublication(ctx context.Context, pageID, userID, expectedPublished string, draft *Draft) error {
+// lockPersonalDraft pins the public and privately saved revisions so actions
+// can only change the exact draft and publication state the owner saw.
+func lockPersonalDraft(ctx context.Context, tx *sql.Tx, d Draft, expectedPublished string, lock string) (Page, Draft, error) {
+	page, err := permittedPage(ctx, tx, d.PageID, d.UserID, lock, `p.kind = 'personal' AND p.owner_id = $2 AND EXISTS (
+		SELECT 1 FROM users u WHERE u.id = $2 AND u.approved AND NOT u.suspended)`)
+	if err != nil {
+		return Page{}, Draft{}, err
+	}
+	if page.PublishedID != expectedPublished || page.LiveID != d.BaseID {
+		return Page{}, Draft{}, ErrConflict
+	}
+	d, err = lockDraft(ctx, tx, d)
+	return page, d, err
+}
+
+// PublishPersonal publishes the exact owner-visible draft without advancing the private save.
+func (s *Store) PublishPersonal(ctx context.Context, d Draft, expectedPublished string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		page, err := permittedPage(ctx, tx, pageID, userID, pagePublish, `p.kind = 'personal' AND p.owner_id = $2 AND EXISTS (
-			SELECT 1 FROM users u WHERE u.id = $2 AND u.approved AND NOT u.suspended)`)
+		page, d, err := lockPersonalDraft(ctx, tx, d, expectedPublished, pagePublish)
 		if err != nil {
 			return err
 		}
-		if page.PublishedID != expectedPublished {
+		if d.HeadID == page.PublishedID {
 			return ErrConflict
 		}
-		next := ""
-		if draft != nil {
-			d, err := lockDraft(ctx, tx, Draft{PageID: pageID, UserID: userID, BaseID: draft.BaseID, HeadID: draft.HeadID})
-			if err != nil {
-				return err
-			}
-			if d.BaseID != page.LiveID {
-				return ErrConflict
-			}
-			next = d.HeadID
-		}
-		if next == page.PublishedID {
-			return ErrConflict
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE pages SET published_id = NULLIF($2, '')::uuid WHERE id = $1`, pageID, next)
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET published_id = $2 WHERE id = $1`, page.ID, d.HeadID)
 		return err
+	})
+}
+
+// CancelPersonalChanges rewinds the draft to the private save, then from that
+// checkpoint to the published version. Neither checkpoint is modified.
+func (s *Store) CancelPersonalChanges(ctx context.Context, d Draft, expectedPublished string) (restoredPublished bool, err error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (bool, error) {
+		page, d, err := lockPersonalDraft(ctx, tx, d, expectedPublished, pagePin)
+		if err != nil {
+			return false, err
+		}
+		usePublished := d.HeadID == d.BaseID
+		target := d.BaseID
+		if usePublished {
+			target = page.PublishedID
+		}
+		if target == "" || d.HeadID == page.PublishedID || d.HeadID == target {
+			return false, ErrConflict
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE drafts SET head_id = $3, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
+			WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID, target)
+		return usePublished, err
 	})
 }
 

@@ -231,8 +231,6 @@ func (a *app) personal(w http.ResponseWriter, r *http.Request, u store.User) {
 		switch r.URL.Query().Get("notice") {
 		case "published":
 			v.Notice = "Published to your public homepage."
-		case "unpublished":
-			v.Notice = "Unpublished. Your profile is still public."
 		}
 		profile := store.Profile{ID: u.ID, Alias: u.Alias, AboutMe: u.AboutMe}
 		v.Public, err = a.publicHome(ctx, p, profile, requestLanguage(r))
@@ -367,6 +365,10 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "Image added to your draft. Ask AI chat where to use it."
 	case "undone":
 		notice = "Last AI edit undone. The live page did not change."
+	case "cancelled-to-save":
+		notice = "Draft restored to your last private save."
+	case "cancelled-to-public":
+		notice = "Draft restored to the published version. Your private save is unchanged."
 	}
 	images, err := a.store.RevisionImagePaths(ctx, p.ID, d.HeadID)
 	if err != nil {
@@ -698,7 +700,13 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	// compares the revision shown to the participant with the current draft.
 	d := store.Draft{PageID: p.ID, UserID: u.ID, BaseID: r.PostForm.Get("base_id"), HeadID: r.PostForm.Get("head_id")}
 	action := r.PathValue("action")
-	if action != "unpublish" && (!revisionID(d.BaseID) || !revisionID(d.HeadID)) {
+	switch action {
+	case "submit", "apply", "publish", "cancel", "undo", "restart":
+	default:
+		a.fail(w, r, u, store.ErrNotFound, back)
+		return
+	}
+	if !revisionID(d.BaseID) || !revisionID(d.HeadID) {
 		a.problem(w, r, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
 		return
 	}
@@ -710,19 +718,23 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	case "apply":
 		err = a.store.ApplyPersonal(ctx, d)
 		notice = "applied"
-	case "publish", "unpublish":
+	case "publish", "cancel":
 		expected := r.PostForm.Get("published_id")
-		if len(r.PostForm["published_id"]) != 1 || (!revisionID(expected) && !(expected == "" && action == "publish")) {
+		if len(r.PostForm["published_id"]) != 1 || (expected != "" && !revisionID(expected)) {
 			a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
 			return
 		}
-		var selected *store.Draft
-		notice = "unpublished"
-		if action == "publish" {
-			selected, notice = &d, "published"
-		}
 		err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
-			return a.store.SetPersonalPublication(ctx, p.ID, u.ID, expected, selected)
+			if action == "publish" {
+				notice = "published"
+				return a.store.PublishPersonal(ctx, d, expected)
+			}
+			restoredPublished, err := a.store.CancelPersonalChanges(ctx, d, expected)
+			notice = "cancelled-to-save"
+			if restoredPublished {
+				notice = "cancelled-to-public"
+			}
+			return err
 		})
 	case "undo":
 		err = a.store.UndoAIEdit(ctx, d)
@@ -734,14 +746,12 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		}
 		_, err = a.store.RestartDraft(ctx, p.ID, u.ID, d.HeadID)
 		notice = "restarted"
-	default:
-		err = store.ErrNotFound
 	}
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
 	}
-	if action == "publish" || action == "unpublish" {
+	if action == "publish" {
 		back = pagePath(p)
 	}
 	sep := "?"

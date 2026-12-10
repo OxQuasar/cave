@@ -368,6 +368,11 @@ function editor() {
         get noDraftChanges() { return !this.hasDraftChanges; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get publishDisabled() { return this.busy || this.stale || this.head === personalPublished; },
+        get cancelDisabled() { return this.chatLocked || this.stale || this.head === personalPublished || (!personalPublished && !this.hasDraftChanges); },
+        confirmCancel(event) {
+            const { confirmSave, confirmPublished } = event.currentTarget.dataset;
+            if (this.cancelDisabled || !window.confirm(this.hasDraftChanges ? confirmSave : confirmPublished)) event.preventDefault();
+        },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {
             if (typeof data.revision_id !== "string" || !revisionID.test(data.revision_id)) {

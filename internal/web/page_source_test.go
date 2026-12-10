@@ -114,7 +114,7 @@ func TestDownloadPageSourcePostgreSQL(t *testing.T) {
 	request(publishedPath, ownerCookie, 404)
 	published := map[string]string{"index.html": "<h1>Public copy</h1>", "css/main.css": "body { color: green; }"}
 	first := commit(p.ID, ownerID, published)
-	if err := st.SetPersonalPublication(ctx, p.ID, ownerID, "", &first); err != nil {
+	if err := st.PublishPersonal(ctx, first, ""); err != nil {
 		t.Fatal(err)
 	}
 	private := map[string]string{"index.html": "<h1>Private copy</h1>", "scripts/app.js": "// local"}
@@ -134,10 +134,6 @@ func TestDownloadPageSourcePostgreSQL(t *testing.T) {
 	archive(draftPath+"?revision="+first.HeadID, ownerCookie, p.Slug+"-draft.zip", private)
 	archive(publishedPath+"?revision="+edit.HeadID, ownerCookie, p.Slug+"-published.zip", published)
 	request(publishedPath, guestCookie, 404)
-	if err := st.SetPersonalPublication(ctx, p.ID, ownerID, first.HeadID, nil); err != nil {
-		t.Fatal(err)
-	}
-	request(publishedPath, ownerCookie, 404)
 
 	for _, slug := range []string{"hacker-house", "forum"} {
 		page, err := st.GetPageBySlug(ctx, slug)

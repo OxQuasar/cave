@@ -131,9 +131,17 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 		t.Fatal("unpublished My Home should show only the public profile and link to the draft")
 	}
 	d := getDraft()
-	if body := request(ownerToken, "/personal?view=draft", nil, 200).Body.String(); !strings.Contains(body, "Publish this version") || !strings.Contains(body, "Save privately") {
+	if body := request(ownerToken, "/personal?view=draft", nil, 200).Body.String(); !strings.Contains(body, "Publish this version") || !strings.Contains(body, "Save privately") || !strings.Contains(body, "Cancel changes") {
 		t.Fatal("owner is missing My Home publishing controls")
 	}
+	cancel := actionPath + "cancel?from=home"
+	request(ownerToken, cancel, fields(d, ""), 409) // No changes and no published version.
+	unsaved := commit(d, `<p>Not published yet</p>`, "")
+	request(ownerToken, cancel, fields(unsaved, ""), 303)
+	if reset := getDraft(); reset.HeadID != d.HeadID || reset.CanUndoAI {
+		t.Fatalf("cancel before first publication did not restore the private base: %+v", reset)
+	}
+	d = getDraft()
 	firstHTML := `<p>First version</p>`
 	d = commit(d, firstHTML, "body { color: green }")
 	const imageBytes = "assigned image data"
@@ -179,22 +187,48 @@ func TestPersonalPublicationPostgreSQL(t *testing.T) {
 	previewFile(secondPin, 404, "")
 	thirdHTML := `<p>Third version</p>`
 	third := commit(second, thirdHTML, "body { color: black }")
-	thirdPin := publicPath + third.HeadID + "/"
 	request(ownerToken, actionPath+"publish?from=home", fields(second, d.HeadID), 409)
-	request(ownerToken, actionPath+"publish?from=home", fields(third, d.HeadID), 303)
-	profile(thirdPin)
-	previewFile(thirdPin, 200, thirdHTML)
+	request(ownerToken, cancel, fields(second, d.HeadID), 409)
+	request(ownerToken, cancel, fields(third, second.HeadID), 409)
+	request(otherToken, cancel, fields(third, d.HeadID), 404)
+	thread, err := st.DefaultThread(ctx, p.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelTo := func(from, target store.Draft, notice string) {
+		t.Helper()
+		form := fields(from, d.HeadID)
+		form.Set("thread_id", thread.ID)
+		loc := request(ownerToken, cancel, form, 303).Header().Get("Location")
+		if !strings.Contains(loc, "notice="+notice) || !strings.Contains(loc, "thread="+thread.ID) {
+			t.Fatalf("missing reset notice or active chat: %s", loc)
+		}
+		body := request(ownerToken, loc, nil, 200).Body.String()
+		if !strings.Contains(documentSource(t, body), target.HeadID) {
+			t.Fatal("preview did not switch to the restored version")
+		}
+		if kept := getDraft(); kept.HeadID != target.HeadID || kept.BaseID != second.HeadID || kept.CanUndoAI {
+			t.Fatalf("cancel did not preserve the private checkpoint and clear the old undo point: %+v", kept)
+		}
+		profile(firstPin)
+		previewFile(publicPath, 200, firstHTML)
+	}
+	cancelTo(third, second, "cancelled-to-save")
+	request(ownerToken, cancel, fields(third, d.HeadID), 409) // Retrying the old form must not skip a step.
+	cancelTo(second, d, "cancelled-to-public")
+	request(ownerToken, cancel, fields(getDraft(), d.HeadID), 409) // No cycling back to the private save.
+	request(ownerToken, actionPath+"unpublish?from=home", url.Values{"published_id": {d.HeadID}}, 404)
+	previewFile(firstPin+images[0], 200, imageBytes)
+
+	fourthHTML := `<p>New edit after cancel</p>`
+	fourth := commit(getDraft(), fourthHTML, "body { color: black }")
+	fourthPin := publicPath + fourth.HeadID + "/"
+	request(ownerToken, actionPath+"publish?from=home", fields(fourth, d.HeadID), 303)
+	profile(fourthPin)
+	previewFile(fourthPin, 200, fourthHTML)
 	previewFile(firstPin, 404, "")
 	previewFile(firstPin+images[0], 404, "")
-	request(ownerToken, actionPath+"unpublish?from=home", url.Values{"published_id": {d.HeadID}}, 409)
-	request(otherToken, actionPath+"unpublish?from=home", url.Values{"published_id": {third.HeadID}}, 404)
-	request(ownerToken, actionPath+"unpublish?from=home", url.Values{"published_id": {third.HeadID}}, 303)
-	profile("")
-	previewFile(publicPath, 404, "")
-	previewFile(thirdPin+"style.css", 404, "")
-	previewFile(thirdPin+images[0], 404, "")
-	request(ownerToken, actionPath+"publish?from=home", fields(third, d.HeadID), 409)
-	if kept := getDraft(); kept.HeadID != third.HeadID || kept.BaseID != second.HeadID || !kept.CanUndoAI {
+	if kept := getDraft(); kept.HeadID != fourth.HeadID || kept.BaseID != second.HeadID || !kept.CanUndoAI {
 		t.Fatalf("publication changed the private draft, saved version, or undo point: %+v", kept)
 	}
 }
