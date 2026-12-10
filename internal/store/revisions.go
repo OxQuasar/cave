@@ -10,11 +10,12 @@ import (
 	"github.com/OxQuasar/cave/internal/draft"
 )
 
-const draftColumns = `page_id::text, user_id::text, base_id::text, head_id::text, ai_undo_id IS NOT NULL, ai_undo_epoch`
+const draftColumns = `page_id::text, user_id::text, base_id::text, head_id::text, ai_undo_id IS NOT NULL, ai_undo_epoch,
+	COALESCE(saved_id::text, ''), COALESCE(saved_base_id::text, '')`
 
 func scanDraft(row scanner) (Draft, error) {
 	var d Draft
-	err := row.Scan(&d.PageID, &d.UserID, &d.BaseID, &d.HeadID, &d.CanUndoAI, &d.undoEpoch)
+	err := row.Scan(&d.PageID, &d.UserID, &d.BaseID, &d.HeadID, &d.CanUndoAI, &d.undoEpoch, &d.SavedID, &d.savedBaseID)
 	return d, err
 }
 
@@ -245,6 +246,52 @@ func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID, expe
 	})
 }
 
+// SaveSharedDraft checkpoints a member's exact draft without moving the merge base.
+func (s *Store) SaveSharedDraft(ctx context.Context, expected Draft) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := sharedCheckpointPage(ctx, tx, expected); err != nil {
+			return err
+		}
+		d, err := lockDraft(ctx, tx, expected)
+		if err != nil {
+			return err
+		}
+		if d.SavedID != expected.SavedID || d.HeadID == d.SavedID || d.HeadID == d.BaseID {
+			return ErrConflict
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE drafts SET saved_id = head_id, saved_base_id = base_id, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
+			WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
+		return changed(result, err, ErrConflict)
+	})
+}
+
+func sharedCheckpointPage(ctx context.Context, tx *sql.Tx, d Draft) (Page, error) {
+	return permittedPage(ctx, tx, d.PageID, d.UserID, pagePin, `p.kind = 'shared' AND EXISTS (
+		SELECT 1 FROM users u WHERE u.id = $2 AND u.approved AND NOT u.suspended)`)
+}
+
+// CancelSharedChanges restores the saved snapshot and its original merge base,
+// or starts from the published revision if there is no save or it's already open.
+func (s *Store) CancelSharedChanges(ctx context.Context, expected Draft, expectedPublished string) (restoredPublished bool, err error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (bool, error) {
+		p, err := sharedCheckpointPage(ctx, tx, expected)
+		if err != nil {
+			return false, err
+		}
+		d, err := lockDraft(ctx, tx, expected)
+		if err != nil {
+			return false, err
+		}
+		if p.LiveID != expectedPublished || d.SavedID != expected.SavedID || d.HeadID == p.LiveID {
+			return false, ErrConflict
+		}
+		if d.SavedID == "" || d.HeadID == d.SavedID || d.SavedID == p.LiveID {
+			return true, rewindDraft(ctx, tx, d, p.LiveID, p.LiveID)
+		}
+		return false, rewindDraft(ctx, tx, d, d.savedBaseID, d.SavedID)
+	})
+}
+
 func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePublish)
@@ -323,10 +370,14 @@ func (s *Store) CancelPersonalChanges(ctx context.Context, d Draft, expectedPubl
 		if target == "" || d.HeadID == page.PublishedID || d.HeadID == target {
 			return false, ErrConflict
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE drafts SET head_id = $3, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
-			WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID, target)
-		return usePublished, err
+		return usePublished, rewindDraft(ctx, tx, d, d.BaseID, target)
 	})
+}
+
+func rewindDraft(ctx context.Context, tx *sql.Tx, d Draft, base, head string) error {
+	result, err := tx.ExecContext(ctx, `UPDATE drafts SET base_id = $3, head_id = $4, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
+		WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID, base, head)
+	return changed(result, err, ErrConflict)
 }
 
 func publish(ctx context.Context, tx *sql.Tx, pageID, baseID, candidateID string) error {

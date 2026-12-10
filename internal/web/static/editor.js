@@ -123,7 +123,7 @@ function editor() {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         threadID: "", loadingChat: false, chatError: "",
         pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
-        base: "", head: "", liveID: "", stale: false, previewOrigin: "", previewURL: null,
+        base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, transcriptBytes: 0, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
             const state = this.$el.dataset;
@@ -139,6 +139,7 @@ function editor() {
             this.previewOrigin = state.previewOrigin;
             this.previewURL = frame?.getAttribute("src") || null;
             this.liveID = state.publishedRevision || "";
+            this.savedID = state.savedRevision || "";
             personalPublished = state.personalPublished;
             agentCursor = state.agentCursor;
             agentEvents = state.agentEvents;
@@ -277,7 +278,10 @@ function editor() {
                     this.liveID = data.published_id;
                 }
                 this.base = data.base_id;
-                if (this.liveID) this.stale = this.base !== this.liveID;
+                if (this.liveID) {
+                    this.stale = this.base !== this.liveID;
+                    this.savedID = revisionID.test(data.saved_id) ? data.saved_id : "";
+                }
                 if (changed) this.updatePreview(data);
                 this.canUndo = data.can_undo === true;
                 if (data.kind === "message") this.agentStatus = uiText("Message received. Your local agent is working…", "已收到消息，本地 Agent 正在处理…");
@@ -368,10 +372,19 @@ function editor() {
         get noDraftChanges() { return !this.hasDraftChanges; },
         get actionDisabled() { return this.busy || this.stale || !this.hasDraftChanges; },
         get publishDisabled() { return this.busy || this.stale || this.head === personalPublished; },
-        get cancelDisabled() { return this.chatLocked || this.stale || this.head === personalPublished || (!personalPublished && !this.hasDraftChanges); },
+        get saveDisabled() {
+            return this.liveID ? this.chatLocked || !this.hasDraftChanges || this.head === this.savedID : this.actionDisabled;
+        },
+        get cancelDisabled() {
+            if (this.liveID) return this.chatLocked || this.head === this.liveID;
+            return this.chatLocked || this.stale || this.head === personalPublished || (!personalPublished && !this.hasDraftChanges);
+        },
         confirmCancel(event) {
             const { confirmSave, confirmPublished } = event.currentTarget.dataset;
-            if (this.cancelDisabled || !window.confirm(this.hasDraftChanges ? confirmSave : confirmPublished)) event.preventDefault();
+            const restoreSave = this.liveID
+                ? this.savedID && this.savedID !== this.head && this.savedID !== this.liveID
+                : this.hasDraftChanges;
+            if (this.cancelDisabled || !window.confirm(restoreSave ? confirmSave : confirmPublished)) event.preventDefault();
         },
         get previewAvailable() { return this.previewURL !== null; },
         updatePreview(data) {

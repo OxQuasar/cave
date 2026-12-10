@@ -62,6 +62,7 @@ type Project struct {
 }
 type Draft struct {
 	PageID, UserID, BaseID, HeadID string
+	SavedID, savedBaseID           string // Explicit private checkpoint for a shared page.
 	CanUndoAI                      bool
 	undoEpoch                      int64
 }

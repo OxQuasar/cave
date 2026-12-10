@@ -32,7 +32,7 @@
 {{define "editorState"}}x-data="caveEditor"
        data-preview-origin="{{.PreviewSite}}"
        data-base="{{.Draft.BaseID}}" data-head="{{.Draft.HeadID}}" data-stale="{{.Stale}}" data-can-undo="{{.Draft.CanUndoAI}}"
-       {{if eq .Page.Kind "shared"}}data-published-revision="{{.Page.LiveID}}"{{end}}
+       {{if eq .Page.Kind "shared"}}data-published-revision="{{.Page.LiveID}}" data-saved-revision="{{.Draft.SavedID}}"{{end}}
        {{if eq .Page.Kind "personal"}}data-personal-published="{{.Page.PublishedID}}"{{end}}
        {{if .AgentEventsPath}}data-agent-events="{{.AgentEventsPath}}" data-agent-cursor="{{.AgentCursor}}"{{end}}
        data-thread="{{.Active.ID}}"{{end}}
@@ -139,6 +139,7 @@
   <header class="community-canvas-toolbar">
     <div class="actions">
       <h2 id="community-page-heading">{{.Lang.T "Your private draft" "你的私有草稿"}}</h2>
+      {{template "saveDraft" .}}{{template "cancelDraft" .}}
       {{if not .Stale}}{{template "submitSharedDraft" .}}{{template "imageUpload" .}}{{end}}
     </div>
     <p>{{.Lang.T "Only you see this draft. Submitting opens or updates your pending proposal; admin approval updates the published page." "只有你能看到此草稿。提交会创建或更新你的待审核提案，管理员批准后才会更新已发布页面。"}}</p>
@@ -157,10 +158,28 @@
   </form>
 {{end}}
 
-{{define "savePersonal"}}
+{{define "saveDraft"}}
   <form method="post" action="/pages/{{.Page.ID}}/draft/apply{{.SurfaceQuery}}">
     {{template "editorRevision" .}}
-    <button type="submit" class="secondary" :disabled="actionDisabled" {{if eq .Draft.HeadID .Draft.BaseID}}disabled{{end}}>{{$.Lang.T "Save privately" "私下保存"}}</button>
+    {{if eq .Page.Kind "shared"}}{{template "editorCheckpoint" .}}{{end}}
+    <button type="submit" class="secondary" :disabled="saveDisabled" {{if not .CanSaveDraft}}disabled{{end}}>{{$.Lang.T "Save privately" "私下保存"}}</button>
+  </form>
+{{end}}
+
+{{define "editorCheckpoint"}}<input type="hidden" name="saved_id" value="{{.Draft.SavedID}}" :value="savedID">{{end}}
+
+{{define "cancelDraft"}}
+  <form method="post" action="/pages/{{.Page.ID}}/draft/cancel{{.SurfaceQuery}}" @submit="confirmCancel"
+        data-confirm-save="{{$.Lang.T "Discard unsaved draft edits and go back to your last private save?" "放弃未保存的草稿修改，恢复到上次私下保存的版本？"}}"
+        data-confirm-published="{{$.Lang.T "Reset the draft to the published version? Any private save will be kept." "将草稿恢复到已发布的版本？如有私下保存的版本，将予以保留。"}}">
+    {{template "editorRevision" .}}
+    {{if eq .Page.Kind "shared"}}
+      {{template "editorCheckpoint" .}}
+      <input type="hidden" name="published_id" value="{{.Page.LiveID}}" :value="liveID">
+    {{else}}
+      <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
+    {{end}}
+    <button type="submit" class="secondary" :disabled="cancelDisabled" {{if not .CanCancelDraft}}disabled{{end}}>{{$.Lang.T "Cancel changes" "取消修改"}}</button>
   </form>
 {{end}}
 
@@ -171,13 +190,7 @@
       <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
       <button type="submit" :disabled="publishDisabled" {{if or .Stale (eq .Draft.HeadID .Page.PublishedID)}}disabled{{end}}>{{if .Page.PublishedID}}{{$.Lang.T "Publish update" "发布更新"}}{{else}}{{$.Lang.T "Publish this version" "发布此版本"}}{{end}}</button>
     </form>
-    <form method="post" action="/pages/{{.Page.ID}}/draft/cancel{{.SurfaceQuery}}" @submit="confirmCancel"
-          data-confirm-save="{{$.Lang.T "Discard unsaved draft edits and go back to your last private save?" "放弃未保存的草稿修改，恢复到上次私下保存的版本？"}}"
-          data-confirm-published="{{$.Lang.T "Reset the draft to the published version? Your private save will be kept." "将草稿恢复到已发布的版本？上次私下保存的版本会保留。"}}">
-      {{template "editorRevision" .}}
-      <input type="hidden" name="published_id" value="{{.Page.PublishedID}}">
-      <button type="submit" class="secondary" :disabled="cancelDisabled" {{if or .Stale (eq .Draft.HeadID .Page.PublishedID) (and (not .Page.PublishedID) (eq .Draft.HeadID .Draft.BaseID))}}disabled{{end}}>{{$.Lang.T "Cancel changes" "取消修改"}}</button>
-    </form>
+    {{template "cancelDraft" .}}
     {{if .Page.PublishedID}}
       <a href="/members/{{.Page.OwnerID}}">{{$.Lang.T "View public homepage" "查看公开主页"}}</a>
     {{else}}

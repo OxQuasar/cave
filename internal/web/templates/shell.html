@@ -78,7 +78,7 @@
           {{if not .Data.Stale}}
             <span {{if eq .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="noDraftChanges">{{$.Lang.T "Unsaved draft" "待保存的草稿"}}</span>
             <span {{if ne .Data.Draft.BaseID .Data.Draft.HeadID}}hidden{{end}} :hidden="hasDraftChanges">{{$.Lang.T "Saved version" "已保存版本"}}</span>
-            {{template "savePersonal" .Data}}
+            {{template "saveDraft" .Data}}
             {{template "imageUpload" .Data}}
           {{end}}
           <a href="/personal">{{$.Lang.T "View published page" "查看已发布页面"}}</a>

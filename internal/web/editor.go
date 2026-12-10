@@ -357,6 +357,9 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "The selected revision was submitted. The live page did not change."
 	case "applied":
 		notice = "Saved privately. Your public homepage did not change."
+		if p.Kind == "shared" {
+			notice = "Saved privately. The published page and any proposal are unchanged."
+		}
 	case "restarted":
 		notice = "Draft restarted from the latest live revision. Chats and submitted proposals were kept."
 	case "rebased":
@@ -405,6 +408,17 @@ func (v editorView) NeedsCredential() bool {
 
 func (v editorView) Home() bool  { return v.Surface == homeEditor }
 func (v editorView) Board() bool { return v.Surface == boardEditor }
+
+func (v editorView) CanSaveDraft() bool {
+	return v.Draft.HeadID != v.Draft.BaseID && v.Draft.HeadID != v.Draft.SavedID && (!v.Stale || v.Page.Kind == "shared")
+}
+
+func (v editorView) CanCancelDraft() bool {
+	if v.Page.Kind == "shared" {
+		return v.Draft.HeadID != v.Page.LiveID
+	}
+	return !v.Stale && v.Draft.HeadID != v.Page.PublishedID && (v.Page.PublishedID != "" || v.Draft.HeadID != v.Draft.BaseID)
+}
 
 func (v editorView) SurfaceQuery() string { return "?from=" + string(v.Surface) }
 
@@ -710,13 +724,26 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 		a.problem(w, r, http.StatusBadRequest, u, "Select a valid base and draft revision.", back)
 		return
 	}
+	if p.Kind == "shared" && (action == "apply" || action == "cancel") {
+		d.SavedID = r.PostForm.Get("saved_id")
+		if len(r.PostForm["saved_id"]) != 1 || (d.SavedID != "" && !revisionID(d.SavedID)) {
+			a.problem(w, r, http.StatusBadRequest, u, "Invalid revision form.", back)
+			return
+		}
+	}
 	var notice string
 	switch action {
 	case "submit":
 		_, err = a.store.Submit(ctx, d)
 		notice = "submitted"
 	case "apply":
-		err = a.store.ApplyPersonal(ctx, d)
+		if p.Kind == "shared" {
+			err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
+				return a.store.SaveSharedDraft(ctx, d)
+			})
+		} else {
+			err = a.store.ApplyPersonal(ctx, d)
+		}
 		notice = "applied"
 	case "publish", "cancel":
 		expected := r.PostForm.Get("published_id")
@@ -729,7 +756,11 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 				notice = "published"
 				return a.store.PublishPersonal(ctx, d, expected)
 			}
-			restoredPublished, err := a.store.CancelPersonalChanges(ctx, d, expected)
+			cancel := a.store.CancelPersonalChanges
+			if p.Kind == "shared" {
+				cancel = a.store.CancelSharedChanges
+			}
+			restoredPublished, err := cancel(ctx, d, expected)
 			notice = "cancelled-to-save"
 			if restoredPublished {
 				notice = "cancelled-to-public"
