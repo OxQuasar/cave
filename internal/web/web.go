@@ -45,6 +45,7 @@ var assets embed.FS
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"pair": pair, "tokens": tokens, "deletionForm": deletionFormView, "utc": utc, "chatTime": chatTime, "storageURL": storageFrameURL, "pagePostsPath": pagePostsPath, "postEntry": postEntry,
 	"bookmarkHref": bookmarkHref, "blockedLinkSchemes": func() string { return link.BlockedSchemes }, "sourcePath": sourcePath,
+	"passwordMinLength": func() int { return passwordMinLength },
 }).ParseFS(assets, "templates/*.html"))
 
 // tokens formats a token count compactly, like the chat status line.

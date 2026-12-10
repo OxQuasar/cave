@@ -102,7 +102,7 @@ func (a *app) submitEntry(w http.ResponseWriter, r *http.Request, u store.User) 
 	if !validAlias(alias) || !validText(intro, 500) {
 		message = lang.T("Use 1–32 letters, numbers, spaces, hyphens or underscores for your alias, and 1–500 characters for your intro.", "昵称须为 1 至 32 个字符，可使用文字、数字、空格、连字符和下划线；简介须为 1 至 500 个字符。")
 	} else if !validNewPassword(password) {
-		message = passwordRule
+		message = passwordRule(lang)
 	}
 	if message != "" {
 		a.render(w, r, http.StatusBadRequest, "enter", view{Title: "Enter", User: u, Back: back, Next: next, Message: message,

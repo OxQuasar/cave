@@ -130,8 +130,8 @@
 
 {{define "newPasswordField"}}
       <label for="new-password">{{.Lang.T "Password" "密码"}}</label>
-      <input id="new-password" type="password" name="password" autocomplete="new-password" minlength="15" maxlength="512" aria-describedby="password-hint" required>
-      <small id="password-hint">{{.Lang.T "Use at least 15 characters. A passphrase works well." "至少 15 个字符，可以使用便于记忆的长短语。"}}</small>
+      <input id="new-password" type="password" name="password" autocomplete="new-password" minlength="{{passwordMinLength}}" maxlength="512" aria-describedby="password-hint" required>
+      <small id="password-hint">{{printf (.Lang.T "At least %d characters. A longer passphrase is safer." "至少 %d 个字符。较长的密码短语更安全。") (passwordMinLength)}}</small>
 {{end}}
 
 {{define "resetPassword"}}{{template "head" .}}

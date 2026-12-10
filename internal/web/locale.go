@@ -144,7 +144,6 @@ var chineseMessages = map[string]string{
 	"Email or password is incorrect.":                                           "邮箱或密码不正确。",
 	"Password saved. Sign in with your new password.":                           "密码已保存，请使用新密码登录。",
 	"Sign-in is busy. Try again shortly.":                                       "登录服务繁忙，请稍后重试。",
-	passwordRule:                                                                "请使用至少 15 个字符的密码。",
 	"Invalid revision form.":                                                    "版本表单无效，请刷新后重试。",
 	"Select a valid base and draft revision.":                                   "请选择有效的基础版本和草稿版本。",
 	"Confirm that you want to discard the stale draft edits.":                   "请确认要舍弃过期草稿中的修改。",

@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"fmt"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -11,14 +12,16 @@ import (
 )
 
 const (
-	passwordMinLength = 15
+	passwordMinLength = 7
 	passwordMaxBytes  = 512
 	passwordSaltBytes = 16
 	passwordKeyBytes  = 32
 	passwordVersion   = 1
 )
 
-const passwordRule = "Use at least 15 characters for your password."
+func passwordRule(lang language) string {
+	return fmt.Sprintf(lang.T("Use at least %d characters for your password.", "请使用至少 %d 个字符的密码。"), passwordMinLength)
+}
 
 // Bound memory and CPU even when requests arrive for many different emails.
 var passwordWork = make(chan struct{}, 2)

@@ -18,6 +18,7 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 	const origin = "https://cave.example"
 	const member = "builder@cave.test"
 	const legacy = "legacy@cave.test"
+	const shortPassword, minimumPassword, resetPassword = "abc123", "word-72", "moon-39"
 	const updatedPassword = "Second long fixture password"
 	var mail []string
 	h := New(st, Config{AppURL: origin, RequireApproval: true, Mailer: func(_, _, body string) error {
@@ -35,6 +36,9 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		if cookie != nil {
 			r.AddCookie(cookie)
+		}
+		if lang := r.URL.Query().Get("lang"); lang != "" {
+			r.Header.Set("Accept-Language", lang)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -97,10 +101,20 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 	location(request(personalPath, cookie, nil, 303), "/enter")
 	fields := url.Values{"alias": {"Builder"}, "intro": {"Build and share"}}
 	request(entryPath, cookie, fields, 400)
-	fields.Set("password", fixturePassword)
+	fields.Set("password", shortPassword)
+	for _, test := range []struct{ query, hint string }{
+		{"?lang=en", "Use at least 7 characters for your password."},
+		{"?lang=zh-CN", "请使用至少 7 个字符的密码。"},
+	} {
+		body := request(entryPath+test.query, cookie, fields, 400).Body.String()
+		if !strings.Contains(body, `minlength="7"`) || !strings.Contains(body, test.hint) {
+			t.Fatal("incorrect signup password requirement")
+		}
+	}
+	fields.Set("password", minimumPassword)
 	location(request(entryPath, cookie, fields, 303), "/enter")
 	request("/login", nil, credentials(member, "incorrect password"), 401)
-	pendingLogin := request("/login", nil, credentials(member, fixturePassword), 303)
+	pendingLogin := request("/login", nil, credentials(member, minimumPassword), 303)
 	location(pendingLogin, "/enter")
 	if !strings.Contains(request(entryPath, getCookie(pendingLogin), nil, 200).Body.String(), "Your application is pending") {
 		t.Fatal("applicant lost access to their status after signing in with a password")
@@ -127,9 +141,12 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 	request("/login", nil, credentials(legacy, fixturePassword), 401)
 	reset := link(forgotPath, legacy, resetPath, "forum")
 	request(verifyPath, nil, reset, 400)
-	reset.Set("password", "short")
-	request(resetPath, nil, reset, 400)
-	reset.Set("password", fixturePassword)
+	reset.Set("password", shortPassword)
+	body := request(resetPath, nil, reset, 400).Body.String()
+	if !strings.Contains(body, `minlength="7"`) || !strings.Contains(body, "Use at least 7 characters for your password.") {
+		t.Fatal("incorrect reset password requirement")
+	}
+	reset.Set("password", resetPassword)
 	w := request(resetPath, nil, reset, 303)
 	location(w, "/login?next=forum&password=set")
 	if strings.Contains(w.Header().Get("Set-Cookie"), "cave_session") {
@@ -137,8 +154,8 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 	}
 	location(request(entryPath, legacyCookie, nil, 303), "/login")
 	request(resetPath, nil, reset, 400)
-	first := getCookie(request("/login", nil, credentials(legacy, fixturePassword), 303))
-	second := getCookie(request("/login", nil, credentials(legacy, fixturePassword), 303))
+	first := getCookie(request("/login", nil, credentials(legacy, resetPassword), 303))
+	second := getCookie(request("/login", nil, credentials(legacy, resetPassword), 303))
 	// Check expiry, then verify a second reset cancels both browser sessions
 	// and every other outstanding proof.
 	otherProof := []byte("second legacy reset proof")
@@ -165,7 +182,7 @@ func TestAccountPasswordsPostgreSQL(t *testing.T) {
 	if _, err := st.ResetPassword(ctx, otherProof, []byte("unused"), time.Now().UTC()); err != store.ErrNotFound {
 		t.Fatalf("an outstanding reset survived password reset: %v", err)
 	}
-	request("/login", nil, credentials(legacy, fixturePassword), 401)
+	request("/login", nil, credentials(legacy, resetPassword), 401)
 	newLogin := request("/login", nil, credentials(legacy, updatedPassword), 303)
 	location(newLogin, personalPath)
 	u, _, err := st.SessionUser(ctx, tokenHash(getCookie(newLogin).Value), time.Now().UTC())

@@ -191,7 +191,7 @@ func (a *app) resetPassword(w http.ResponseWriter, r *http.Request, u store.User
 	password := r.PostForm.Get("password")
 	if !validNewPassword(password) {
 		a.render(w, r, http.StatusBadRequest, "resetPassword", view{Title: "Set a new password", User: u, Back: back, Next: next,
-			Message: passwordRule, Data: loginConfirmation{Token: token, Email: email}})
+			Message: passwordRule(requestLanguage(r)), Data: loginConfirmation{Token: token, Email: email}})
 		return
 	}
 	if err := a.store.CheckEmailToken(r.Context(), store.EmailReset, hash, time.Now().UTC()); err != nil {
