@@ -111,8 +111,8 @@
 .entry-followup { margin-top: .8rem; color: var(--signal); }
 
 .entry-guide p { margin: .55rem 0; overflow-wrap: anywhere; }
-.entry-guide .entry-page-types { margin-top: 1.45rem; font: 700 1.25rem/1.4 var(--serif); }
-.entry-guide section { margin-top: 1.6rem; padding-top: .8rem; border-top: 1px solid var(--border); }
+.entry-guide section, .entry-guide .entry-page-types { margin-top: 1.6rem; padding-top: .8rem; border-top: 1px solid var(--border); }
+.entry-guide .entry-page-types { font: 700 1.25rem/1.4 var(--serif); }
 .entry-guide h2 { margin-bottom: .75rem; }
 .entry-guide dt { margin-top: .9rem; font-weight: 650; }
 .entry-guide dd { margin: .25rem 0; padding-bottom: .75rem; border-bottom: 1px dotted var(--border); }
