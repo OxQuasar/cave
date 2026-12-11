@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,12 +53,24 @@ func (flow emailLinkFlow) Path() string { return flow.path }
 func (flow emailLinkFlow) Reset() bool  { return flow.purpose == store.EmailReset }
 
 func (a *app) sendEmailLink(w http.ResponseWriter, r *http.Request, u store.User, flow emailLinkFlow) {
-	if !readForm(w, r) {
-		a.problem(w, r, http.StatusBadRequest, u, "Invalid sign-in form.", flow.path)
-		return
-	}
+	validForm := readForm(w, r)
 	next := loginNext(r)
 	back := withLoginNext(flow.path, next)
+	if a.secure {
+		limit := &a.signupIPLimit
+		if flow.Reset() {
+			limit = &a.resetIPLimit
+		}
+		if wait := limit.allow(emailClientIP(r, a.config.TrustProxyClientIP), time.Now()); wait > 0 {
+			w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+			a.problem(w, r, http.StatusTooManyRequests, u, "Too many email requests. Try again later.", back)
+			return
+		}
+	}
+	if !validForm {
+		a.problem(w, r, http.StatusBadRequest, u, "Invalid sign-in form.", back)
+		return
+	}
 	email := strings.ToLower(strings.TrimSpace(r.PostForm.Get("email")))
 	if !validEmail(email) {
 		a.problem(w, r, http.StatusBadRequest, u, "Enter a valid email address.", back)
@@ -77,14 +90,18 @@ func (a *app) sendEmailLink(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	if a.secure {
-		limit, cap := &a.entryLoginLimit, entryLoginDailyLimit
-		if member {
-			limit, cap = &a.loginLimit, loginDailyLimit
-		}
-		if wait := limit.reserve(email, time.Now(), cap); wait > 0 {
+		reserved := a.emailLimit.reserve(email, time.Now(), member)
+		if reserved == 0 {
 			// Do not expose the account-specific cooldown or budget as an oracle.
 			a.emailSent(w, r, u, flow)
 			return
+		}
+		if reserved == accountEmailDailyLimit-10 || reserved == accountEmailDailyLimit {
+			pool := "new_or_pending"
+			if member {
+				pool = "existing_or_root"
+			}
+			a.config.Log.Warn("Cave account email budget", "pool", pool, "reserved", reserved, "limit", accountEmailDailyLimit)
 		}
 	}
 	secret, _, err := newToken()

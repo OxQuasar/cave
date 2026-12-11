@@ -36,8 +36,11 @@ type Config struct {
 	Shared           *SharedAI            // nil when no shared account is configured
 	RememberedKeys   *RememberedKeyCipher // nil when remembering personal AI credentials is disabled
 	RequireApproval  bool
-	WebSearchEnabled bool
-	providerFor      func(aiCredential) ai.Provider // Allows a local fixture without changing the public endpoints.
+	// TrustProxyClientIP requires a private listener behind a proxy that
+	// appends the actual client IP to X-Forwarded-For.
+	TrustProxyClientIP bool
+	WebSearchEnabled   bool
+	providerFor        func(aiCredential) ai.Provider // Allows a local fixture without changing the public endpoints.
 }
 
 //go:embed templates/*.html static
@@ -65,8 +68,9 @@ type app struct {
 	secure               bool
 	credentials          aiCredentials
 	keyChanges           sync.Mutex // Orders key saves against session revocation.
-	loginLimit           loginLimiter
-	entryLoginLimit      loginLimiter
+	emailLimit           loginLimiter
+	signupIPLimit        emailIPLimiter
+	resetIPLimit         emailIPLimiter
 	passwordLimit        passwordLimiter
 }
 

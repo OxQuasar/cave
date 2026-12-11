@@ -118,7 +118,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	app := web.New(st, web.Config{AppURL: appURL, PreviewURL: previewURL, Mailer: mail, Log: log,
 		PreviewLink: pv.Link, CandidateLink: pv.CandidateLink, Chat: chat.ServeRun, ChatReplay: chat.Runs.ServeReplay,
 		DefaultAIProfile: aiProfile, Shared: shared, RequireApproval: approvalMode == "yes",
-		WebSearchEnabled: chat.WebSearch != nil, RememberedKeys: rememberedKeys})
+		TrustProxyClientIP: os.Getenv("CAVE_TRUST_PROXY_CLIENT_IP") == "yes",
+		WebSearchEnabled:   chat.WebSearch != nil, RememberedKeys: rememberedKeys})
 
 	appAddr := env("CAVE_APP_ADDR", "127.0.0.1:8080")
 	previewAddr := env("CAVE_PREVIEW_ADDR", "127.0.0.1:8081")
