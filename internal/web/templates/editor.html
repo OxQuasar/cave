@@ -291,6 +291,26 @@
   <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
   <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}{{if not $p.UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc $p.UpdatedAt}}{{end}}</p>
+  {{if eq $p.Status "pending"}}
+    {{if .Data.Admin}}
+      <section id="proposal-decision" class="panel proposal-decision" aria-labelledby="proposal-decision-title">
+        <h2 id="proposal-decision-title">{{$.Lang.T "Decision" "审核决定"}}</h2>
+        {{if .Data.Stale}}
+          <p class="warning">{{$.Lang.T "The live page has changed. The author must rebase and resubmit before you can approve." "线上页面已有更新。作者必须变基并重新提交，之后才可批准。"}}</p>
+        {{else}}
+          <p>{{$.Lang.T "Approval publishes the exact candidate immediately. Rejection leaves the live page unchanged." "批准后将立即发布此提案版本。驳回不会更改线上页面。"}}</p>
+        {{end}}
+        <form class="actions" method="post" action="{{.Data.ReviewURL}}">
+          <input type="hidden" name="candidate_id" value="{{$p.CandidateID}}">
+          <button type="submit" name="decision" value="approve" {{if .Data.Stale}}disabled{{end}}>{{$.Lang.T "Approve and publish" "批准并发布"}}</button>
+          <button class="secondary" type="submit" name="decision" value="reject">{{$.Lang.T "Reject proposal" "驳回提案"}}</button>
+          <a href="#proposal-diff-title">{{$.Lang.T "Review submitted changes" "查看提交的修改"}}</a>
+        </form>
+      </section>
+    {{else}}
+      <p class="proposal-decision">{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
+    {{end}}
+  {{end}}
   <dl class="revisions"><dt>{{$.Lang.T "Base" "基础版本"}}</dt><dd><code>{{$p.BaseID}}</code></dd><dt>{{$.Lang.T "Candidate" "提案版本"}}</dt><dd><code>{{$p.CandidateID}}</code></dd></dl>
   <section class="proposal-preview" aria-labelledby="proposal-preview-title">
     <header class="actions">
@@ -317,20 +337,9 @@
       {{$preview := $.Data.ImagePrefix}}
       <ul>{{range .}}<li>{{if $preview}}<a href="{{$preview}}{{.}}" target="_blank" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</li>{{end}}</ul>
     {{end}}
-  </section>
-  {{if and (eq $p.Status "pending") (not .Data.Admin)}}
-    <p>{{if .Data.Stale}}{{$.Lang.T "The live page changed since this was submitted, so it can no longer be approved as is." "提交后线上页面已有更新，此提案无法按原样批准。"}}{{else}}{{$.Lang.T "Waiting for an admin of this community to approve or reject it." "等待社区管理员批准或驳回。"}}{{end}}</p>
-  {{else if eq $p.Status "pending"}}
-    {{if .Data.Stale}}
-      <p class="warning">{{$.Lang.T "The live page changed. This proposal can be rejected, but it cannot be approved. Ask the author to rebase and submit again to update this proposal." "线上页面已有更新。当前提案可以驳回，但不能批准。请作者变基后重新提交以更新此提案。"}}</p>
-    {{else}}
-      <p>{{$.Lang.T "Approval immediately publishes the exact candidate shown above. Rejection leaves the live page unchanged." "批准后将立即发布上方预览的版本。驳回后继续使用当前线上版本。"}}</p>
+    {{if and .Data.Admin (eq $p.Status "pending")}}
+      <p><a href="#proposal-decision">{{$.Lang.T "Back to decision" "返回审核决定"}}</a></p>
     {{end}}
-    <form class="actions" method="post" action="{{.Data.ReviewURL}}">
-      <input type="hidden" name="candidate_id" value="{{$p.CandidateID}}">
-      <button type="submit" name="decision" value="approve" {{if .Data.Stale}}disabled{{end}}>{{$.Lang.T "Approve and publish" "批准并发布"}}</button>
-      <button class="secondary" type="submit" name="decision" value="reject">{{$.Lang.T "Reject proposal" "驳回提案"}}</button>
-    </form>
-  {{end}}
+  </section>
   {{template "proposalDiscussion" .}}
 {{template "foot" .}}{{end}}

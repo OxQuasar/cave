@@ -422,13 +422,17 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if body := get("", review, 200); strings.Contains(body, `value="approve"`) || !strings.Contains(body, "Waiting for an admin") {
 		t.Fatal("a public proposal should show no decision to non-admins")
 	}
-	if body := get(admin, review, 200); !strings.Contains(body, `value="approve"`) {
-		t.Fatal("admins should see the decision")
-	} else {
-		assertDocument(body, draftPrefix, true)
-		if strings.Contains(body, "data-draft-frame") || strings.Contains(body, "data-storage-page=") {
-			t.Fatal("the pinned proposal preview should be read-only")
-		}
+	reviewBody := get(admin, review, 200)
+	approve := strings.Index(reviewBody, `value="approve"`)
+	if preview := strings.Index(reviewBody, `id="proposal-preview-title"`); approve < 0 || preview < 0 || approve >= preview {
+		t.Fatal("admins should see the decision before the preview")
+	}
+	if !strings.Contains(reviewBody, `href="#proposal-diff-title"`) || !strings.Contains(reviewBody, `href="#proposal-decision"`) {
+		t.Fatal("review should link between the decision and the changes")
+	}
+	assertDocument(reviewBody, draftPrefix, true)
+	if strings.Contains(reviewBody, "data-draft-frame") || strings.Contains(reviewBody, "data-storage-page=") {
+		t.Fatal("the pinned proposal preview should be read-only")
 	}
 	like := url.Values{"like": {"yes"}}
 	comment := url.Values{"body": {"<b>Public feedback</b>"}}
