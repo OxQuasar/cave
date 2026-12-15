@@ -167,7 +167,7 @@
   <article class="entry-guide">
     <a class="auth-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
     <h1>{{.Lang.T "Agent API guide" "Agent API 指南"}}</h1>
-    <p>{{.Lang.T "Pair an agent with your drafts across one community, or limit it to a single page. Community-wide pairings cannot submit or publish changes directly." "可将 Agent 配对到一个社区内的所有个人草稿，也可仅授权单个页面。社区级配对不能直接提交或发布修改。"}}</p>
+    <p>{{.Lang.T "Pair an agent with your drafts across one community, or limit it to a single page. Community admins may opt in to direct submission and publication of their own changes for either scope." "可将 Agent 配对到一个社区内的所有个人草稿，也可仅授权单个页面。社区管理员可为任一范围的配对授权，允许 Agent 直接提交并发布管理员自己的修改。"}}</p>
     <section>
       <h2>{{.Lang.T "Connect your agent" "连接你的 Agent"}}</h2>
       <p><a href="{{if .User.Approved}}/personal/ai-settings#local-agent-heading{{else if .User.ID}}/enter{{else}}/login?next=agent{{end}}">{{.Lang.T "Open AI settings" "打开 AI 设置"}}</a>{{.Lang.T " and copy the pairing instructions into your agent chat. The agent needs HTTP access to the site named in those instructions." "，复制配对说明并粘贴到你的 Agent 对话中。Agent 需要能够通过 HTTP 访问说明中指定的站点。"}}</p>
@@ -175,7 +175,7 @@
     </section>
     <section>
       <h2>{{.Lang.T "Requests" "接口"}}</h2>
-      <p>{{.Lang.T "For a community pairing, pass the exact" "使用社区级配对时，在状态查询及每次草稿操作中都须传入准确的"}} <code>page_id</code>{{.Lang.T " on the status check and every draft operation. There is no default page." "。没有默认页面。"}}</p>
+      <p>{{.Lang.T "For a community pairing, pass the exact" "使用社区级配对时，状态查询、草稿操作、提交及审批都须传入准确的"}} <code>page_id</code>{{.Lang.T " on status checks, draft operations, submission, and approval. There is no default page." "。没有默认页面。"}}</p>
       <dl>
         <dt><code>POST /api/agent/exchange</code></dt>
         <dd>{{.Lang.T "Send the one-time pairing" "提交一次性配对码"}} <code>code</code>{{.Lang.T ". Keep the returned token in private session state. For subsequent requests use" "。将返回的令牌保存在私有会话中，后续请求使用"}} <code>Authorization: Bearer TOKEN</code>{{.Lang.T "." "。"}}</dd>
@@ -190,11 +190,11 @@
         <dt><code>POST /api/agent/prepare-submission</code></dt>
         <dd>{{.Lang.T "Send the exact community draft revision_id. Give the returned confirmation_url to the signed-in owner to confirm the proposal in Cave." "提交准确的社区草稿 revision_id。把返回的 confirmation_url 交给草稿所有者登录 Cave 后确认提案。"}}</dd>
         <dt><code>POST /api/agent/subpages</code></dt>
-        <dd>{{.Lang.T "With an eligible community-admin pairing, send request_id, parent_page_id and name to create an unpublished child. Reuse the same inputs on retry. The page stays private until signed-in approval." "使用具备权限的社区管理员配对，提交 request_id、parent_page_id 和 name，以创建未发布的子页面。重试时使用相同参数。页面在登录审批通过前保持私有。"}}</dd>
+        <dd>{{.Lang.T "With an eligible community-admin pairing, send request_id, parent_page_id and name to create an unpublished child. Reuse the same inputs on retry. The page stays private until first approval, either in Cave or by an opted-in community agent acting on its owner’s behalf." "使用具备权限的社区管理员配对，提交 request_id、parent_page_id 和 name，以创建未发布的子页面。重试时使用相同参数。首次审批前页面保持私有，可在 Cave 中审批，也可由获授权的社区 Agent 代表所有者审批。"}}</dd>
         <dt><code>POST /api/agent/submit</code></dt>
         <dd>{{.Lang.T "With the community-admin submit and publish opt-in, send the exact revision_id to create a pending proposal without a browser click. The response includes proposal_id, candidate_id and proposal_url. This does not publish the page." "社区管理员在配对时启用提交与发布权限后，发送准确的 revision_id 即可生成待审核提案，无需在浏览器中确认。响应包含 proposal_id、candidate_id 和 proposal_url。此操作不会发布页面。"}}</dd>
         <dt><code>POST /api/agent/approve</code></dt>
-        <dd>{{.Lang.T "When asked to publish, send the reviewed proposal_id and candidate_id. For a new draft, use the exact IDs returned by submit. Approval publishes immediately; it requires permission and can approve only the pairing owner’s pending proposals on the paired page." "收到发布请求时，发送已审核的 proposal_id 和 candidate_id。对于新草稿，请使用 submit 返回的准确 ID。批准后会立即发布；此操作需获授权，且仅可批准配对所有者在配对页面的待审核提案。"}}</dd>
+        <dd>{{.Lang.T "When asked to publish, send the reviewed proposal_id and candidate_id. For a new draft, use the exact IDs returned by submit. Approval publishes immediately; it requires permission and can approve only the pairing owner’s pending proposals on the exact target page." "收到发布请求时，发送已审核的 proposal_id 和 candidate_id。对于新草稿，请使用 submit 返回的准确 ID。批准后会立即发布；此操作需获授权，且仅可批准配对所有者在准确目标页面上的待审核提案。"}}</dd>
         <dt><code>POST /api/agent/rebase</code></dt>
         <dd>{{.Lang.T "If finish returns 409, send the original" "如果 finish 返回 409，提交原来的"}} <code>turn_id</code>{{.Lang.T ". Reapply the edits to the returned draft and retry finish once with the new revision. If there is another conflict, keep the local edits and ask the user to check their draft." "。在返回的草稿上重新应用修改，并使用新版本重试一次 finish。如再次冲突，保留本地修改，请用户检查草稿。"}}</dd>
       </dl>

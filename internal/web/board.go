@@ -259,7 +259,8 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	v.Editor.AgentCursor = cursor
 	v.Settings = settingsView{
 		aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agents: agents,
-		CanGrantApproval: v.Admin && !p.IsUnpublished(), PageID: p.ID, CommunityID: p.RootID(), DraftOwnerID: u.ID,
+		CanGrantApproval: v.Admin && !p.IsUnpublished(), CanGrantCommunityApproval: v.Admin,
+		PageID: p.ID, CommunityID: p.RootID(), DraftOwnerID: u.ID,
 	}
 	if p.IsSubpage() {
 		v.Settings.CommunitySettingsPath = v.CommunityPath() + "?view=draft&panel=settings"

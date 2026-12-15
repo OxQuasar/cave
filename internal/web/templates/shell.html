@@ -232,8 +232,12 @@
     <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}" data-agent-path="{{.Data.AgentPath}}" data-agent-board="{{.Data.BoardPath}}"{{if .Data.BoardPath}} data-agent-community-id="{{.Data.CommunityID}}" data-agent-page-id="{{.Data.PageID}}" data-agent-owner-id="{{.Data.DraftOwnerID}}"{{end}}>
       <h2 id="local-agent-heading">{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</h2>
       {{if .Data.BoardPath}}
-        <p>{{$.Lang.T "A community pairing can edit your drafts on known pages in this community. It cannot submit or publish; you confirm submissions in Cave for admin review. Pairings stay active until disconnected, even after sign-out." "社区配对可编辑你在本社区已知页面上的草稿，但不能提交或发布。你需要在 Cave 中确认提交，再由社区管理员审核。退出后，配对仍然有效，直到手动断开。"}}</p>
+        <p>{{$.Lang.T "A community pairing can edit your drafts on any page you can edit in this community. By default, you submit in Cave for admin review. Pairings stay active until disconnected, even after sign-out." "社区配对可编辑你在本社区有权编辑的任何页面上的草稿。默认情况下，你需要在 Cave 中提交修改，再由社区管理员审核。退出后，配对仍然有效，直到手动断开。"}}</p>
         <p><a href="/pages/{{.Data.PageID}}/editor">{{$.Lang.T "Exact page editor" "此页面的编辑器"}}</a> · {{$.Lang.T "Page ID" "页面 ID"}}: <code>{{.Data.PageID}}</code></p>
+        {{if .Data.CanGrantCommunityApproval}}
+          <label><span><input type="checkbox" data-agent-community-allow-submit-and-publish :disabled="pairBusy" aria-describedby="agent-community-publish-scope"> {{$.Lang.T "Allow this agent to submit and publish your changes across this community" "允许此 Agent 在整个社区提交并发布你的修改"}}</span></label>
+          <p id="agent-community-publish-scope">{{$.Lang.T "This includes first publication of your private subpages, without another confirmation in Cave. The agent cannot approve anyone else’s proposals. Disconnect the pairing to revoke access." "此权限包括首次发布你的私有子页面，无需在 Cave 中再次确认。Agent 不能批准其他人的提案。断开配对即可撤销权限。"}}</p>
+        {{end}}
         <div class="actions">
           <button type="button" @click="authorizeCommunityAndCopy" :disabled="pairBusy">{{$.Lang.T "Pair community and copy" "配对此社区并复制说明"}}</button>
         </div>
@@ -250,7 +254,7 @@
       {{end}}
       <div x-cloak :hidden="!pairCode" class="stack">
         <label>{{$.Lang.T "Paste these instructions into your existing agent chat" "将这段说明粘贴到你的 Agent 对话"}} <textarea data-agent-instructions rows="4" readonly :value="agentInstructions"></textarea></label>
-        <div><button type="button" class="secondary" @click="copyAgentInstructions">{{$.Lang.T "Copy instructions" "复制说明"}}</button></div>
+        <div><button type="button" class="secondary" @click="copyAgentInstructions" :disabled="pairBusy">{{$.Lang.T "Copy instructions" "复制说明"}}</button></div>
       </div>
       {{if not .Data.BoardPath}}{{template "agentLauncher" .}}{{end}}
       <p x-cloak x-show="pairRef">{{$.Lang.T "Pairing reference:" "配对编号："}} <code x-text="pairRef"></code> ·
@@ -265,7 +269,7 @@
       {{$agentPath := .Data.AgentPath}}
       {{range .Data.Agents}}
         <form class="actions" method="post" action="{{$agentPath}}/disconnect/{{.ID}}">
-          <span><code>{{printf "%.8s" .ID}}</code>{{if $.Data.BoardPath}} · {{if .CommunityScope}}{{$.Lang.T "Community pairing" "社区配对"}}{{else}}{{$.Lang.T "Exact-page pairing" "单页面配对"}}{{end}}{{end}} · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}{{if .AllowApprove}} · {{if not $.Data.CanGrantApproval}}{{$.Lang.T "Publishing permissions require a current admin role" "发布权限需要当前管理员身份"}}{{else if .AllowSubmit}}{{$.Lang.T "Can submit and publish your changes" "可提交并发布你的修改"}}{{else}}{{$.Lang.T "Can approve and publish your proposals (no direct submission)" "可批准并发布你的提案（不可直接提交）"}}{{end}}{{end}}</span>
+          <span><code>{{printf "%.8s" .ID}}</code>{{if $.Data.BoardPath}} · {{if .CommunityScope}}{{$.Lang.T "Community pairing" "社区配对"}}{{else}}{{$.Lang.T "Exact-page pairing" "单页面配对"}}{{end}}{{end}} · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}{{if .AllowApprove}} · {{if not $.Data.CanGrantApproval}}{{$.Lang.T "Publishing permissions require a current admin role" "发布权限需要当前管理员身份"}}{{else if and .CommunityScope .AllowSubmit}}{{$.Lang.T "Can submit and publish your changes across this community" "可在整个社区提交并发布你的修改"}}{{else if .AllowSubmit}}{{$.Lang.T "Can submit and publish your changes" "可提交并发布你的修改"}}{{else}}{{$.Lang.T "Can approve and publish your proposals (no direct submission)" "可批准并发布你的提案（不可直接提交）"}}{{end}}{{end}}</span>
           <button type="submit" class="secondary" aria-label="{{$.Lang.T "Disconnect pairing" "断开配对"}} {{printf "%.8s" .ID}}">{{$.Lang.T "Disconnect" "断开连接"}}</button>
         </form>
       {{else}}<p>{{$.Lang.T "No active pairings." "没有现有配对。"}}</p>{{end}}

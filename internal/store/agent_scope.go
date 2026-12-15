@@ -58,7 +58,7 @@ func (s *Store) AgentScope(ctx context.Context, token []byte, target AgentTarget
 	scope.OwnerID = g.userID
 	scope.CommunityScope = g.communityScope
 	scope.CanCreateSubpages = g.communityScope && g.allowCreateSubpage && admin && !scope.Page.IsUnpublished()
-	scope.CanApprove = !g.communityScope && g.allowApprove && admin && !scope.Page.IsUnpublished()
+	scope.CanApprove = admin && g.allowsReviewOn(scope.Page)
 	scope.CanSubmit = g.allowSubmit && scope.CanApprove
 	return scope, nil
 }
@@ -69,6 +69,11 @@ type agentGrant struct {
 	allowCreateSubpage bool
 	allowApprove       bool
 	allowSubmit        bool
+}
+
+// The target must already be in scope. Exact-page grants cannot perform first publication.
+func (g agentGrant) allowsReviewOn(p Page) bool {
+	return g.allowApprove && (g.communityScope || !p.IsUnpublished())
 }
 
 func (g agentGrant) targetPageID(target AgentTarget) (string, error) {
@@ -143,7 +148,7 @@ func lockAgentAction(ctx context.Context, tx *sql.Tx, token []byte, target Agent
 	if err != nil {
 		return Page{}, g, err
 	}
-	if review && (g.communityScope || !g.allowApprove) {
+	if review && !g.allowApprove {
 		return Page{}, g, ErrAgentApproval
 	}
 	pageID, err := g.targetPageID(target)
@@ -163,11 +168,15 @@ func lockAgentAction(ctx context.Context, tx *sql.Tx, token []byte, target Agent
 	if err != nil {
 		return Page{}, g, err
 	}
-	if review && p.IsUnpublished() {
-		return Page{}, g, ErrAgentApproval
-	}
 	if err := g.checkTargetPage(p); err != nil {
+		if review {
+			// Do not distinguish someone else's hidden page from a missing one.
+			return Page{}, g, ErrAgentApproval
+		}
 		return Page{}, g, err
+	}
+	if review && !g.allowsReviewOn(p) {
+		return Page{}, g, ErrAgentApproval
 	}
 	return p, g, lockAgentGrant(ctx, tx, token, g)
 }

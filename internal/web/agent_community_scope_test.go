@@ -95,16 +95,26 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 		return token, result["connection_id"].(string)
 	}
 	form := url.Values{"scope": {"community"}}
+	publishForm := url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "draft_owner_id": {adminID}}
+	memberPublishForm := url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "draft_owner_id": {memberID}}
 	pairPath := pagePath(book) + "/agent/pair"
 	call("POST", pairPath, "", "", form, 401)
-	call("POST", personalPath+"/agent/pair", admin, "", form, 400)
+	call("POST", personalPath+"/agent/pair", admin, "", publishForm, 400)
+	call("POST", pairPath, member, "", memberPublishForm, 403)
+	call("POST", pairPath, admin, "", memberPublishForm, 409) // Settings rendered for a different account.
+	call("POST", pairPath, admin, "", url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}}, 400)
 	for _, invalid := range []url.Values{
 		{"scope": {"community", "community"}}, {"scope": {"other"}},
-		{"scope": {"community"}, "allow_submit_and_publish": {"yes"}},
+		{"scope": {"community"}, "allow_submit_and_publish": {"yes", "yes"}},
+		{"scope": {"community"}, "allow_submit_and_publish": {""}},
+		{"scope": {"community"}, "allow_submit_and_publish": {"YES"}},
 		{"scope": {"community"}, "allow_approve": {"yes"}},
+		{"scope": {"community"}, "allow_submit": {"yes"}},
 		{"scope": {"community"}, "allow_create_subpage": {"yes"}},
+		{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "unexpected": {"yes"}},
 	} {
 		call("POST", pairPath, admin, "", invalid, 400)
+		call("POST", pairPath, member, "", invalid, 400)
 	}
 	adminToken, grantID := pair(book, admin, form) // The descendant route anchors the same grant at the root.
 	legacy, legacyID := pair(root, admin, nil)
@@ -238,6 +248,7 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	call("GET", confirm.RequestURI(), member, "", nil, 403)
 	call("POST", confirm.Path, "", adminToken, confirm.Query(), 401)
 	post("/api/agent/submit", "", revision, 403)
+	post("/api/agent/submit", book.ID, revision, 403)
 	proposals, err := st.Proposals(ctx, book.ID)
 	must(err)
 	if len(proposals) != 0 {
@@ -245,7 +256,9 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	}
 	proposal, err := st.Submit(ctx, d)
 	must(err)
-	post("/api/agent/approve", "", map[string]any{"proposal_id": proposal.ID, "candidate_id": head}, 403)
+	decision := map[string]any{"proposal_id": proposal.ID, "candidate_id": head}
+	post("/api/agent/approve", "", decision, 403)
+	post("/api/agent/approve", book.ID, decision, 403)
 	current, err := st.GetPage(ctx, book.ID)
 	must(err)
 	if current.LiveID != book.LiveID {
@@ -273,7 +286,10 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	childExact, childExactID := pair(book, admin, url.Values{"allow_submit_and_publish": {"yes"}})
 	childHTML := settings(childSettingsPath, admin)
 	primary := `<button type="button" @click="authorizeCommunityAndCopy" :disabled="pairBusy">Pair community and copy</button>`
-	contains(childHTML, primary, `data-agent-path="`+pagePath(book)+`/agent"`, `data-agent-page-id="`+book.ID+`"`,
+	const communityPublishControl = `<input type="checkbox" data-agent-community-allow-submit-and-publish :disabled="pairBusy" aria-describedby="agent-community-publish-scope">`
+	contains(rootHTML, communityPublishControl)
+	contains(childHTML, primary, communityPublishControl, `This includes first publication of your private subpages`,
+		`data-agent-path="`+pagePath(book)+`/agent"`, `data-agent-page-id="`+book.ID+`"`,
 		`data-agent-community-id="`+root.ID+`"`, `data-agent-owner-id="`+adminID+`"`,
 		`href="`+editorPath(book.ID)+`">Exact page editor</a> · Page ID: <code>`+book.ID+`</code>`,
 		`href="`+strings.ReplaceAll(rootSettingsPath, "&", "&amp;")+`">Manage community pairings on the main page</a>`,
@@ -288,7 +304,7 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	personalHTML := settings(aiSettings, admin)
 	contains(personalHTML, `Authorize and copy`, `Generate launcher code`)
 	for _, body := range []string{memberHTML, personalHTML} {
-		if strings.Contains(body, `data-agent-allow-submit-and-publish`) {
+		if strings.Contains(body, `data-agent-allow-submit-and-publish`) || strings.Contains(body, `data-agent-community-allow-submit-and-publish`) {
 			t.Fatal("non-admin or personal settings exposed the publish checkbox")
 		}
 	}
@@ -303,4 +319,46 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	call("GET", statusPath(book.ID), "", adminToken, nil, 401)
 	post(messages, book.ID, message, 401)
 	call("GET", status, "", legacy, nil, 200)
+
+	// Opted-in publishing uses the descendant supplied on each call, not the anchor.
+	publisher, publisherID := pair(book, admin, publishForm)
+	connections, err = st.AgentConnections(ctx, root.ID, adminID)
+	must(err)
+	if len(connections) != 2 || !containsGrant(connections, publisherID, true, true) || !containsGrant(connections, legacyID, false, false) {
+		t.Fatalf("opt-in stored incorrect flags or changed the existing grant: %+v", connections)
+	}
+	if got := read(call("GET", statusPath(book.ID), "", publisher, nil, 200)); got["can_submit_proposals"] != true || got["can_approve_own_proposals"] != true {
+		t.Fatalf("publish flags missing from status: %v", got)
+	}
+	const submit, approve = "/api/agent/submit", "/api/agent/approve"
+	call("POST", submit, "", publisher, revision, 400)
+	call("POST", approve, "", publisher, decision, 400)
+	decision["page_id"] = book.ID
+	revision["page_id"] = book.ID
+	if got := read(call("POST", submit, "", publisher, revision, 200)); got["proposal_id"] != proposal.ID || got["candidate_id"] != head {
+		t.Fatalf("submit did not reuse the exact pending proposal: %v", got)
+	}
+	otherDraft, err := st.GetDraft(ctx, book.ID, memberID)
+	must(err)
+	otherRev, err := st.CommitAIEdit(ctx, otherDraft, map[string]string{"index.html": "Another member's candidate"}, true)
+	must(err)
+	otherDraft.HeadID = otherRev.ID
+	otherProposal, err := st.Submit(ctx, otherDraft)
+	must(err)
+	call("POST", approve, "", publisher, map[string]any{"page_id": book.ID, "proposal_id": otherProposal.ID, "candidate_id": otherRev.ID}, 403)
+	call("POST", approve, "", publisher, decision, 200)
+	current, err = st.GetPage(ctx, book.ID)
+	must(err)
+	if current.LiveID != head {
+		t.Fatal("opted-in community grant did not publish the exact descendant's candidate")
+	}
+}
+
+func containsGrant(connections []store.AgentConnection, id string, communityScope, canPublish bool) bool {
+	for _, c := range connections {
+		if c.ID == id {
+			return c.CommunityScope == communityScope && c.AllowApprove == canPublish && c.AllowSubmit == canPublish
+		}
+	}
+	return false
 }

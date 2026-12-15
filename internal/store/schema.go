@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49} {
 			version := i + 1
 			if version == pageBodySchemaVersion {
 				if err := migratePageBodies(ctx, tx); err != nil {
@@ -656,4 +656,12 @@ var schemaV48 = []string{
 		name text NOT NULL,
 		PRIMARY KEY (connection_id, request_id)
 	)`,
+}
+
+var schemaV49 = []string{
+	// Replace v47's draft-only restriction without touching existing grants.
+	// Exact-page grants may still have approval without submission.
+	`ALTER TABLE agent_connections DROP CONSTRAINT agent_connections_check4,
+		ADD CONSTRAINT agent_connections_community_publish_flags_check
+		CHECK (NOT community_scope OR allow_approve = allow_submit)`,
 }

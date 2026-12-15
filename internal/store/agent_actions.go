@@ -54,9 +54,9 @@ func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, target
 }
 
 // AgentSubmitDraft submits the exact current draft without advancing the live page.
-func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, revisionID string) (Proposal, error) {
+func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, target AgentTarget, revisionID string) (Proposal, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
-		p, g, err := lockAgentAction(ctx, tx, token, AgentTarget{}, pagePin, true)
+		p, g, err := lockAgentAction(ctx, tx, token, target, pagePin, true)
 		if errors.Is(err, ErrAgentApproval) || (err == nil && !g.allowSubmit) {
 			return Proposal{}, ErrAgentSubmission
 		}
@@ -71,13 +71,13 @@ func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, revisionID s
 	})
 }
 
-func (s *Store) AgentApproveProposal(ctx context.Context, token []byte, proposalID, candidateID string) error {
+func (s *Store) AgentApproveProposal(ctx context.Context, token []byte, target AgentTarget, proposalID, candidateID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, g, err := lockAgentAction(ctx, tx, token, AgentTarget{}, pagePublish, true)
+		p, g, err := lockAgentAction(ctx, tx, token, target, pagePublish, true)
 		if err != nil {
 			return err
 		}
-		return approvalError(decideProposal(ctx, tx, g.pageID, proposalID, candidateID, g.userID, true))
+		return approvalError(decideProposal(ctx, tx, p.ID, proposalID, candidateID, g.userID, true))
 	})
 }
 

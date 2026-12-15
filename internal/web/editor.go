@@ -22,6 +22,7 @@ type settingsView struct {
 	Origin                            string
 	Agents                            []store.AgentConnection
 	CanGrantApproval                  bool
+	CanGrantCommunityApproval         bool
 	BoardPath, ThreadID               string
 	PageID, CommunityID, DraftOwnerID string
 	CommunitySettingsPath             string

@@ -433,6 +433,148 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	call("POST", pagePath(root)+"/agent/disconnect/"+grant, owner, "", nil, 303)
 	create(token, req1, parent.ID, name, 401)
 	get(editorPath(second), owner, 303) // Revoking a grant does not remove the page or its owner.
+
+	// A new opt-in can automate first publication; save and finish still only stage edits.
+	publishForm := url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "draft_owner_id": {ownerID}}
+	publisher, publishGrant := pair(pagePath(parent), owner, publishForm)
+	otherPublisher, _ := pair(pagePath(root), founder, url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "draft_owner_id": {founderID}})
+	const autoReq, autoTurn = "00000000-0000-4000-8000-000000000204", "00000000-0000-4000-8000-000000000205"
+	const autoName = "Automated first publication"
+	autoReceipt := read(create(publisher, autoReq, parent.ID, autoName, 200))
+	auto, err := st.GetPage(ctx, autoReceipt["page_id"].(string))
+	must(err)
+	autoPath := pagePath(auto)
+	autoStatus := "/api/agent/status?page_id=" + auto.ID
+	assertPublishFlags := func(bearer string, allowed bool) {
+		t.Helper()
+		s := read(call("GET", autoStatus, "", bearer, nil, 200))
+		var flag any
+		if allowed {
+			flag = true
+		}
+		if s["can_submit_proposals"] != flag || s["can_approve_own_proposals"] != flag || s["can_create_subpages"] != false {
+			t.Fatalf("unexpected hidden target capabilities: %v", s)
+		}
+	}
+	assertPublishFlags(publisher, true)
+	call("GET", autoStatus, "", otherPublisher, nil, 403)
+	call("POST", "/api/agent/messages", "", publisher, map[string]string{"page_id": auto.ID, "turn_id": autoTurn, "prompt": "Edit a private child"}, 200)
+	autoHead := read(call("POST", "/api/agent/finish", "", publisher, map[string]any{"page_id": auto.ID, "turn_id": autoTurn,
+		"revision_id": auto.LiveID, "files": map[string]string{"index.html": "<h1>First automated candidate</h1>"}}, 200))["revision_id"].(string)
+	autoDraft := map[string]string{"page_id": auto.ID, "revision_id": autoHead}
+	call("POST", "/api/agent/save", "", publisher, autoDraft, 200)
+	if proposals, err := st.ProposalsForViewer(ctx, auto.ID, ownerID); err != nil || len(proposals) != 0 {
+		t.Fatalf("finish or save submitted a proposal: %+v, %v", proposals, err)
+	}
+	public(auto, "", 404)
+	get(reviewPath(auto.ID), founder, 404)
+
+	const submitPath, approvePath = "/api/agent/submit", "/api/agent/approve"
+	submitAgent := func(bearer, pageID, head string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return call("POST", submitPath, "", bearer, map[string]string{"page_id": pageID, "revision_id": head}, want)
+	}
+	approveAgent := func(bearer, pageID, id, candidate string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return call("POST", approvePath, "", bearer, map[string]string{"page_id": pageID, "proposal_id": id, "candidate_id": candidate}, want)
+	}
+	call("POST", submitPath, "", publisher, map[string]any{"page_id": nil, "revision_id": autoHead}, 400)
+	call("POST", submitPath+"?page_id="+auto.ID, "", publisher, map[string]string{"revision_id": autoHead}, 400)
+	for _, wrong := range []string{root.ID, parent.ID, child.ID} { // Sibling and ancestors are in scope but have different drafts.
+		submitAgent(publisher, wrong, autoHead, 409)
+	}
+	submitAgent(publisher, auto.ID, candidateID, 409)
+	submitAgent(otherPublisher, auto.ID, autoHead, 403)
+	pendingAuto := read(submitAgent(publisher, auto.ID, autoHead, 200))
+	autoProposal := pendingAuto["proposal_id"].(string)
+	autoReview := reviewPath(auto.ID) + "/" + autoProposal
+	if pendingAuto["status"] != "pending" || pendingAuto["candidate_id"] != autoHead || pendingAuto["proposal_url"] != origin+autoReview {
+		t.Fatalf("unexpected first submit response: %v", pendingAuto)
+	}
+	public(auto, "", 404)
+	get(autoPath, "", 404)
+	get(autoReview, "", 404)
+	get(autoReview, member, 404)
+	assertHTML(autoReview, founder, []string{"First automated candidate"}, []string{editorPath(auto.ID)})
+	get(autoReview, owner, 200)
+	assertHTML(parentProposals, founder, []string{autoReview}, nil)
+	assertHTML(parentProposals, member, nil, []string{autoReview, autoName})
+
+	// Even valid proposals and drafts on other targets cannot substitute for the requested page.
+	foreignOwned, err := st.CreateCommunity(ctx, ownerID, "Another automation community", "Isolation fixture", seed)
+	must(err)
+	makeProposal := func(p store.Page) store.Proposal {
+		t.Helper()
+		d, err := st.GetDraft(ctx, p.ID, ownerID)
+		must(err)
+		r, err := st.CommitAIEdit(ctx, d, map[string]string{"index.html": "Not the hidden child"}, true)
+		must(err)
+		d.HeadID = r.ID
+		proposal, err := st.Submit(ctx, d)
+		must(err)
+		return proposal
+	}
+	rootProposal, foreignProposal := makeProposal(root), makeProposal(foreignOwned)
+	submitAgent(publisher, foreignOwned.ID, foreignProposal.CandidateID, 403)
+	approveAgent(publisher, foreignOwned.ID, foreignProposal.ID, foreignProposal.CandidateID, 403)
+	approveAgent(publisher, auto.ID, rootProposal.ID, rootProposal.CandidateID, 403)
+	approveAgent(publisher, auto.ID, proposalID, candidateID, 403) // Real proposal ID from a sibling.
+	for _, wrong := range []string{root.ID, parent.ID, child.ID} {
+		approveAgent(publisher, wrong, autoProposal, autoHead, 403)
+	}
+	approveAgent(otherPublisher, auto.ID, autoProposal, autoHead, 403)
+	call("POST", approvePath, "", publisher, map[string]any{"page_id": true, "proposal_id": autoProposal, "candidate_id": autoHead}, 400)
+	rootExact, _ := pair(pagePath(root), owner, url.Values{"allow_submit_and_publish": {"yes"}})
+	submitAgent(rootExact, auto.ID, autoHead, 403)
+	approveAgent(rootExact, auto.ID, autoProposal, autoHead, 403)
+
+	autoWorking, err := st.GetDraft(ctx, auto.ID, ownerID)
+	must(err)
+	autoNext, err := st.CommitAIEdit(ctx, autoWorking, map[string]string{"index.html": "<h1>Replacement automated candidate</h1>"}, true)
+	must(err)
+	submitAgent(publisher, auto.ID, autoHead, 409) // No longer the draft head.
+	if replaced := read(submitAgent(publisher, auto.ID, autoNext.ID, 200)); replaced["proposal_id"] != autoProposal || replaced["candidate_id"] != autoNext.ID {
+		t.Fatalf("replacement moved off the exact proposal: %v", replaced)
+	}
+	approveAgent(publisher, auto.ID, autoProposal, autoHead, 409)    // Previous reviewed candidate.
+	approveAgent(publisher, auto.ID, autoProposal, candidateID, 409) // Different page's revision.
+	autoWorking.HeadID = autoNext.ID
+	autoPrivate, err := st.CommitAIEdit(ctx, autoWorking, map[string]string{"index.html": "<h1>Still a private working draft</h1>"}, false)
+	must(err)
+
+	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, false))
+	assertPublishFlags(publisher, false)
+	call("POST", autoPath+"/agent/pair", owner, "", publishForm, 403)
+	submitAgent(publisher, auto.ID, autoPrivate.ID, 403)
+	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 403)
+	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, true))
+	assertPublishFlags(publisher, true)
+	call("POST", pagePath(root)+"/agent/disconnect/"+publishGrant, owner, "", nil, 303)
+	call("GET", autoStatus, "", publisher, nil, 401)
+	submitAgent(publisher, auto.ID, autoPrivate.ID, 401)
+	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 401)
+	public(auto, "", 404)
+
+	publisher, _ = pair(autoPath, owner, publishForm) // The owner's hidden page still anchors the grant at the root.
+	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 200)
+	autoPublished, err := st.GetPage(ctx, auto.ID)
+	must(err)
+	if autoPublished.IsUnpublished() || autoPublished.Slug != auto.Slug || autoPublished.PublicRevisionID() != autoNext.ID {
+		t.Fatalf("first approval did not promote the exact child and proposal candidate: %+v", autoPublished)
+	}
+	if html := public(auto, "", 200); !strings.Contains(html, "Replacement automated candidate") || strings.Contains(html, "Still a private working draft") {
+		t.Fatal("public preview did not serve only the approved candidate")
+	}
+	public(auto, autoPrivate.ID+"/", 404)
+	get(autoReview, "", 200)
+	for _, unchanged := range []store.Page{root, parent, published, foreignOwned} {
+		got, err := st.GetPage(ctx, unchanged.ID)
+		must(err)
+		if got.PublicRevisionID() != unchanged.LiveID {
+			t.Fatalf("first publication moved another page's pin: %s", unchanged.ID)
+		}
+	}
+
 	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, false))
 	must(st.ProposeDeletion(ctx, root.ID, founderID))
 	count, err := st.SettleDeletions(ctx, time.Now().UTC().Add(store.DeletionWeek+time.Minute))

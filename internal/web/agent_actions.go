@@ -14,18 +14,11 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, store.ErrForbidden)
 		return
 	}
-	type revisionInput struct {
-		RevisionID string `json:"revision_id"`
-	}
 	var in struct {
 		agentTargetInput
-		revisionInput
+		RevisionID string `json:"revision_id"`
 	}
-	var input any = &in
-	if r.Pattern == "POST /api/agent/submit" {
-		input = &in.revisionInput // The publication endpoint still uses the grant's exact page.
-	}
-	if !agentInput(w, r, 1024, input) {
+	if !agentInput(w, r, 1024, &in) {
 		return
 	}
 	if !revisionID(in.RevisionID) {
@@ -53,7 +46,7 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 		q := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "owner_id": {d.UserID}}
 		agentJSON(w, map[string]string{"status": "confirmation_required", "confirmation_url": a.origin + submissionPath(d.PageID) + "?" + q.Encode()})
 	case "POST /api/agent/submit":
-		p, err := a.store.AgentSubmitDraft(r.Context(), hash, in.RevisionID)
+		p, err := a.store.AgentSubmitDraft(r.Context(), hash, target, in.RevisionID)
 		if err != nil {
 			a.agentError(w, err)
 			return
@@ -72,6 +65,7 @@ func (a *app) agentApproveProposal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		agentTargetInput
 		ProposalID  string `json:"proposal_id"`
 		CandidateID string `json:"candidate_id"`
 	}
@@ -82,7 +76,11 @@ func (a *app) agentApproveProposal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected proposal and candidate UUIDs", http.StatusBadRequest)
 		return
 	}
-	if err := a.store.AgentApproveProposal(r.Context(), hash, in.ProposalID, in.CandidateID); err != nil {
+	target, ok := in.target(w)
+	if !ok {
+		return
+	}
+	if err := a.store.AgentApproveProposal(r.Context(), hash, target, in.ProposalID, in.CandidateID); err != nil {
 		a.agentError(w, err)
 		return
 	}

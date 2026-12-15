@@ -15,30 +15,31 @@ func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byt
 	return s.pairAgent(ctx, pageID, userID, hash, allowSubmitAndPublish, false)
 }
 
-// PairCommunityAgent anchors a draft-only grant at the shared community root.
-func (s *Store) PairCommunityAgent(ctx context.Context, rootID, userID string, hash []byte) (string, error) {
-	return s.pairAgent(ctx, rootID, userID, hash, false, true)
+// PairCommunityAgent anchors the grant at the shared community root. Only a
+// current root admin may opt in to submitting and publishing their own work.
+func (s *Store) PairCommunityAgent(ctx context.Context, rootID, userID string, hash []byte, allowSubmitAndPublish bool) (string, error) {
+	return s.pairAgent(ctx, rootID, userID, hash, allowSubmitAndPublish, true)
 }
 
 func (s *Store) pairAgent(ctx context.Context, pageID, userID string, hash []byte, allowSubmitAndPublish, communityScope bool) (string, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (string, error) {
 		// Role changes and issuance must be ordered under the same page lock.
+		var p Page
+		var err error
 		if allowSubmitAndPublish {
-			p, err := reviewerPage(ctx, tx, pageID, userID, pagePin)
-			if err != nil {
-				return "", approvalError(err)
-			}
-			if p.IsUnpublished() {
-				return "", ErrAgentApproval
-			}
+			p, err = reviewerPage(ctx, tx, pageID, userID, pagePin)
+			err = approvalError(err)
 		} else {
-			p, err := participantPage(ctx, tx, pageID, userID, pagePin)
-			if err != nil {
-				return "", err
-			}
-			if communityScope && (!p.IsCommunity() || p.IsSubpage()) {
-				return "", ErrAgentTargetForbidden
-			}
+			p, err = participantPage(ctx, tx, pageID, userID, pagePin)
+		}
+		if err != nil {
+			return "", err
+		}
+		if allowSubmitAndPublish && p.IsUnpublished() {
+			return "", ErrAgentApproval
+		}
+		if communityScope && (!p.IsCommunity() || p.IsSubpage()) {
+			return "", ErrAgentTargetForbidden
 		}
 		if err := lockActiveAgentUser(ctx, tx, userID); err != nil {
 			return "", err
@@ -47,7 +48,7 @@ func (s *Store) pairAgent(ctx context.Context, pageID, userID string, hash []byt
 			return "", err
 		}
 		var id string
-		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections
+		err = tx.QueryRowContext(ctx, `INSERT INTO agent_connections
 			(page_id, user_id, pair_hash, expires_at, allow_approve, allow_submit, community_scope, allow_create_subpage)
 			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes', $4, $4, $5, $5 AND (`+agentAdmin+`)
 			FROM pages p, users u WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`

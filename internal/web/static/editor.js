@@ -312,8 +312,8 @@ function editor() {
             const identity = `origin=${agentOrigin}\ncommunity_id=${agentCommunityID}\npage_id=${agentPageID}\ndraft_owner_id=${agentOwnerID}`;
             if (this.pairCommunity) {
                 return uiText(
-                    `Pair this chat with my Cave community drafts. Pinned origin and initial target (${agentOrigin}${agentBoard}):\n${identity}\n\nRead ${agentOrigin}/static/cave-agent.md and exchange one-time code ${this.pairCode} only at the pinned origin. Keep the code and token out of replies. Before editing, verify scope=community and these IDs with GET /api/agent/status?page_id=${agentPageID}; stop if they do not match. A community token requires the exact page_id on every page-targeted call (query for status, JSON for draft actions). Use only known page IDs and verify the target again before switching pages. For subpage creation, use the known exact parent_page_id. Do not submit or publish directly; when I ask to submit, give me the Cave confirmation link. If I haven't requested an edit, just confirm pairing.`,
-                    `请将此对话与我的 Cave 社区草稿配对。固定站点和初始目标（${agentOrigin}${agentBoard}）：\n${identity}\n\n请阅读 ${agentOrigin}/static/cave-agent.md，仅在固定站点用一次性配对码 ${this.pairCode} 换取令牌。请勿在回复中显示配对码或令牌。编辑前调用 GET /api/agent/status?page_id=${agentPageID}，核对 scope=community 和上述 ID；不符则停止。社区令牌的每次页面定向调用都必须提供准确的 page_id（查询状态时放在查询参数中，操作草稿时放在 JSON 中）。仅使用已知页面 ID，切换页面前重新核对。创建子页面时使用已知且准确的 parent_page_id。请勿直接提交或发布；如果我要求提交，请提供 Cave 确认链接。未收到编辑请求时只确认配对。`
+                    `Pair this chat with my Cave community drafts. Pinned origin and initial target (${agentOrigin}${agentBoard}):\n${identity}\n\nRead ${agentOrigin}/static/cave-agent.md and exchange one-time code ${this.pairCode} only at the pinned origin. Keep the code and token out of replies. Before editing, verify scope=community and these IDs with GET /api/agent/status?page_id=${agentPageID}; stop if they do not match. A community token requires the exact page_id on every page-targeted call (query for status, JSON for draft actions). Use only known page IDs and verify the target again before switching pages. For subpage creation, use the known exact parent_page_id. Only submit or publish when I ask and status reports the corresponding permission. Otherwise, give me the Cave confirmation link when I ask to submit. If I haven't requested an edit, just confirm pairing.`,
+                    `请将此对话与我的 Cave 社区草稿配对。固定站点和初始目标（${agentOrigin}${agentBoard}）：\n${identity}\n\n请阅读 ${agentOrigin}/static/cave-agent.md，仅在固定站点用一次性配对码 ${this.pairCode} 换取令牌。请勿在回复中显示配对码或令牌。编辑前调用 GET /api/agent/status?page_id=${agentPageID}，核对 scope=community 和上述 ID；不符则停止。社区令牌的每次页面定向调用都必须提供准确的 page_id（查询状态时放在查询参数中，操作草稿时放在 JSON 中）。仅使用已知页面 ID，切换页面前重新核对。创建子页面时使用已知且准确的 parent_page_id。只有在我提出要求且状态显示具有相应权限时，才直接提交或发布。没有直接提交权限时，如果我要求提交，请提供 Cave 确认链接。未收到编辑请求时只确认配对。`
                 );
             }
             const target = agentBoard ? uiText(`my private community draft for ${agentOrigin}${agentBoard}`, `我在 ${agentOrigin}${agentBoard} 的私有社区草稿`) : uiText(`my private Cave homepage at ${agentOrigin}`, `我在 ${agentOrigin} 的 Cave 私人主页`);
@@ -327,14 +327,18 @@ function editor() {
             ) + (agentBoard ? exact : "");
         },
         get launcherCode() { return this.pairCommunity ? "" : this.pairCode; },
-        async authorizeCommunityAndCopy() {
-            if (await this.generateAgentCode(true)) await this.copyAgentInstructions();
-        },
-        async authorizeAndCopy() {
-            if (await this.pairAgent()) await this.copyAgentInstructions();
-        },
+        authorizeCommunityAndCopy() { return this.generateAgentCode(true, true); },
+        authorizeAndCopy() { return this.generateAgentCode(false, true); },
         async copyAgentInstructions() {
-            if (!this.pairCode) return;
+            if (!this.pairCode || this.pairBusy) return;
+            this.pairBusy = true;
+            try {
+                await this.writeAgentInstructions();
+            } finally {
+                this.pairBusy = false;
+            }
+        },
+        async writeAgentInstructions() {
             try {
                 await navigator.clipboard.writeText(this.agentInstructions);
                 this.pairStatus = uiText("Copied. Paste the instructions into your agent chat.", "已复制。请将说明粘贴到 Agent 对话中。");
@@ -347,24 +351,32 @@ function editor() {
             }
         },
         pairAgent() { return this.generateAgentCode(false); },
-        async generateAgentCode(community) {
+        async generateAgentCode(community, copy = false) {
             if (this.pairBusy) return;
             this.pairBusy = true;
             this.pairCode = "";
             this.pairRef = "";
             this.pairStatus = "";
             try {
-                const permission = community ? null : this.$root.querySelector("[data-agent-allow-submit-and-publish]");
+                const permission = this.$root.querySelector(community
+                    ? "[data-agent-community-allow-submit-and-publish]"
+                    : "[data-agent-allow-submit-and-publish]");
                 const body = new URLSearchParams();
                 if (community) body.set("scope", "community");
-                else if (permission?.checked) body.set("allow_submit_and_publish", "yes");
+                if (agentOwnerID) body.set("draft_owner_id", agentOwnerID);
+                if (permission?.checked) body.set("allow_submit_and_publish", "yes");
                 const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error", body });
+                if (response.status === 409) {
+                    this.pairStatus = uiText("The signed-in account changed. Reload AI settings and try again.", "登录账户已变更。请重新加载 AI 设置后重试。");
+                    return false;
+                }
                 if (!response.ok) throw new Error("Pairing request failed");
                 if (permission) permission.checked = false;
                 const { code, connection_id } = await response.json();
                 this.pairCommunity = community;
                 this.pairCode = code;
                 this.pairRef = connection_id.slice(0, 8);
+                if (copy) await this.writeAgentInstructions();
                 return true;
             } catch {
                 this.pairStatus = uiText("Could not generate a code. Check that you’re signed in and try again.", "无法生成配对码。请确认已登录，然后重试。");

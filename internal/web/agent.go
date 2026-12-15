@@ -86,22 +86,41 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	const permission = "allow_submit_and_publish"
+	const owner = "draft_owner_id"
 	if !readForm(w, r) {
 		http.Error(w, "Invalid pairing form. Reload AI settings and try again.", http.StatusBadRequest)
 		return
 	}
 	form := r.PostForm
 	communityScope := form.Has("scope")
+	allowPublish := form.Get(permission) == "yes"
+	invalidPermission := form.Has(permission) && (len(form[permission]) != 1 || !allowPublish)
 	if communityScope {
-		// At this phase the only community control is the explicit scope.
-		// Capabilities are derived server-side, never from submitted flags.
-		if !p.IsCommunity() || len(form) != 1 || len(form["scope"]) != 1 || form.Get("scope") != "community" {
+		if !p.IsCommunity() || len(form["scope"]) != 1 || form.Get("scope") != "community" || invalidPermission {
 			http.Error(w, "Invalid community pairing options. Reload AI settings and try again.", http.StatusBadRequest)
 			return
 		}
-	} else if form.Has("allow_approve") || form.Has("allow_create_subpage") || len(form[permission]) > 1 || (form.Has(permission) && form.Get(permission) != "yes") {
+		for key := range form {
+			if key != "scope" && key != permission && key != owner {
+				http.Error(w, "Invalid community pairing options. Reload AI settings and try again.", http.StatusBadRequest)
+				return
+			}
+		}
+	} else if form.Has("allow_approve") || form.Has("allow_create_subpage") || invalidPermission {
 		http.Error(w, "Invalid pairing permissions. Reload AI settings and try again.", http.StatusBadRequest)
 		return
+	}
+	// Bind publishing consent to the account displayed in settings. Keep old
+	// draft-only and exact-page requests valid when they omit the owner.
+	if form.Has(owner) || (communityScope && allowPublish) {
+		if len(form[owner]) != 1 || !revisionID(form.Get(owner)) {
+			http.Error(w, "Expected one draft owner. Reload AI settings and try again.", http.StatusBadRequest)
+			return
+		}
+		if form.Get(owner) != u.ID {
+			http.Error(w, "The signed-in account has changed. Reload AI settings and try again.", http.StatusConflict)
+			return
+		}
 	}
 	code, hash, err := newAgentCredential(communityScope)
 	var id string
@@ -109,9 +128,9 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
 			var err error
 			if communityScope {
-				id, err = a.store.PairCommunityAgent(r.Context(), p.RootID(), u.ID, hash)
+				id, err = a.store.PairCommunityAgent(r.Context(), p.RootID(), u.ID, hash, allowPublish)
 			} else {
-				id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash, form.Get(permission) == "yes")
+				id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash, allowPublish)
 			}
 			return err
 		})
