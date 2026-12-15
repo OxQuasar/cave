@@ -12,9 +12,9 @@ var (
 )
 
 // AgentSaveDraft checkpoints the exact head, without submitting or publishing.
-func (s *Store) AgentSaveDraft(ctx context.Context, token []byte, revisionID string) (Draft, error) {
+func (s *Store) AgentSaveDraft(ctx context.Context, token []byte, target AgentTarget, revisionID string) (Draft, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
-		p, g, err := lockAgentAction(ctx, tx, token, pagePublish, false)
+		p, g, err := lockAgentAction(ctx, tx, token, target, pagePublish, false)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -36,13 +36,13 @@ func agentActionDraft(ctx context.Context, tx *sql.Tx, pageID, userID, revisionI
 
 // AgentPrepareSubmission returns the current, exact candidate the signed-in
 // owner may confirm. It performs no writes and grants no access to a draft.
-func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, revisionID string) (Draft, error) {
+func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, target AgentTarget, revisionID string) (Draft, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
-		p, userID, _, err := agentPage(ctx, tx, token)
+		p, g, err := lockAgentAction(ctx, tx, token, target, pagePin, false)
 		if err != nil {
 			return Draft{}, err
 		}
-		d, err := agentActionDraft(ctx, tx, p.ID, userID, revisionID)
+		d, err := agentActionDraft(ctx, tx, p.ID, g.userID, revisionID)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -56,7 +56,7 @@ func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, revisi
 // AgentSubmitDraft submits the exact current draft without advancing the live page.
 func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, revisionID string) (Proposal, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
-		p, g, err := lockAgentAction(ctx, tx, token, pagePin, true)
+		p, g, err := lockAgentAction(ctx, tx, token, AgentTarget{}, pagePin, true)
 		if errors.Is(err, ErrAgentApproval) || (err == nil && !g.allowSubmit) {
 			return Proposal{}, ErrAgentSubmission
 		}
@@ -73,7 +73,7 @@ func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, revisionID s
 
 func (s *Store) AgentApproveProposal(ctx context.Context, token []byte, proposalID, candidateID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, g, err := lockAgentAction(ctx, tx, token, pagePublish, true)
+		_, g, err := lockAgentAction(ctx, tx, token, AgentTarget{}, pagePublish, true)
 		if err != nil {
 			return err
 		}

@@ -30,6 +30,7 @@ type boardView struct {
 	LiveURL             string
 	Path                string
 	Editor              editorView
+	OwnUnpublished      []store.UnpublishedChild
 	Settings            settingsView
 	Proposals           []store.Proposal
 	OpenPanel           string
@@ -145,6 +146,14 @@ func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	return p, err
 }
 
+func (a *app) sharedParticipant(r *http.Request, u store.User) (store.Page, error) {
+	p, err := a.sharedPage(r)
+	if err == nil && (!u.Approved || !p.MayEdit(u.ID)) {
+		return store.Page{}, store.ErrNotFound
+	}
+	return p, err
+}
+
 func (a *app) publishedCanvasURL(p store.Page) string {
 	id := p.PublicRevisionID()
 	if a.preview == "" || id == "" {
@@ -158,6 +167,18 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
+	}
+	if p.IsUnpublished() {
+		if !u.Approved || !p.MayEdit(u.ID) || r.URL.Query().Get("view") == "published" {
+			a.fail(w, r, u, store.ErrNotFound, "/")
+			return
+		}
+		if !draftView(r) {
+			q := r.URL.Query()
+			q.Set("view", "draft")
+			http.Redirect(w, r, pagePath(p)+"?"+q.Encode(), http.StatusSeeOther)
+			return
+		}
 	}
 	v := boardView{Page: p, Path: pagePath(p), OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
 	if err := a.loadSubpageNavigation(r.Context(), &v); err != nil {
@@ -227,9 +248,22 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	if err != nil {
 		return err
 	}
+	p := v.Editor.Page
+	if !p.IsUnpublished() {
+		v.OwnUnpublished, err = a.store.OwnUnpublishedChildren(ctx, p.ID, u.ID)
+		if err != nil {
+			return err
+		}
+	}
 	v.Editing = true
 	v.Editor.AgentCursor = cursor
-	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agents: agents, CanGrantApproval: v.Admin}
+	v.Settings = settingsView{
+		aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agents: agents,
+		CanGrantApproval: v.Admin && !p.IsUnpublished(), PageID: p.ID, CommunityID: p.RootID(), DraftOwnerID: u.ID,
+	}
+	if p.IsSubpage() {
+		v.Settings.CommunitySettingsPath = v.CommunityPath() + "?view=draft&panel=settings"
+	}
 	v.Editor.AgentEventsPath = v.Settings.AgentPath() + "/events"
 	v.OpenPanel = r.URL.Query().Get("panel")
 	return nil
@@ -305,7 +339,7 @@ func communityAdminQuery(r *http.Request) url.Values {
 
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {
 	return func(w http.ResponseWriter, r *http.Request, u store.User) {
-		p, err := a.sharedPage(r)
+		p, err := a.sharedParticipant(r, u)
 		if err != nil {
 			a.fail(w, r, u, err, "/")
 			return

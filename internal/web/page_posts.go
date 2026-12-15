@@ -17,13 +17,14 @@ func (a *app) registerPagePosts(mux *http.ServeMux) {
 
 func pagePostsPath(id string) string { return "/pages/" + id + "/posts" }
 
-func (a *app) postingPage(r *http.Request) (store.Page, error) {
+func (a *app) postingPage(r *http.Request, u store.User, draft bool) (store.Page, error) {
 	id := r.PathValue("pageID")
 	if !revisionID(id) {
 		return store.Page{}, store.ErrNotFound
 	}
 	p, err := a.store.GetPage(r.Context(), id)
-	if err == nil && p.Kind != "personal" && p.Kind != "shared" {
+	if err == nil && ((p.Kind != "personal" && p.Kind != "shared") ||
+		(p.IsUnpublished() && (!draft || !u.Approved || !p.MayEdit(u.ID)))) {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -54,7 +55,7 @@ func (a *app) postFailure(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (a *app) managePagePosts(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.postingPage(r)
+	p, err := a.postingPage(r, u, false)
 	if err != nil {
 		a.fail(w, r, u, err, "/")
 		return
@@ -90,6 +91,10 @@ func (a *app) hidePagePost(w http.ResponseWriter, r *http.Request, u store.User)
 	pageID, postID := r.PathValue("pageID"), r.PathValue("postID")
 	if !revisionID(pageID) || !revisionID(postID) {
 		http.NotFound(w, r)
+		return
+	}
+	if _, err := a.postingPage(r, u, false); err != nil {
+		a.fail(w, r, u, err, "/")
 		return
 	}
 	back := pagePostsPath(pageID)

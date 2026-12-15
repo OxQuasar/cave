@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -13,26 +14,38 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, store.ErrForbidden)
 		return
 	}
-	var in struct {
+	type revisionInput struct {
 		RevisionID string `json:"revision_id"`
 	}
-	if !agentInput(w, r, 1024, &in) {
+	var in struct {
+		agentTargetInput
+		revisionInput
+	}
+	var input any = &in
+	if r.Pattern == "POST /api/agent/submit" {
+		input = &in.revisionInput // The publication endpoint still uses the grant's exact page.
+	}
+	if !agentInput(w, r, 1024, input) {
 		return
 	}
 	if !revisionID(in.RevisionID) {
 		http.Error(w, "Expected a revision UUID", http.StatusBadRequest)
 		return
 	}
+	target, ok := in.target(w)
+	if !ok {
+		return
+	}
 	switch r.Pattern {
 	case "POST /api/agent/save":
-		d, err := a.store.AgentSaveDraft(r.Context(), hash, in.RevisionID)
+		d, err := a.store.AgentSaveDraft(r.Context(), hash, target, in.RevisionID)
 		if err != nil {
 			a.agentError(w, err)
 			return
 		}
 		agentJSON(w, map[string]string{"status": "saved_privately", "revision_id": d.HeadID})
 	case "POST /api/agent/prepare-submission":
-		d, err := a.store.AgentPrepareSubmission(r.Context(), hash, in.RevisionID)
+		d, err := a.store.AgentPrepareSubmission(r.Context(), hash, target, in.RevisionID)
 		if err != nil {
 			a.agentError(w, err)
 			return
@@ -81,6 +94,7 @@ func submissionPath(pageID string) string { return "/pages/" + pageID + "/draft/
 type submissionView struct {
 	PageTitle, Back, Preview, Action string
 	Draft                            store.Draft
+	Unpublished                      bool
 }
 
 // Both chat and paired agents prepare the same exact-revision confirmation.
@@ -109,6 +123,9 @@ func (a *app) draftSubmission(w http.ResponseWriter, r *http.Request, u store.Us
 		return
 	}
 	p, err := a.store.CheckDraftSubmission(r.Context(), d)
+	if errors.Is(err, store.ErrForbidden) {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		a.fail(w, r, u, err, "/directory")
 		return
@@ -130,5 +147,5 @@ func (a *app) draftSubmission(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 	title := requestLanguage(r).T("Confirm submission", "确认提交")
 	a.render(w, r, http.StatusOK, "draftSubmission", view{Title: title, User: u,
-		Data: submissionView{PageTitle: p.Title, Back: back, Preview: a.revisionURL(p.ID, d.HeadID), Action: submissionPath(p.ID), Draft: d}})
+		Data: submissionView{PageTitle: p.Title, Back: back, Preview: a.revisionURL(p.ID, d.HeadID), Action: submissionPath(p.ID), Draft: d, Unpublished: p.IsUnpublished()}})
 }

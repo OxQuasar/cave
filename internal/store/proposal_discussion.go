@@ -12,12 +12,22 @@ type ProposalComment struct {
 	Created  time.Time
 }
 
+const proposalCommentRows = `SELECT c.id::text, c.body, author.id::text, author.alias, c.created_at
+	FROM proposal_comments c JOIN users author ON author.id=c.author_id
+	JOIN proposals pr ON pr.id=c.proposal_id JOIN pages p ON p.id=pr.page_id
+	WHERE ` + communityPageKind + ` AND p.id=$1 AND pr.id=$2 AND pr.removed_at IS NULL AND NOT c.hidden`
+
+// ProposalComments lists discussion on a public proposal.
 func (s *Store) ProposalComments(ctx context.Context, pageID, proposalID string, limit, offset int) ([]ProposalComment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id::text, c.body, u.id::text, u.alias, c.created_at
-		FROM proposal_comments c JOIN users u ON u.id=c.author_id
-		JOIN proposals pr ON pr.id=c.proposal_id JOIN pages p ON p.id=pr.page_id
-		WHERE p.kind='shared' AND p.id=$1 AND pr.id=$2 AND pr.removed_at IS NULL AND NOT c.hidden
-		ORDER BY c.created_at DESC, c.id DESC LIMIT $3 OFFSET $4`, pageID, proposalID, limit, offset)
+	return s.ProposalCommentsForViewer(ctx, pageID, proposalID, "", limit, offset)
+}
+
+func (s *Store) ProposalCommentsForViewer(ctx context.Context, pageID, proposalID, userID string, limit, offset int) ([]ProposalComment, error) {
+	return s.proposalComments(ctx, proposalCommentRows+` AND `+proposalViewer("$5"), pageID, proposalID, limit, offset, userID)
+}
+
+func (s *Store) proposalComments(ctx context.Context, query string, args ...any) ([]ProposalComment, error) {
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY c.created_at DESC, c.id DESC LIMIT $3 OFFSET $4`, args...)
 	if err != nil {
 		return nil, lookupError(err)
 	}
@@ -28,6 +38,7 @@ func (s *Store) ProposalComments(ctx context.Context, pageID, proposalID string,
 	})
 }
 
+// ProposalLiked requires caller authorization for the proposal surface.
 func (s *Store) ProposalLiked(ctx context.Context, proposalID, userID string) (bool, error) {
 	var liked bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM proposal_likes l JOIN proposals p ON p.id=l.proposal_id
@@ -43,8 +54,13 @@ func (s *Store) writeProposalDiscussion(ctx context.Context, pageID, proposalID,
 		if moderate {
 			_, err = reviewerPage(ctx, tx, pageID, userID, pagePublish)
 		} else {
-			_, err = permittedPage(ctx, tx, pageID, userID, pagePin, `p.kind='shared' AND EXISTS (
-				SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
+			// A hidden page's discussion relies on the root role; hold the
+			// same locks as review so a demotion cannot race a write.
+			if err := lockPageAuthority(ctx, tx, pageID, pagePin); err != nil {
+				return err
+			}
+			_, err = permittedPage(ctx, tx, pageID, userID, pageRead, communityPageKind+` AND EXISTS (
+				SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended AND `+proposalVisibility+`)`)
 		}
 		if err != nil {
 			return err

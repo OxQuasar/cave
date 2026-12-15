@@ -53,7 +53,7 @@ func (s *Store) PreviewRebase(ctx context.Context, expected Draft, liveID string
 
 func (s *Store) rebase(ctx context.Context, expected Draft, liveID string, mode rebaseMode, resolutions map[string]draft.File) (DraftMerge, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (DraftMerge, error) {
-		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePin, `p.kind='shared' AND EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
+		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePin, communityPageKind+` AND `+activeMemberDraft)
 		if err != nil {
 			return DraftMerge{}, err
 		}

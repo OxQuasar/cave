@@ -39,11 +39,19 @@ type Page struct {
 	ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string
 	// Only subpages have a parent and a separate community root.
 	ParentID, CommunityID, CommunitySlug string
+	UnpublishedOwnerID                   string
 	OpenJoin                             bool
 }
 
-func (p Page) IsCommunity() bool { return p.Kind == "shared" }
-func (p Page) IsSubpage() bool   { return p.CommunityID != "" }
+func (p Page) IsCommunity() bool   { return p.Kind == "shared" }
+func (p Page) IsSubpage() bool     { return p.CommunityID != "" }
+func (p Page) IsUnpublished() bool { return p.UnpublishedOwnerID != "" }
+
+// MayEdit checks page ownership, not the member's account or session.
+func (p Page) MayEdit(userID string) bool {
+	return userID != "" && (p.IsCommunity() && (!p.IsUnpublished() || p.UnpublishedOwnerID == userID) ||
+		p.Kind == "personal" && p.OwnerID == userID)
+}
 
 func (p Page) RootID() string {
 	if p.IsSubpage() {
@@ -59,8 +67,11 @@ func (p Page) RootSlug() string {
 	return p.Slug
 }
 
-// PublicRevisionID never exposes the private saved revision of a personal page.
+// PublicRevisionID never exposes a private personal save or the seed of an unpublished subpage.
 func (p Page) PublicRevisionID() string {
+	if p.IsUnpublished() {
+		return ""
+	}
 	switch p.Kind {
 	case "shared":
 		return p.LiveID

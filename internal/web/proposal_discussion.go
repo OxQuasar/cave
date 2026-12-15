@@ -40,7 +40,7 @@ func (a *app) loadProposalDiscussion(r *http.Request, proposal store.Proposal, u
 	if err != nil || offset < 0 || offset%proposalCommentPageSize != 0 {
 		offset = 0
 	}
-	comments, err := a.store.ProposalComments(ctx, proposal.PageID, proposal.ID, proposalCommentPageSize+1, int(offset))
+	comments, err := a.store.ProposalCommentsForViewer(ctx, proposal.PageID, proposal.ID, proposalViewerID(u), proposalCommentPageSize+1, int(offset))
 	if err != nil {
 		return v, err
 	}
@@ -98,7 +98,7 @@ func (a *app) proposalDiscussionPost(w http.ResponseWriter, r *http.Request, u s
 		a.fail(w, r, u, store.ErrNotFound, "/directory")
 		return
 	}
-	p, err := a.communityPage(r, pageID)
+	p, err := a.communityPage(r, pageID, u)
 	if err != nil {
 		a.fail(w, r, u, err, "/directory")
 		return

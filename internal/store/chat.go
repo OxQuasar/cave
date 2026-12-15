@@ -60,12 +60,17 @@ func (s *Store) Threads(ctx context.Context, pageID, userID string) ([]Thread, e
 }
 
 func (s *Store) Thread(ctx context.Context, id, userID string) (Thread, error) {
-	return scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE id = $1 AND user_id = $2 AND NOT deleted`, id, userID))
+	return scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads t
+		WHERE t.id=$1 AND t.user_id=$2 AND NOT t.deleted AND EXISTS (
+			SELECT 1 FROM pages p JOIN users u ON u.id=t.user_id WHERE p.id=t.page_id AND NOT u.suspended AND `+draftPageOwnership+`)`, id, userID))
 }
 
 // DeleteThread removes private content while retaining the key for billed usage.
 func (s *Store) DeleteThread(ctx context.Context, pageID, threadID, userID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := participantPage(ctx, tx, pageID, userID, pagePin); err != nil {
+			return err
+		}
 		var locked bool
 		err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('cave:thread:' || id::text, 0))
 			FROM threads WHERE id=$1 AND page_id=$2 AND user_id=$3 AND NOT deleted`, threadID, pageID, userID).Scan(&locked)
@@ -106,7 +111,9 @@ func (s *Store) HoldThread(ctx context.Context, threadID, userID string) (releas
 	var key int64
 	var acquired bool
 	err = conn.QueryRowContext(ctx, `SELECT key, pg_try_advisory_lock(key) FROM (
-		SELECT hashtextextended('cave:thread:' || id::text, 0) AS key FROM threads WHERE id = $1 AND user_id = $2 AND NOT deleted
+		SELECT hashtextextended('cave:thread:' || t.id::text, 0) AS key
+		FROM threads t JOIN pages p ON p.id=t.page_id JOIN users u ON u.id=t.user_id
+		WHERE t.id=$1 AND t.user_id=$2 AND NOT t.deleted AND NOT u.suspended AND `+draftPageOwnership+`
 	) owned`, threadID, userID).Scan(&key, &acquired)
 	if err != nil || !acquired {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

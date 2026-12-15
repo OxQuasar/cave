@@ -232,7 +232,7 @@ func checkNewProposal(ctx context.Context, tx *sql.Tx, p Page, d Draft) error {
 }
 
 func checkSubmission(p Page, d Draft) error {
-	if p.Kind != "shared" {
+	if !p.IsCommunity() || !p.MayEdit(d.UserID) {
 		return ErrForbidden
 	}
 	if d.BaseID != p.LiveID || d.BaseID == d.HeadID {
@@ -241,11 +241,31 @@ func checkSubmission(p Page, d Draft) error {
 	return nil
 }
 
-// Proposals on community pages are public; only admins decide them (directly or through a scoped pairing).
-const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
-	u.alias, pr.created_at, pr.updated_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
-	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id
-	WHERE pr.removed_at IS NULL`
+// For a hidden page, only its owner and current community reviewers may
+// discuss submitted snapshots. p is the exact page and u the actor.
+const proposalVisibility = `(p.kind='shared' OR p.unpublished_owner_id=u.id OR EXISTS (
+	SELECT 1 FROM page_admins a WHERE ` + adminOfPage + ` AND a.user_id=u.id))`
+
+// Hidden proposal reads must check the same snapshot as their result. The
+// caller supplies a fixed SQL parameter for the viewer (blank if signed out).
+func proposalViewer(viewerParam string) string {
+	return `(p.kind='shared' OR EXISTS (SELECT 1 FROM users u WHERE u.id=NULLIF(` + viewerParam + `,'')::uuid
+		AND u.approved AND NOT u.suspended AND ` + proposalVisibility + `))`
+}
+
+// ProposalPage authorizes access to a proposal surface, not to the draft.
+// A reviewer who doesn't own a hidden page can't discover it before submission.
+func (s *Store) ProposalPage(ctx context.Context, pageID, userID string) (Page, error) {
+	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.id=$1 AND `+communityPageKind+`
+		AND `+proposalViewer("$2")+`
+		AND (p.kind='shared' OR p.unpublished_owner_id=NULLIF($2,'')::uuid OR EXISTS (
+			SELECT 1 FROM proposals pr WHERE pr.page_id=p.id AND pr.removed_at IS NULL))`, pageID, userID))
+}
+
+const visibleProposalRows = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
+	author.alias, pr.created_at, pr.updated_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
+	FROM proposals pr JOIN pages p ON p.id=pr.page_id AND ` + communityPageKind + ` JOIN users author ON author.id=pr.author_id
+	WHERE pr.removed_at IS NULL AND pr.page_id=$1`
 
 func scanPublicProposal(row scanner) (Proposal, error) {
 	var p Proposal
@@ -255,17 +275,30 @@ func scanPublicProposal(row scanner) (Proposal, error) {
 	return p, lookupError(err)
 }
 
-// Proposals lists a community page's proposals, newest first, for anyone.
+// Proposals lists public submissions, newest first.
 func (s *Store) Proposals(ctx context.Context, pageID string) ([]Proposal, error) {
-	rows, err := s.db.QueryContext(ctx, publicProposals+` AND pr.page_id = $1 ORDER BY coalesce(pr.updated_at, pr.created_at) DESC, pr.id`, pageID)
+	return s.ProposalsForViewer(ctx, pageID, "")
+}
+
+func (s *Store) ProposalsForViewer(ctx context.Context, pageID, userID string) ([]Proposal, error) {
+	return s.proposalList(ctx, visibleProposalRows+` AND `+proposalViewer("$2"), pageID, userID)
+}
+
+func (s *Store) proposalList(ctx context.Context, query string, args ...any) ([]Proposal, error) {
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY coalesce(pr.updated_at, pr.created_at) DESC, pr.id`, args...)
 	if err != nil {
 		return nil, lookupError(err)
 	}
 	return collect(rows, scanPublicProposal)
 }
 
+// ReviewProposal reads an exact public submission.
 func (s *Store) ReviewProposal(ctx context.Context, pageID, proposalID string) (Proposal, error) {
-	return scanPublicProposal(s.db.QueryRowContext(ctx, publicProposals+` AND pr.page_id = $1 AND pr.id = $2`, pageID, proposalID))
+	return s.ReviewProposalForViewer(ctx, pageID, proposalID, "")
+}
+
+func (s *Store) ReviewProposalForViewer(ctx context.Context, pageID, proposalID, userID string) (Proposal, error) {
+	return scanPublicProposal(s.db.QueryRowContext(ctx, visibleProposalRows+` AND pr.id=$2 AND `+proposalViewer("$3"), pageID, proposalID, userID))
 }
 
 // Decide binds the review decision to the candidate the admin actually saw.
@@ -327,8 +360,7 @@ func (s *Store) RemoveProposal(ctx context.Context, pageID, proposalID, adminID 
 // SaveDraftCheckpoint saves an exact draft privately, without publishing or submitting.
 func (s *Store) SaveDraftCheckpoint(ctx context.Context, expected Draft) (Draft, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
-		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePublish, `EXISTS (
-			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended AND (p.kind='shared' OR p.owner_id=u.id))`)
+		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePublish, activeMemberDraft)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -370,8 +402,7 @@ func checkpointDraft(ctx context.Context, tx *sql.Tx, p Page, d Draft) (Draft, e
 }
 
 func sharedCheckpointPage(ctx context.Context, tx *sql.Tx, d Draft) (Page, error) {
-	return permittedPage(ctx, tx, d.PageID, d.UserID, pagePin, `p.kind = 'shared' AND EXISTS (
-		SELECT 1 FROM users u WHERE u.id = $2 AND u.approved AND NOT u.suspended)`)
+	return permittedPage(ctx, tx, d.PageID, d.UserID, pagePin, communityPageKind+` AND `+activeMemberDraft)
 }
 
 // CancelSharedChanges restores the saved snapshot and its original merge base,
@@ -465,6 +496,7 @@ func rewindDraft(ctx context.Context, tx *sql.Tx, d Draft, base, head string) er
 }
 
 func publish(ctx context.Context, tx *sql.Tx, pageID, baseID, candidateID string) error {
-	result, err := tx.ExecContext(ctx, `UPDATE pages SET live_id = $3 WHERE id = $1 AND live_id = $2`, pageID, baseID, candidateID)
+	result, err := tx.ExecContext(ctx, `UPDATE pages SET live_id=$3, kind='shared', unpublished_owner_id=NULL
+		WHERE id=$1 AND kind IN ('shared','unpublished') AND live_id=$2`, pageID, baseID, candidateID)
 	return changed(result, err, ErrConflict)
 }

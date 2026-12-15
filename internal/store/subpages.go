@@ -3,13 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 )
 
-// CommunitySubpage resolves a stable page key only inside its root community.
+// CommunitySubpage resolves an exact key inside its root. Callers must
+// authorize access to an unpublished result before exposing it.
 func (s *Store) CommunitySubpage(ctx context.Context, rootSlug, pageSlug string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p
 		JOIN pages root ON root.id=p.community_id AND root.kind='shared'
-		WHERE root.slug=$1 AND p.slug=$2 AND p.kind='shared'`, rootSlug, pageSlug))
+		WHERE root.slug=$1 AND p.slug=$2 AND `+communityPageKind, rootSlug, pageSlug))
 }
 
 func (s *Store) ChildPages(ctx context.Context, parentID string) ([]Page, error) {
@@ -19,6 +22,41 @@ func (s *Store) ChildPages(ctx context.Context, parentID string) ([]Page, error)
 		return nil, lookupError(err)
 	}
 	return collect(rows, scanPage)
+}
+
+type UnpublishedChild struct {
+	ID, Title, ProposalID string // ProposalID is set only while awaiting review.
+}
+
+const unpublishedChildrenWithProposal = `SELECT p.id::text, p.title, COALESCE(pr.id::text, '') FROM pages p
+	LEFT JOIN proposals pr ON pr.page_id=p.id AND pr.author_id=p.unpublished_owner_id
+		AND pr.status='pending' AND pr.removed_at IS NULL
+	WHERE p.parent_id=$1 AND p.kind='unpublished'`
+
+// OwnUnpublishedChildren is for the exact parent's trusted draft editor.
+func (s *Store) OwnUnpublishedChildren(ctx context.Context, parentID, ownerID string) ([]UnpublishedChild, error) {
+	return s.unpublishedChildren(ctx, unpublishedChildrenWithProposal+`
+		AND p.unpublished_owner_id=$2 AND EXISTS (
+			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`, parentID, ownerID)
+}
+
+// PendingUnpublishedChildren is for the exact parent's proposals page. Recheck
+// the current root role in the same statement that reads the hidden metadata.
+func (s *Store) PendingUnpublishedChildren(ctx context.Context, parentID, reviewerID string) ([]UnpublishedChild, error) {
+	return s.unpublishedChildren(ctx, unpublishedChildrenWithProposal+`
+		AND pr.id IS NOT NULL AND EXISTS (SELECT 1 FROM page_admins a JOIN users u ON u.id=a.user_id
+			WHERE `+adminOfPage+` AND u.id=$2 AND u.approved AND NOT u.suspended)`, parentID, reviewerID)
+}
+
+func (s *Store) unpublishedChildren(ctx context.Context, query, parentID, userID string) ([]UnpublishedChild, error) {
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY lower(p.title), p.id`, parentID, userID)
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	return collect(rows, func(row scanner) (UnpublishedChild, error) {
+		var child UnpublishedChild
+		return child, row.Scan(&child.ID, &child.Title, &child.ProposalID)
+	})
 }
 
 // PageAncestors returns the path from the community root to the immediate parent.
@@ -48,18 +86,107 @@ func (s *Store) CreateSubpage(ctx context.Context, parentID, adminID, name strin
 		if err != nil {
 			return Page{}, err
 		}
-		slug, err := freeSlug(ctx, tx, name)
-		if err != nil {
+		if parent.IsUnpublished() {
+			return Page{}, ErrNotFound
+		}
+		// Only public siblings reserve browser names. First approval does
+		// not compete for names; it promotes an independently created page.
+		var taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages
+			WHERE parent_id=$1 AND kind='shared' AND lower(title)=lower($2))`, parent.ID, name).Scan(&taken); err != nil {
 			return Page{}, err
 		}
-		page, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, kind, live_id, parent_id, community_id)
-			VALUES ($1, $2, 'shared', gen_random_uuid(), $3, $4) RETURNING `+pageColumns, slug, name, parent.ID, parent.RootID()))
-		if hasSQLState(err, "23505") {
+		if taken {
 			return Page{}, ErrConflict
 		}
+		return createSubpage(ctx, tx, parent, name, "", files)
+	})
+}
+
+type AgentSubpageReceipt struct {
+	Page         Page
+	DraftOwnerID string
+}
+
+// AgentCreateSubpage creates or replays a private child using the community
+// grant's owner. The server supplies the seed files; they aren't retry inputs.
+func (s *Store) AgentCreateSubpage(ctx context.Context, token []byte, requestID, parentID, name string, files map[string]string) (AgentSubpageReceipt, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	return transact(ctx, s.db, func(tx *sql.Tx) (AgentSubpageReceipt, error) {
+		g, err := readAgentGrant(ctx, tx, token, "")
+		if err != nil {
+			return AgentSubpageReceipt{}, err
+		}
+		if !g.communityScope || !g.allowCreateSubpage {
+			return AgentSubpageReceipt{}, ErrAgentTargetForbidden
+		}
+		// Private names are enforced by the owner-scoped index. Lock the
+		// root/parent, user and grant before consulting the receipt.
+		parent, err := reviewerPage(ctx, tx, parentID, g.userID, pagePin)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) {
+			return AgentSubpageReceipt{}, ErrAgentTargetForbidden
+		}
+		if err != nil {
+			return AgentSubpageReceipt{}, err
+		}
+		if err := g.checkTargetPage(parent); err != nil {
+			return AgentSubpageReceipt{}, err
+		}
+		if err := lockAgentGrant(ctx, tx, token, g); err != nil {
+			return AgentSubpageReceipt{}, err
+		}
+		if parent.IsUnpublished() {
+			return AgentSubpageReceipt{}, ErrAgentTargetForbidden
+		}
+
+		var childID, originalName string
+		err = tx.QueryRowContext(ctx, `SELECT child_id::text, name FROM agent_subpage_requests
+			WHERE connection_id=$1 AND request_id=$2`, g.id, requestID).Scan(&childID, &originalName)
+		switch {
+		case err == nil:
+			child, err := scanPage(tx.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.id=$1`, childID))
+			if err != nil {
+				return AgentSubpageReceipt{}, err
+			}
+			if child.ParentID != parent.ID || originalName != name {
+				return AgentSubpageReceipt{}, ErrConflict
+			}
+			return AgentSubpageReceipt{child, g.userID}, nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return AgentSubpageReceipt{}, lookupError(err)
+		}
+		child, err := createSubpage(ctx, tx, parent, name, g.userID, files)
+		if err != nil {
+			return AgentSubpageReceipt{}, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO agent_subpage_requests (connection_id, request_id, child_id, name)
+			VALUES ($1,$2,$3,$4)`, g.id, requestID, child.ID, name)
+		return AgentSubpageReceipt{child, g.userID}, err
+	})
+}
+
+// The caller has authorized creation and pinned the parent. Public callers
+// also hold the name lock and have checked for existing public siblings.
+func createSubpage(ctx context.Context, tx *sql.Tx, parent Page, name, unpublishedOwnerID string, files map[string]string) (Page, error) {
+	slug, kind := "", "unpublished"
+	if unpublishedOwnerID == "" {
+		var err error
+		slug, err = freeSlug(ctx, tx, name)
 		if err != nil {
 			return Page{}, err
 		}
-		return page, seedRevision(ctx, tx, page.ID, page.LiveID, files)
-	})
+		kind = "shared"
+	}
+	// freeSlug collapses separator runs and adds any suffix after a single
+	// hyphen. It can never allocate a slug with the agent-- prefix.
+	page, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, kind, live_id, parent_id, community_id, unpublished_owner_id)
+		VALUES (COALESCE(NULLIF($1,''), 'agent--' || gen_random_uuid()::text), $2, $3, gen_random_uuid(), $4, $5, NULLIF($6,'')::uuid)
+		RETURNING `+pageColumns, slug, name, kind, parent.ID, parent.RootID(), unpublishedOwnerID))
+	if hasSQLState(err, "23505") {
+		return Page{}, ErrConflict
+	}
+	if err != nil {
+		return Page{}, err
+	}
+	return page, seedRevision(ctx, tx, page.ID, page.LiveID, files)
 }

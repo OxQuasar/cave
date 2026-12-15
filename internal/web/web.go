@@ -183,6 +183,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /personal/agent/events", a.route(true, a.watchAgent))
 	mux.HandleFunc("POST /api/agent/exchange", a.exchangeAgent)
 	mux.HandleFunc("GET /api/agent/status", a.agentStatus)
+	mux.HandleFunc("POST /api/agent/subpages", a.agentCreateSubpage)
 	mux.HandleFunc("POST /api/agent/messages", a.agentMessage)
 	mux.HandleFunc("POST /api/agent/rebase", a.rebaseAgentTurn)
 	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)

@@ -18,10 +18,10 @@ func (s *Store) PageSource(ctx context.Context, pageID, userID string, isDraft b
 		JOIN users u ON u.id=$2 AND u.approved AND NOT u.suspended
 		LEFT JOIN drafts d ON d.page_id=p.id AND d.user_id=u.id AND $3
 		JOIN revisions r ON r.page_id=p.id AND r.id=CASE
-			WHEN $3 THEN CASE WHEN p.kind='shared' AND d.base_id=d.head_id THEN p.live_id ELSE COALESCE(d.head_id, p.live_id) END
+			WHEN $3 THEN CASE WHEN `+communityPageKind+` AND d.base_id=d.head_id THEN p.live_id ELSE COALESCE(d.head_id, p.live_id) END
 			WHEN p.kind='shared' THEN p.live_id
 			ELSE p.published_id END
-		WHERE p.id=$1 AND (p.kind='shared' OR (p.kind='personal' AND p.owner_id=u.id))`,
+		WHERE p.id=$1 AND `+draftPageOwnership+` AND ($3 OR p.kind IN ('personal','shared'))`,
 		pageID, userID, isDraft).Scan(&slug, &r.ID, &files)
 	if err != nil {
 		return "", Revision{}, lookupError(err)

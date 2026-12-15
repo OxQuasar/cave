@@ -64,7 +64,9 @@ func revisionPostBoard(ctx context.Context, q queryer, pageID, revision, key str
 // its schema for simulation. It never grants permission to write live data.
 func (s *Store) DraftPostBoard(ctx context.Context, p Page, key, revision, userID string) (postboard.Board, error) {
 	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE page_id=$1 AND user_id=$2 AND head_id=$3)`, p.ID, userID, revision).Scan(&ok)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM drafts d JOIN pages p ON p.id=d.page_id
+		JOIN users u ON u.id=d.user_id AND u.approved AND NOT u.suspended
+		WHERE d.page_id=$1 AND d.user_id=$2 AND d.head_id=$3 AND `+draftPageOwnership+`)`, p.ID, userID, revision).Scan(&ok)
 	if err != nil {
 		return postboard.Board{}, lookupError(err)
 	}
@@ -134,6 +136,9 @@ func (s *Store) AddPagePost(ctx context.Context, pageID, userID, key, revision s
 }
 
 func (s *Store) ModeratePagePosts(ctx context.Context, p Page, userID string) (bool, error) {
+	if p.IsUnpublished() {
+		return false, ErrNotFound
+	}
 	if p.Kind == "personal" {
 		return p.OwnerID == userID, nil
 	}
@@ -142,8 +147,8 @@ func (s *Store) ModeratePagePosts(ctx context.Context, p Page, userID string) (b
 
 func (s *Store) ManagedPagePosts(ctx context.Context, pageID, userID string, moderator bool, limit, offset int) ([]ManagedPagePost, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT post.id::text, post.content, post.created_at, u.id::text, u.alias, post.board
-		FROM page_posts post JOIN users u ON u.id=post.author_id
-		WHERE post.page_id=$1 AND NOT post.hidden AND ($3 OR post.author_id=$2)
+		FROM page_posts post JOIN users u ON u.id=post.author_id JOIN pages p ON p.id=post.page_id
+		WHERE post.page_id=$1 AND p.kind IN ('personal','shared') AND NOT post.hidden AND ($3 OR post.author_id=$2)
 		ORDER BY post.created_at DESC, post.id DESC LIMIT $4 OFFSET $5`, pageID, userID, moderator, limit, offset)
 	if err != nil {
 		return nil, lookupError(err)
@@ -174,7 +179,7 @@ func (s *Store) HidePagePost(ctx context.Context, pageID, key, postID, userID st
 		if err != nil {
 			return err
 		}
-		if !postboard.ValidBoardName(key) || (p.Kind != "shared" && p.Kind != "personal") {
+		if !postboard.ValidBoardName(key) || p.IsUnpublished() || (p.Kind != "shared" && p.Kind != "personal") {
 			return ErrNotFound
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE page_posts post SET hidden=true

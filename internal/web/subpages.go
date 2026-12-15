@@ -35,6 +35,10 @@ func (a *app) createSubpage(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
+	if parent.IsUnpublished() {
+		a.fail(w, r, u, store.ErrNotFound, "/directory")
+		return
+	}
 	back, lang := pagePath(parent)+"?panel=admin", requestLanguage(r)
 	if !readForm(w, r) || len(r.PostForm["name"]) != 1 || !validCommunityName(communityName(r.PostForm.Get("name"))) {
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Enter a subpage name of 1–60 characters.", "请输入 1 至 60 个字符的子页面名称。"), back)

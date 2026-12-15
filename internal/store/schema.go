@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48} {
 			version := i + 1
 			if version == pageBodySchemaVersion {
 				if err := migratePageBodies(ctx, tx); err != nil {
@@ -622,4 +622,38 @@ var schemaV46 = []string{
 	`CREATE INDEX pages_by_parent ON pages (parent_id) WHERE parent_id IS NOT NULL`,
 	`CREATE INDEX pages_by_community ON pages (community_id) WHERE community_id IS NOT NULL`,
 	`CREATE UNIQUE INDEX shared_subpage_names ON pages (parent_id, lower(title)) WHERE parent_id IS NOT NULL AND kind = 'shared'`,
+}
+
+var schemaV47 = []string{
+	`ALTER TABLE agent_connections ADD COLUMN community_scope boolean NOT NULL DEFAULT false,
+		ADD COLUMN allow_create_subpage boolean NOT NULL DEFAULT false,
+		ADD CHECK (NOT allow_create_subpage OR community_scope),
+		ADD CHECK (NOT community_scope OR (NOT allow_approve AND NOT allow_submit))`,
+	// Earlier grants could only use one page, where the existing event key
+	// already prevented duplicates. A community grant must pin its turn too.
+	`CREATE UNIQUE INDEX agent_message_turn_by_connection ON agent_events (connection_id, turn_id)
+		WHERE connection_id IS NOT NULL AND kind = 'message'`,
+}
+
+var schemaV48 = []string{
+	// pages_check3 is v46's subpage kind/identity check. The other v46
+	// check still couples parent_id and community_id.
+	`ALTER TABLE pages DROP CONSTRAINT pages_kind_check, DROP CONSTRAINT pages_check3,
+		ADD COLUMN unpublished_owner_id uuid REFERENCES users(id),
+		ADD CONSTRAINT pages_kind_check CHECK (kind IN ('personal','shared','deleted','system','unpublished')),
+		ADD CONSTRAINT pages_subpage_kind_check CHECK (parent_id IS NULL OR
+			(kind IN ('shared','deleted','unpublished') AND parent_id <> id AND community_id <> id)),
+		ADD CONSTRAINT pages_unpublished_owner_check CHECK (
+			(kind <> 'unpublished' OR unpublished_owner_id IS NOT NULL) AND
+			(unpublished_owner_id IS NULL OR (kind IN ('unpublished','deleted') AND parent_id IS NOT NULL)))`,
+	`DROP INDEX shared_subpage_names`,
+	`CREATE UNIQUE INDEX unpublished_subpage_names ON pages (parent_id, unpublished_owner_id, lower(title))
+		WHERE kind = 'unpublished'`,
+	`CREATE TABLE agent_subpage_requests (
+		connection_id uuid NOT NULL REFERENCES agent_connections(id) ON DELETE CASCADE,
+		request_id uuid NOT NULL,
+		child_id uuid NOT NULL REFERENCES pages(id),
+		name text NOT NULL,
+		PRIMARY KEY (connection_id, request_id)
+	)`,
 }

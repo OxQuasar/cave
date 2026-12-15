@@ -14,8 +14,12 @@ import (
 )
 
 const communitySlugColumn = `COALESCE((SELECT root.slug FROM pages root WHERE root.id=p.community_id), '')`
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join,
-	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), ` + communitySlugColumn
+
+// Private children use a distinct database kind so older binaries don't treat
+// them as public; trusted code uses the common shared-page editing model.
+const communityPageKind = `p.kind IN ('shared','unpublished')`
+const pageColumns = `p.id::text, p.slug, p.title, CASE WHEN p.kind='unpublished' THEN 'shared' ELSE p.kind END, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join,
+	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), COALESCE(p.unpublished_owner_id::text, ''), ` + communitySlugColumn
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -25,7 +29,7 @@ func scanPage(row scanner) (Page, error) {
 
 func (p *Page) columns() []any {
 	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin,
-		&p.ParentID, &p.CommunityID, &p.CommunitySlug}
+		&p.ParentID, &p.CommunityID, &p.UnpublishedOwnerID, &p.CommunitySlug}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {
@@ -46,10 +50,14 @@ func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
 
 func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish); err != nil {
+		p, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE pages SET about = $2 WHERE id = $1`, pageID, about)
+		if p.IsUnpublished() {
+			return ErrNotFound
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET about = $2 WHERE id = $1`, pageID, about)
 		return err
 	})
 }
@@ -76,13 +84,17 @@ func (s *Store) SetSharedName(ctx context.Context, pageID, adminID, name string)
 		if err := lockCommunityNames(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish); err != nil {
+		p, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish)
+		if err != nil {
 			return err
+		}
+		if p.IsUnpublished() {
+			return ErrNotFound
 		}
 		if err := checkCommunityName(ctx, tx, name, pageID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE pages SET title=$2 WHERE id=$1`, pageID, name)
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET title=$2 WHERE id=$1`, pageID, name)
 		return err
 	})
 }
@@ -221,9 +233,15 @@ const (
 	pagePublish = " FOR NO KEY UPDATE OF p"
 )
 
+// SQL counterpart to Page.MayEdit; p is the exact page and u the actor.
+const draftPageOwnership = `(p.kind='shared' OR (p.kind='unpublished' AND p.unpublished_owner_id=u.id)
+	OR (p.kind='personal' AND p.owner_id=u.id))`
+
+const activeMemberDraft = `EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended AND ` + draftPageOwnership + `)`
+
 func participantPage(ctx context.Context, q queryer, pageID, userID, lock string) (Page, error) {
 	return permittedPage(ctx, q, pageID, userID, lock, `EXISTS (
-		SELECT 1 FROM users u WHERE u.id = $2 AND NOT u.suspended AND (p.kind = 'shared' OR p.owner_id = u.id))`)
+		SELECT 1 FROM users u WHERE u.id=$2 AND NOT u.suspended AND `+draftPageOwnership+`)`)
 }
 
 // Operations that rely on a community role lock the root before the target.
@@ -248,7 +266,7 @@ func reviewerPage(ctx context.Context, tx *sql.Tx, pageID, reviewerID, lock stri
 	if err := lockPageAuthority(ctx, tx, pageID, lock); err != nil {
 		return Page{}, err
 	}
-	return permittedPage(ctx, tx, pageID, reviewerID, pageRead, `p.kind = 'shared' AND EXISTS (
+	return permittedPage(ctx, tx, pageID, reviewerID, pageRead, communityPageKind+` AND EXISTS (
 		SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id AND u.approved AND NOT u.suspended
 		WHERE `+adminOfPage+` AND a.user_id = $2)`)
 }

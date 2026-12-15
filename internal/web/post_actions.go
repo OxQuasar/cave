@@ -62,7 +62,7 @@ func (a *app) pagePostAccess(w http.ResponseWriter, r *http.Request, u store.Use
 			return
 		}
 	}
-	p, err := a.postingPage(r)
+	p, err := a.postingPage(r, u, r.URL.Query().Get("draft") != "")
 	if err != nil {
 		a.postActionError(w, r, err)
 		return
@@ -120,7 +120,7 @@ func (a *app) pagePostAction(w http.ResponseWriter, r *http.Request, u store.Use
 		a.postActionError(w, r, store.ErrInvalidPost)
 		return
 	}
-	p, err := a.postingPage(r)
+	p, err := a.postingPage(r, u, phase == "simulate")
 	if err != nil {
 		a.postActionError(w, r, err)
 		return

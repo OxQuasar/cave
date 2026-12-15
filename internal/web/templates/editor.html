@@ -97,7 +97,7 @@
               <input type="hidden" name="owner_id" value="{{.UserID}}">
               <input type="hidden" name="base_id" :value="submissionBase">
               <input type="hidden" name="head_id" :value="submissionHead">
-              <p>{{$.Lang.T "This revision is ready for review. Submitting makes the proposal public, without publishing the page." "此版本已可审核。提交后提案将公开，但不会发布页面。"}}</p>
+              <p>{{if $page.IsUnpublished}}{{$.Lang.T "This revision is ready for review. Submitting shares it with community admins without publishing the subpage." "此版本已可审核。提交后仅供社区管理员查看，不会发布子页面。"}}{{else}}{{$.Lang.T "This revision is ready for review. Submitting makes the proposal public, without publishing the page." "此版本已可审核。提交后提案将公开，但不会发布页面。"}}{{end}}</p>
               <button type="submit" :disabled="chatLocked">{{$.Lang.T "Submit this revision" "提交此版本"}}</button>
             </form>
           {{end}}
@@ -154,7 +154,7 @@
       {{template "saveDraft" .}}{{template "cancelDraft" .}}
       {{if not .Stale}}{{template "submitSharedDraft" .}}{{template "imageUpload" .}}{{end}}
     </div>
-    <p>{{.Lang.T "Only you see this draft. Submitting opens or updates your pending proposal; admin approval updates the published page." "只有你能看到此草稿。提交会创建或更新你的待审核提案，管理员批准后才会更新已发布页面。"}}</p>
+    <p>{{if .Page.IsUnpublished}}{{.Lang.T "Only you see this draft. Submitting shares the selected revision with community admins for review. The subpage stays unpublished until approved." "只有你能看到此草稿。提交后，所选版本仅供社区管理员审核。子页面获批后才会发布。"}}{{else}}{{.Lang.T "Only you see this draft. Submitting opens or updates your pending proposal; admin approval updates the published page." "只有你能看到此草稿。提交会创建或更新你的待审核提案，管理员批准后才会更新已发布页面。"}}{{end}}</p>
     {{with .Notice}}<p class="notice" role="status">{{$.Lang.Message .}}</p>{{end}}
     <p x-cloak x-show="agentStatus" x-text="agentStatus" role="status"></p>
     {{if .Stale}}{{template "restartDraft" .}}{{else}}{{template "newlyStaleDraft" .}}{{end}}
@@ -183,7 +183,7 @@
 {{define "cancelDraft"}}
   <form method="post" action="/pages/{{.Page.ID}}/draft/cancel{{.SurfaceQuery}}" @submit="confirmCancel"
         data-confirm-save="{{$.Lang.T "Discard unsaved draft edits and go back to your last private save?" "放弃未保存的草稿修改，恢复到上次私下保存的版本？"}}"
-        data-confirm-published="{{$.Lang.T "Reset the draft to the published version? Any private save will be kept." "将草稿恢复到已发布的版本？如有私下保存的版本，将予以保留。"}}">
+        data-confirm-published="{{if .Page.IsUnpublished}}{{$.Lang.T "Reset the draft to its starting version? Any private save will be kept." "将草稿恢复到初始版本？如有私下保存的版本，将予以保留。"}}{{else}}{{$.Lang.T "Reset the draft to the published version? Any private save will be kept." "将草稿恢复到已发布的版本？如有私下保存的版本，将予以保留。"}}{{end}}">
     {{template "editorRevision" .}}
     {{if eq .Page.Kind "shared"}}
       {{template "editorCheckpoint" .}}
@@ -267,9 +267,24 @@
 {{end}}
 
 {{define "proposals"}}{{template "head" .}}
-  <a class="auth-back" href="{{.Data.PagePath}}"><span aria-hidden="true">← </span>{{printf ($.Lang.T "Back to %s" "返回%s") .Data.Page.Title}}</a>
+  {{if .Data.Page.IsUnpublished}}
+    {{if eq .User.ID .Data.Page.UnpublishedOwnerID}}
+      <a class="auth-back" href="/pages/{{.Data.Page.ID}}/editor">{{.Lang.T "← Back to your draft" "← 返回你的草稿"}}</a>
+    {{else}}
+      <a class="auth-back" href="/pages/{{.Data.Page.ParentID}}/proposals">{{.Lang.T "← Back to parent page proposals" "← 返回上级页面提案"}}</a>
+    {{end}}
+  {{else}}
+    <a class="auth-back" href="{{.Data.PagePath}}"><span aria-hidden="true">← </span>{{printf ($.Lang.T "Back to %s" "返回%s") .Data.Page.Title}}</a>{{end}}
   <h1>{{$.Lang.T "Page proposals" "页面修改提案"}}</h1>
-  <p>{{$.Lang.T "Members propose changes to this community’s page. Anyone can view the exact revision each member submitted. Only the community’s admins can approve one, and only while it is still based on the current live version." "成员可以提议修改此社区的页面。所有人都可以查看每份提交的版本。只有社区管理员可以批准，且仅限提案仍基于当前线上版本时。"}}</p>
+  <p>{{if .Data.Page.IsUnpublished}}{{$.Lang.T "Only the draft owner and community admins can see these proposals while this subpage is unpublished." "此子页面尚未发布，只有草稿所有者和社区管理员可以查看这些提案。"}}{{else}}{{$.Lang.T "Members propose changes to this community’s page. Anyone can view the exact revision each member submitted. Only the community’s admins can approve one, and only while it is still based on the current live version." "成员可以提议修改此社区的页面。所有人都可以查看每份提交的版本。只有社区管理员可以批准，且仅限提案仍基于当前线上版本时。"}}{{end}}</p>
+  {{with .Data.PendingChildren}}
+    <section aria-labelledby="pending-subpages-title">
+      <h2 id="pending-subpages-title">{{$.Lang.T "Subpages awaiting first publication" "等待首次发布的子页面"}}</h2>
+      <ul class="plain-list proposal-list">{{range .}}
+        <li><a href="/pages/{{.ID}}/proposals/{{.ProposalID}}">{{.Title}}</a> · {{$.Lang.T "Awaiting review" "等待审核"}}</li>
+      {{end}}</ul>
+    </section>
+  {{end}}
   {{template "proposalList" .}}
 {{template "foot" .}}{{end}}
 
@@ -297,7 +312,7 @@
 {{define "review"}}{{template "head" .}}
   {{$p := .Data.Proposal}}
   <a class="auth-back" href="{{.Data.BackURL}}"><span aria-hidden="true">← </span>{{$.Lang.T "Back to proposals" "返回提案列表"}}</a>
-  <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · <a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a></p>
+  <p class="kicker">{{if .Data.Admin}}{{$.Lang.T "Admin review" "管理员审核"}}{{else}}{{$.Lang.T "Proposal" "提案"}}{{end}} · {{if .Data.PagePath}}<a href="{{.Data.PagePath}}">{{.Data.Page.Title}}</a>{{else}}{{.Data.Page.Title}}{{end}}{{if .Data.Page.IsUnpublished}} · {{$.Lang.T "Unpublished subpage" "未发布的子页面"}}{{end}}</p>
   <h1>{{$.Lang.T "Review proposal" "审核提案"}}</h1>
   <p>{{$.Lang.T "Status:" "状态："}} <span class="badge">{{$.Lang.Message $p.Status}}</span> · {{$.Lang.T "by" "提交者"}} <a href="/members/{{$p.Author.ID}}">{{$p.Author.DisplayAlias}}</a> · {{utc $p.CreatedAt}}{{if not $p.UpdatedAt.IsZero}} · {{$.Lang.T "Updated" "更新于"}} {{utc $p.UpdatedAt}}{{end}}</p>
   {{if eq $p.Status "pending"}}
@@ -307,7 +322,7 @@
         {{if .Data.Stale}}
           <p class="warning">{{$.Lang.T "The live page has changed. The author must rebase and resubmit before you can approve." "线上页面已有更新。作者必须变基并重新提交，之后才可批准。"}}</p>
         {{else}}
-          <p>{{$.Lang.T "Approval publishes the exact candidate immediately. Rejection leaves the live page unchanged." "批准后将立即发布此提案版本。驳回不会更改线上页面。"}}</p>
+          <p>{{if .Data.Page.IsUnpublished}}{{$.Lang.T "Approval publishes this exact candidate as the subpage’s first public version. Rejection leaves the subpage unpublished." "批准后，此提案版本将作为子页面的首个公开版本发布。驳回后，子页面仍未发布。"}}{{else}}{{$.Lang.T "Approval publishes the exact candidate immediately. Rejection leaves the live page unchanged." "批准后将立即发布此提案版本。驳回不会更改线上页面。"}}{{end}}</p>
         {{end}}
         <form class="actions" method="post" action="{{.Data.ReviewURL}}">
           <input type="hidden" name="candidate_id" value="{{$p.CandidateID}}">

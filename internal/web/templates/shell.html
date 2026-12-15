@@ -229,36 +229,43 @@
 
 {{define "agentSettings"}}
   <section class="panel" aria-labelledby="local-agent-heading">
-    <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}" data-agent-path="{{.Data.AgentPath}}" data-agent-board="{{.Data.BoardPath}}">
+    <div class="agent-settings" x-data="caveEditor" data-agent-origin="{{.Data.Origin}}" data-agent-path="{{.Data.AgentPath}}" data-agent-board="{{.Data.BoardPath}}"{{if .Data.BoardPath}} data-agent-community-id="{{.Data.CommunityID}}" data-agent-page-id="{{.Data.PageID}}" data-agent-owner-id="{{.Data.DraftOwnerID}}"{{end}}>
       <h2 id="local-agent-heading">{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</h2>
-      <p>{{$.Lang.T "Pair an existing agent chat, Codex CLI or Claude Code to edit this private draft. New pairings stay active until disconnected, even after sign-out." "连接现有的 Agent 对话、Codex CLI 或 Claude Code 来编辑此私有草稿。退出后，新配对仍然有效，直到手动断开。"}}
-        {{if .Data.BoardPath}}{{$.Lang.T "By default, you submit changes in Cave for admin approval." "默认由你在 Cave 中提交修改，再由管理员审核。"}}{{else}}{{$.Lang.T "Apply changes from My Home when ready." "完成后在「我的主页」应用修改。"}}{{end}}</p>
-      {{if .Data.CanGrantApproval}}
-        <label><span><input type="checkbox" data-agent-allow-submit-and-publish :disabled="pairBusy" aria-describedby="agent-publish-scope"> {{$.Lang.T "Allow this agent to submit and publish your changes" "允许此 Agent 提交并发布你的修改"}}</span></label>
-        <p id="agent-publish-scope">{{$.Lang.T "This agent can make your changes to this page public without another confirmation in Cave. It cannot approve other members’ proposals. Disconnect the pairing to revoke access." "此 Agent 可以公开你对此页面的修改，无需在 Cave 中再次确认。它不能批准其他成员的提案。断开配对即可撤销权限。"}}</p>
+      {{if .Data.BoardPath}}
+        <p>{{$.Lang.T "A community pairing can edit your drafts on known pages in this community. It cannot submit or publish; you confirm submissions in Cave for admin review. Pairings stay active until disconnected, even after sign-out." "社区配对可编辑你在本社区已知页面上的草稿，但不能提交或发布。你需要在 Cave 中确认提交，再由社区管理员审核。退出后，配对仍然有效，直到手动断开。"}}</p>
+        <p><a href="/pages/{{.Data.PageID}}/editor">{{$.Lang.T "Exact page editor" "此页面的编辑器"}}</a> · {{$.Lang.T "Page ID" "页面 ID"}}: <code>{{.Data.PageID}}</code></p>
+        <div class="actions">
+          <button type="button" @click="authorizeCommunityAndCopy" :disabled="pairBusy">{{$.Lang.T "Pair community and copy" "配对此社区并复制说明"}}</button>
+        </div>
+        <details>
+          <summary>{{$.Lang.T "Pair only this page" "仅配对此页面"}}</summary>
+          {{template "agentExactControls" .}}
+        </details>
+      {{else}}
+        <p>{{$.Lang.T "Pair an existing agent chat, Codex CLI or Claude Code to edit this private draft. New pairings stay active until disconnected, even after sign-out." "连接现有的 Agent 对话、Codex CLI 或 Claude Code 来编辑此私有草稿。退出后，新配对仍然有效，直到手动断开。"}}
+          {{$.Lang.T "Apply changes from My Home when ready." "完成后在「我的主页」应用修改。"}}</p>
+        <div class="actions">
+          <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
+        </div>
       {{end}}
-      <div class="actions">
-        <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
-      </div>
       <div x-cloak :hidden="!pairCode" class="stack">
         <label>{{$.Lang.T "Paste these instructions into your existing agent chat" "将这段说明粘贴到你的 Agent 对话"}} <textarea data-agent-instructions rows="4" readonly :value="agentInstructions"></textarea></label>
         <div><button type="button" class="secondary" @click="copyAgentInstructions">{{$.Lang.T "Copy instructions" "复制说明"}}</button></div>
       </div>
-      <details>
-        <summary>{{$.Lang.T "Use the terminal launcher" "使用终端启动器"}}</summary>
-        <p><a href="/static/cave-agent.py" download>{{$.Lang.T "Download the Python launcher" "下载 Python 启动器"}}</a>{{$.Lang.T ", then run one of these commands:" "，然后运行其中一条命令。"}}</p>
-        <pre>python3 cave-agent.py --agent codex {{.Data.Origin}}
-python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
-        <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">{{$.Lang.T "Generate launcher code" "生成配对码"}}</button>
-        <p x-cloak x-show="pairCode">{{$.Lang.T "One-time code (10 minutes):" "一次性配对码（10 分钟内有效）"}} <code x-text="pairCode"></code></p>
-      </details>
-      <p x-cloak x-show="pairRef">{{$.Lang.T "Pairing reference:" "配对编号："}} <code x-text="pairRef"></code> · {{$.Lang.T "Reload after connecting to see it below." "连接后刷新页面，即可在下方查看。"}}</p>
+      {{if not .Data.BoardPath}}{{template "agentLauncher" .}}{{end}}
+      <p x-cloak x-show="pairRef">{{$.Lang.T "Pairing reference:" "配对编号："}} <code x-text="pairRef"></code> ·
+        {{if .Data.CommunitySettingsPath}}
+          <span x-show="pairCommunity">{{$.Lang.T "After connecting, manage this pairing on the community’s main page." "连接后，请在社区主页管理此配对。"}}</span>
+          <span x-show="!pairCommunity">{{$.Lang.T "Reload after connecting to see it below." "连接后刷新页面，即可在下方查看。"}}</span>
+        {{else}}{{$.Lang.T "Reload after connecting to see it below." "连接后刷新页面，即可在下方查看。"}}{{end}}
+      </p>
       <p x-cloak x-show="pairStatus" x-text="pairStatus" role="status"></p>
-      <h3>{{$.Lang.T "Active pairings" "现有配对"}}</h3>
+      <h3>{{if .Data.CommunitySettingsPath}}{{$.Lang.T "Active exact-page pairings" "此页面的现有配对"}}{{else}}{{$.Lang.T "Active pairings" "现有配对"}}{{end}}</h3>
+      {{with .Data.CommunitySettingsPath}}<p><a href="{{.}}">{{$.Lang.T "Manage community pairings on the main page" "在社区主页管理社区配对"}}</a></p>{{end}}
       {{$agentPath := .Data.AgentPath}}
       {{range .Data.Agents}}
         <form class="actions" method="post" action="{{$agentPath}}/disconnect/{{.ID}}">
-          <span><code>{{printf "%.8s" .ID}}</code> · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}{{if .AllowApprove}} · {{if not $.Data.CanGrantApproval}}{{$.Lang.T "Publishing permissions require a current admin role" "发布权限需要当前管理员身份"}}{{else if .AllowSubmit}}{{$.Lang.T "Can submit and publish your changes" "可提交并发布你的修改"}}{{else}}{{$.Lang.T "Can approve and publish your proposals (no direct submission)" "可批准并发布你的提案（不可直接提交）"}}{{end}}{{end}}</span>
+          <span><code>{{printf "%.8s" .ID}}</code>{{if $.Data.BoardPath}} · {{if .CommunityScope}}{{$.Lang.T "Community pairing" "社区配对"}}{{else}}{{$.Lang.T "Exact-page pairing" "单页面配对"}}{{end}}{{end}} · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}{{if .AllowApprove}} · {{if not $.Data.CanGrantApproval}}{{$.Lang.T "Publishing permissions require a current admin role" "发布权限需要当前管理员身份"}}{{else if .AllowSubmit}}{{$.Lang.T "Can submit and publish your changes" "可提交并发布你的修改"}}{{else}}{{$.Lang.T "Can approve and publish your proposals (no direct submission)" "可批准并发布你的提案（不可直接提交）"}}{{end}}{{end}}</span>
           <button type="submit" class="secondary" aria-label="{{$.Lang.T "Disconnect pairing" "断开配对"}} {{printf "%.8s" .ID}}">{{$.Lang.T "Disconnect" "断开连接"}}</button>
         </form>
       {{else}}<p>{{$.Lang.T "No active pairings." "没有现有配对。"}}</p>{{end}}
@@ -268,4 +275,27 @@ python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
       <p><a href="/help/agent">{{$.Lang.T "Agent API guide" "Agent API 指南"}}</a></p>
     </div>
   </section>
+{{end}}
+
+{{define "agentExactControls"}}
+  <p>{{$.Lang.T "This pairing edits only your draft on this page." "此配对仅可编辑你在此页面的草稿。"}}</p>
+  {{if .Data.CanGrantApproval}}
+    <label><span><input type="checkbox" data-agent-allow-submit-and-publish :disabled="pairBusy" aria-describedby="agent-publish-scope"> {{$.Lang.T "Allow this agent to submit and publish your changes" "允许此 Agent 提交并发布你的修改"}}</span></label>
+    <p id="agent-publish-scope">{{$.Lang.T "This agent can make your changes to this page public without another confirmation in Cave. It cannot approve other members’ proposals. Disconnect the pairing to revoke access." "此 Agent 可以公开你对此页面的修改，无需在 Cave 中再次确认。它不能批准其他成员的提案。断开配对即可撤销权限。"}}</p>
+  {{end}}
+  <div class="actions">
+    <button class="secondary" type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
+  </div>
+  {{template "agentLauncher" .}}
+{{end}}
+
+{{define "agentLauncher"}}
+  <details>
+    <summary>{{$.Lang.T "Use the terminal launcher" "使用终端启动器"}}</summary>
+    <p><a href="/static/cave-agent.py" download>{{$.Lang.T "Download the Python launcher" "下载 Python 启动器"}}</a>{{$.Lang.T ", then run one of these commands:" "，然后运行其中一条命令。"}}</p>
+    <pre>python3 cave-agent.py --agent codex {{.Data.Origin}}
+python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
+    <button type="button" class="secondary" @click="pairAgent" :disabled="pairBusy">{{$.Lang.T "Generate launcher code" "生成配对码"}}</button>
+    <p x-cloak x-show="launcherCode">{{$.Lang.T "One-time code (10 minutes):" "一次性配对码（10 分钟内有效）"}} <code x-text="launcherCode"></code></p>
+  </details>
 {{end}}

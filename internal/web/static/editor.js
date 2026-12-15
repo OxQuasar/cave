@@ -122,13 +122,13 @@ async function screenshotAttachment(file) {
 }
 
 function editor() {
-    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard;
+    let frame, transcript, agentStream, agentCursor, agentEvents, agentOrigin, agentPath, agentBoard, agentCommunityID, agentPageID, agentOwnerID;
     let personalPublished, pendingRun, controller, disposed = false, scrollFrame = 0;
     return {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         reconnectAvailable: false, continueAvailable: false, reconnecting: false,
         threadID: "", loadingChat: false, chatError: "",
-        pairBusy: false, pairCode: "", pairRef: "", pairStatus: "", agentStatus: "",
+        pairBusy: false, pairCode: "", pairCommunity: false, pairRef: "", pairStatus: "", agentStatus: "",
         base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         submissionBase: "", submissionHead: "",
@@ -153,6 +153,9 @@ function editor() {
             agentOrigin = state.agentOrigin;
             agentPath = state.agentPath;
             agentBoard = state.agentBoard;
+            agentCommunityID = state.agentCommunityId;
+            agentPageID = state.agentPageId;
+            agentOwnerID = state.agentOwnerId;
             this.scrollTranscript();
             this.watchAgent();
         },
@@ -306,11 +309,26 @@ function editor() {
         },
         get agentInstructions() {
             if (!this.pairCode) return "";
+            const identity = `origin=${agentOrigin}\ncommunity_id=${agentCommunityID}\npage_id=${agentPageID}\ndraft_owner_id=${agentOwnerID}`;
+            if (this.pairCommunity) {
+                return uiText(
+                    `Pair this chat with my Cave community drafts. Pinned origin and initial target (${agentOrigin}${agentBoard}):\n${identity}\n\nRead ${agentOrigin}/static/cave-agent.md and exchange one-time code ${this.pairCode} only at the pinned origin. Keep the code and token out of replies. Before editing, verify scope=community and these IDs with GET /api/agent/status?page_id=${agentPageID}; stop if they do not match. A community token requires the exact page_id on every page-targeted call (query for status, JSON for draft actions). Use only known page IDs and verify the target again before switching pages. For subpage creation, use the known exact parent_page_id. Do not submit or publish directly; when I ask to submit, give me the Cave confirmation link. If I haven't requested an edit, just confirm pairing.`,
+                    `请将此对话与我的 Cave 社区草稿配对。固定站点和初始目标（${agentOrigin}${agentBoard}）：\n${identity}\n\n请阅读 ${agentOrigin}/static/cave-agent.md，仅在固定站点用一次性配对码 ${this.pairCode} 换取令牌。请勿在回复中显示配对码或令牌。编辑前调用 GET /api/agent/status?page_id=${agentPageID}，核对 scope=community 和上述 ID；不符则停止。社区令牌的每次页面定向调用都必须提供准确的 page_id（查询状态时放在查询参数中，操作草稿时放在 JSON 中）。仅使用已知页面 ID，切换页面前重新核对。创建子页面时使用已知且准确的 parent_page_id。请勿直接提交或发布；如果我要求提交，请提供 Cave 确认链接。未收到编辑请求时只确认配对。`
+                );
+            }
             const target = agentBoard ? uiText(`my private community draft for ${agentOrigin}${agentBoard}`, `我在 ${agentOrigin}${agentBoard} 的私有社区草稿`) : uiText(`my private Cave homepage at ${agentOrigin}`, `我在 ${agentOrigin} 的 Cave 私人主页`);
+            const exact = uiText(
+                `\n\nPinned origin and exact draft:\n${identity}\nVerify page_id and draft_owner_id with GET /api/agent/status before editing.`,
+                `\n\n固定站点和此页面的草稿：\n${identity}\n编辑前调用 GET /api/agent/status 核对 page_id 和 draft_owner_id。`
+            );
             return uiText(
                 `Pair this chat with ${target}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. Follow the guide for each requested edit. If I haven't requested an edit, just confirm pairing. Keep the code and token out of replies and use them only on this site. Only submit or publish when I explicitly ask.`,
                 `请在当前对话中连接${target}。阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode}。每次收到修改请求时按指南编辑；没有请求时仅确认连接。配对码和令牌仅用于本站，请勿在回复中显示。只有我明确要求时才提交或发布。`
-            );
+            ) + (agentBoard ? exact : "");
+        },
+        get launcherCode() { return this.pairCommunity ? "" : this.pairCode; },
+        async authorizeCommunityAndCopy() {
+            if (await this.generateAgentCode(true)) await this.copyAgentInstructions();
         },
         async authorizeAndCopy() {
             if (await this.pairAgent()) await this.copyAgentInstructions();
@@ -328,20 +346,23 @@ function editor() {
                 field.select();
             }
         },
-        async pairAgent() {
+        pairAgent() { return this.generateAgentCode(false); },
+        async generateAgentCode(community) {
             if (this.pairBusy) return;
             this.pairBusy = true;
             this.pairCode = "";
             this.pairRef = "";
             this.pairStatus = "";
             try {
-                const permission = this.$root.querySelector("[data-agent-allow-submit-and-publish]");
+                const permission = community ? null : this.$root.querySelector("[data-agent-allow-submit-and-publish]");
                 const body = new URLSearchParams();
-                if (permission?.checked) body.set("allow_submit_and_publish", "yes");
+                if (community) body.set("scope", "community");
+                else if (permission?.checked) body.set("allow_submit_and_publish", "yes");
                 const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error", body });
                 if (!response.ok) throw new Error("Pairing request failed");
                 if (permission) permission.checked = false;
                 const { code, connection_id } = await response.json();
+                this.pairCommunity = community;
                 this.pairCode = code;
                 this.pairRef = connection_id.slice(0, 8);
                 return true;

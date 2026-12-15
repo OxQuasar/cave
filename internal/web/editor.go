@@ -19,11 +19,12 @@ import (
 
 type settingsView struct {
 	aiStatus
-	Origin           string
-	Agents           []store.AgentConnection
-	CanGrantApproval bool
-	BoardPath        string
-	ThreadID         string
+	Origin                            string
+	Agents                            []store.AgentConnection
+	CanGrantApproval                  bool
+	BoardPath, ThreadID               string
+	PageID, CommunityID, DraftOwnerID string
+	CommunitySettingsPath             string
 }
 
 func (v settingsView) AgentPath() string {
@@ -154,11 +155,12 @@ func draftPath(p store.Page, threadID string) string {
 }
 
 type proposalsView struct {
-	Page        store.Page
-	Proposals   []store.Proposal
-	PagePath    string
-	ReviewQuery string
-	Admin       bool // The viewer can approve or reject.
+	Page            store.Page
+	Proposals       []store.Proposal
+	PendingChildren []store.UnpublishedChild
+	PagePath        string
+	ReviewQuery     string
+	Admin           bool // The viewer can approve or reject.
 }
 
 type reviewView struct {
@@ -193,7 +195,7 @@ func (a *app) revisionURL(pageID, revisionID string) string {
 
 func (a *app) participant(r *http.Request, pageID string, u store.User) (store.Page, error) {
 	p, err := a.store.GetPage(r.Context(), pageID)
-	if err == nil && p.Kind != "shared" && (p.Kind != "personal" || p.OwnerID != u.ID) {
+	if err == nil && (!u.Approved || !p.MayEdit(u.ID)) {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -351,9 +353,14 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 	switch r.URL.Query().Get("notice") {
 	case "submitted":
 		notice = "The selected revision was submitted. The live page did not change."
+		if p.IsUnpublished() {
+			notice = requestLanguage(r).T("Submitted to community admins. The subpage is still unpublished.", "已提交给社区管理员。此子页面尚未发布。")
+		}
 	case "applied":
 		notice = "Saved privately. Your public homepage did not change."
-		if p.Kind == "shared" {
+		if p.IsUnpublished() {
+			notice = requestLanguage(r).T("Saved privately. The subpage remains unpublished and any proposal is unchanged.", "已私下保存。子页面仍未发布，提案未变更。")
+		} else if p.Kind == "shared" {
 			notice = "Saved privately. The published page and any proposal are unchanged."
 		}
 	case "restarted":
@@ -368,6 +375,9 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 		notice = "Draft restored to your last private save."
 	case "cancelled-to-public":
 		notice = "Draft restored to the published version. Your private save is unchanged."
+		if p.IsUnpublished() {
+			notice = requestLanguage(r).T("Draft restored to the subpage’s starting version. Your private save is unchanged.", "草稿已恢复到子页面的初始版本。上次私下保存的版本未变更。")
+		}
 	}
 	images, err := a.store.RevisionImagePaths(ctx, p.ID, d.HeadID)
 	if err != nil {
@@ -828,24 +838,31 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	http.Redirect(w, r, back+sep+"notice="+notice, http.StatusSeeOther)
 }
 
-// communityPage reads a page whose proposals are public: an active shared page.
-func (a *app) communityPage(r *http.Request, pageID string) (store.Page, error) {
-	p, err := a.store.GetPage(r.Context(), pageID)
-	if err == nil && p.Kind != "shared" {
-		err = store.ErrNotFound
+func proposalViewerID(u store.User) string {
+	if u.Approved {
+		return u.ID
 	}
-	return p, err
+	return ""
 }
 
-// proposals lists a community page's proposals for anyone; admins decide them.
+// communityPage authorizes the proposal surface, not the page editor.
+func (a *app) communityPage(r *http.Request, pageID string, u store.User) (store.Page, error) {
+	return a.store.ProposalPage(r.Context(), pageID, proposalViewerID(u))
+}
+
+// proposals lists submissions for the exact page and gives current admins
+// a separate queue for the first publication of its immediate children.
 func (a *app) proposals(w http.ResponseWriter, r *http.Request, u store.User) {
-	p, err := a.communityPage(r, r.PathValue("pageID"))
+	p, err := a.communityPage(r, r.PathValue("pageID"), u)
 	v := proposalsView{Page: p, PagePath: pagePath(p)}
 	if err == nil {
-		v.Proposals, err = a.store.Proposals(r.Context(), p.ID)
+		v.Proposals, err = a.store.ProposalsForViewer(r.Context(), p.ID, proposalViewerID(u))
 	}
 	if err == nil {
 		v.Admin, err = a.pageAdmin(r, p, u)
+	}
+	if err == nil && v.Admin && !p.IsUnpublished() {
+		v.PendingChildren, err = a.store.PendingUnpublishedChildren(r.Context(), p.ID, u.ID)
 	}
 	if err != nil {
 		a.fail(w, r, u, err, "/directory")
@@ -860,13 +877,13 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, store.ErrNotFound, "/directory")
 		return
 	}
-	proposal, err := a.store.ReviewProposal(ctx, pageID, proposalID)
+	p, err := a.communityPage(r, pageID, u)
 	if err != nil {
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	back := reviewPath(proposal.PageID)
-	p, err := a.communityPage(r, proposal.PageID)
+	back := reviewPath(p.ID)
+	proposal, err := a.store.ReviewProposalForViewer(ctx, p.ID, proposalID, proposalViewerID(u))
 	if err != nil {
 		a.fail(w, r, u, err, back)
 		return
@@ -905,11 +922,18 @@ func (a *app) review(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, back)
 		return
 	}
+	pageURL := pagePath(p)
+	if p.IsUnpublished() {
+		pageURL = ""
+		if p.MayEdit(proposalViewerID(u)) {
+			pageURL = editorPath(p.ID)
+		}
+	}
 	v := reviewView{
 		Page: p, Proposal: proposal, Discussion: discussion, Diff: draft.Diff(base.Files, candidate.Files),
 		BaseFiles: before, NewFiles: after, AddedImages: added,
 		PreviewURL: previewURL, ImagePrefix: strings.TrimSuffix(previewURL, "index.html"), Stale: proposal.BaseID != p.LiveID,
-		ReviewURL: reviewURL, BackURL: backURL, PagePath: pagePath(p), Admin: admin,
+		ReviewURL: reviewURL, BackURL: backURL, PagePath: pageURL, Admin: admin,
 	}
 	a.render(w, r, http.StatusOK, "review", view{Title: "Review proposal", User: u, Data: v, ExternalApps: v.PreviewURL != ""})
 }
@@ -969,6 +993,10 @@ func (a *app) removeProposal(w http.ResponseWriter, r *http.Request, u store.Use
 		a.fail(w, r, u, store.ErrNotFound, "/directory")
 		return
 	}
+	if _, err := a.communityPage(r, pageID, u); err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
 	back := reviewPath(pageID)
 	if err := a.store.RemoveProposal(r.Context(), pageID, proposalID, u.ID); err != nil {
 		a.fail(w, r, u, err, back)
@@ -988,15 +1016,15 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.problem(w, r, http.StatusBadRequest, u, "Choose approve or reject.", personalPath)
 		return
 	}
-	// Use the canonical IDs from the authorized proposal for the redirect, not
-	// untrusted path segments that could contain URL delimiters.
+	// Authorize the page before reading the proposal, and use canonical IDs
+	// for the redirect rather than untrusted path segments.
 	ctx := r.Context()
-	p, err := a.store.ReviewProposal(ctx, r.PathValue("pageID"), r.PathValue("proposalID"))
+	page, err := a.communityPage(r, r.PathValue("pageID"), u)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	page, err := a.store.GetPage(ctx, p.PageID)
+	p, err := a.store.ReviewProposalForViewer(ctx, page.ID, r.PathValue("proposalID"), u.ID)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -1006,7 +1034,9 @@ func (a *app) decide(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.problem(w, r, http.StatusBadRequest, u, "Invalid review form.", back)
 		return
 	}
-	if err := a.store.Decide(ctx, p.PageID, p.ID, u.ID, candidateID, decision == "approve"); err != nil {
+	if err := a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
+		return a.store.Decide(ctx, p.PageID, p.ID, u.ID, candidateID, decision == "approve")
+	}); err != nil {
 		if errors.Is(err, store.ErrProposalChanged) {
 			lang := requestLanguage(r)
 			a.problem(w, r, http.StatusConflict, u, lang.T("This proposal changed since you opened it. Review the current version before deciding.", "此提案在打开后已更新。请先查看当前版本再决定。"), back)

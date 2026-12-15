@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,8 +37,25 @@ func agentInput(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 	return true
 }
 
+type agentTargetInput struct {
+	PageID json.RawMessage `json:"page_id"`
+}
+
+func (in agentTargetInput) target(w http.ResponseWriter) (store.AgentTarget, bool) {
+	var id string
+	if in.PageID != nil && (json.Unmarshal(in.PageID, &id) != nil || !revisionID(id)) {
+		http.Error(w, "Expected a page_id UUID", http.StatusBadRequest)
+		return store.AgentTarget{}, false
+	}
+	return store.AgentTarget{PageID: id}, true
+}
+
 func (a *app) agentError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, store.ErrAgentTargetRequired):
+		http.Error(w, "page_id is required for a community pairing", http.StatusBadRequest)
+	case errors.Is(err, store.ErrAgentTargetForbidden):
+		http.Error(w, "This page is not available to this pairing.", http.StatusForbidden)
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, store.ErrNotFound):
 		http.Error(w, "Connection expired, already used or revoked. Pair again in the page’s AI settings.", http.StatusUnauthorized)
 	case errors.Is(err, store.ErrAgentApproval):
@@ -56,7 +74,7 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 
 func (a *app) agentTarget(r *http.Request, u store.User) (store.Page, error) {
 	if r.PathValue("slug") != "" {
-		return a.sharedPage(r)
+		return a.sharedParticipant(r, u)
 	}
 	return a.store.PersonalPage(r.Context(), u.ID)
 }
@@ -68,17 +86,33 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	const permission = "allow_submit_and_publish"
-	if !readForm(w, r) || r.PostForm.Has("allow_approve") || len(r.PostForm[permission]) > 1 || (r.PostForm.Has(permission) && r.PostForm.Get(permission) != "yes") {
+	if !readForm(w, r) {
+		http.Error(w, "Invalid pairing form. Reload AI settings and try again.", http.StatusBadRequest)
+		return
+	}
+	form := r.PostForm
+	communityScope := form.Has("scope")
+	if communityScope {
+		// At this phase the only community control is the explicit scope.
+		// Capabilities are derived server-side, never from submitted flags.
+		if !p.IsCommunity() || len(form) != 1 || len(form["scope"]) != 1 || form.Get("scope") != "community" {
+			http.Error(w, "Invalid community pairing options. Reload AI settings and try again.", http.StatusBadRequest)
+			return
+		}
+	} else if form.Has("allow_approve") || form.Has("allow_create_subpage") || len(form[permission]) > 1 || (form.Has(permission) && form.Get(permission) != "yes") {
 		http.Error(w, "Invalid pairing permissions. Reload AI settings and try again.", http.StatusBadRequest)
 		return
 	}
-	allowSubmitAndPublish := r.PostForm.Get(permission) == "yes"
-	code, hash, err := newToken()
+	code, hash, err := newAgentCredential(communityScope)
 	var id string
 	if err == nil {
 		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
 			var err error
-			id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash, allowSubmitAndPublish)
+			if communityScope {
+				id, err = a.store.PairCommunityAgent(r.Context(), p.RootID(), u.ID, hash)
+			} else {
+				id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash, form.Get(permission) == "yes")
+			}
 			return err
 		})
 	}
@@ -111,17 +145,41 @@ func (a *app) disconnectAgent(w http.ResponseWriter, r *http.Request, u store.Us
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
+// An older app must not interpret a community grant anchored at the root
+// as a legacy page grant. Neither the prefixed credential nor its stripped
+// suffix can match the legacy parser and digest together.
+const communityAgentPrefix = "community."
+
+func agentCredentialHash(value string) []byte {
+	secret, community := strings.CutPrefix(value, communityAgentPrefix)
+	hash := tokenHash(secret)
+	if !community || hash == nil {
+		return hash
+	}
+	digest := sha256.Sum256([]byte(value))
+	return digest[:]
+}
+
+func newAgentCredential(community bool) (string, []byte, error) {
+	value, hash, err := newToken()
+	if err == nil && community {
+		value = communityAgentPrefix + value
+		hash = agentCredentialHash(value)
+	}
+	return value, hash, err
+}
+
 func (a *app) exchangeAgent(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Code string }
 	if !agentInput(w, r, 1024, &in) {
 		return
 	}
-	pair := tokenHash(in.Code)
+	pair := agentCredentialHash(in.Code)
 	if pair == nil {
 		a.agentError(w, store.ErrForbidden)
 		return
 	}
-	token, hash, err := newToken()
+	token, hash, err := newAgentCredential(strings.HasPrefix(in.Code, communityAgentPrefix))
 	if err == nil {
 		err = a.store.ExchangeAgent(r.Context(), pair, hash)
 	}
@@ -137,7 +195,7 @@ func agentToken(r *http.Request) []byte {
 	if !ok {
 		return nil
 	}
-	return tokenHash(value)
+	return agentCredentialHash(value)
 }
 
 func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +204,15 @@ func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, store.ErrForbidden)
 		return
 	}
-	scope, err := a.store.AgentScope(r.Context(), hash)
+	var target store.AgentTarget
+	if ids, ok := r.URL.Query()["page_id"]; ok {
+		if len(ids) != 1 || !revisionID(ids[0]) {
+			http.Error(w, "Expected a page_id UUID", http.StatusBadRequest)
+			return
+		}
+		target.PageID = ids[0]
+	}
+	scope, err := a.store.AgentScope(r.Context(), hash, target)
 	if err != nil {
 		a.agentError(w, err)
 		return
@@ -161,6 +227,15 @@ func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
 		"page_id":        scope.Page.ID,
 		"draft_owner_id": scope.OwnerID,
 		"expires_at":     expiresAt,
+	}
+	if scope.CommunityScope {
+		status["scope"] = "community"
+		status["community_id"] = scope.Page.RootID()
+		status["parent_page_id"] = nil
+		if scope.Page.ParentID != "" {
+			status["parent_page_id"] = scope.Page.ParentID
+		}
+		status["can_create_subpages"] = scope.CanCreateSubpages
 	}
 	if scope.CanApprove {
 		status["can_approve_own_proposals"] = true
@@ -178,6 +253,7 @@ func (a *app) agentMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		agentTargetInput
 		Turn   string `json:"turn_id"`
 		Prompt string `json:"prompt"`
 	}
@@ -188,7 +264,11 @@ func (a *app) agentMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected a turn UUID and a message of 1 to 4000 characters", http.StatusBadRequest)
 		return
 	}
-	snapshot, err := a.store.AgentMessage(r.Context(), hash, in.Turn, in.Prompt)
+	target, ok := in.target(w)
+	if !ok {
+		return
+	}
+	snapshot, err := a.store.AgentMessage(r.Context(), hash, target, in.Turn, in.Prompt)
 	if err != nil {
 		a.agentError(w, err)
 		return
@@ -203,6 +283,7 @@ func (a *app) rebaseAgentTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		agentTargetInput
 		Turn string `json:"turn_id"`
 	}
 	if !agentInput(w, r, 1024, &in) {
@@ -212,7 +293,11 @@ func (a *app) rebaseAgentTurn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected a turn UUID", http.StatusBadRequest)
 		return
 	}
-	snapshot, err := a.store.RebaseAgentTurn(r.Context(), hash, in.Turn)
+	target, ok := in.target(w)
+	if !ok {
+		return
+	}
+	snapshot, err := a.store.RebaseAgentTurn(r.Context(), hash, target, in.Turn)
 	if err != nil {
 		a.agentError(w, err)
 		return
@@ -231,6 +316,7 @@ func (a *app) finishAgentTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		agentTargetInput
 		Turn string `json:"turn_id"`
 		store.AgentSnapshot
 		Failed bool `json:"failed"`
@@ -243,8 +329,12 @@ func (a *app) finishAgentTurn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected a turn and revision UUID", http.StatusBadRequest)
 		return
 	}
+	target, ok := in.target(w)
+	if !ok {
+		return
+	}
 	if in.Failed {
-		if err := a.store.FailAgentTurn(r.Context(), hash, in.Turn, in.RevisionID); err != nil {
+		if err := a.store.FailAgentTurn(r.Context(), hash, target, in.Turn, in.RevisionID); err != nil {
 			a.agentError(w, err)
 			return
 		}
@@ -255,7 +345,7 @@ func (a *app) finishAgentTurn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	id, err := a.store.FinishAgentTurn(r.Context(), hash, in.Turn, in.RevisionID, in.Files)
+	id, err := a.store.FinishAgentTurn(r.Context(), hash, target, in.Turn, in.RevisionID, in.Files)
 	if err != nil {
 		a.agentError(w, err)
 		return

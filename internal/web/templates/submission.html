@@ -4,7 +4,7 @@
   <h1>{{.Lang.T "Confirm submission" "确认提交"}}</h1>
   <section class="panel">
     <h2>{{.Data.PageTitle}}</h2>
-    <p>{{.Lang.T "Submitting makes a public proposal for this exact revision. It does not update the published page." "提交后会为此版本创建公开提案，不会更新已发布页面。"}}</p>
+    <p>{{if .Data.Unpublished}}{{.Lang.T "Submitting shares this exact revision with community admins for review. The subpage remains unpublished until an admin approves it." "提交后，此版本仅供社区管理员审核。子页面将在管理员批准后才发布。"}}{{else}}{{.Lang.T "Submitting makes a public proposal for this exact revision. It does not update the published page." "提交后会为此版本创建公开提案，不会更新已发布页面。"}}{{end}}</p>
     <p>{{.Lang.T "Revision" "版本"}}: <code>{{$draft.HeadID}}</code>{{with .Data.Preview}} · <a href="{{$.Lang.PreviewURL .}}" target="_blank" rel="noopener noreferrer">{{$.Lang.T "Preview this revision" "预览此版本"}}</a>{{end}}</p>
     <form class="actions" method="post" action="{{.Data.Action}}">
       <input type="hidden" name="owner_id" value="{{$draft.UserID}}">

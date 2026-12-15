@@ -11,11 +11,11 @@
       </div>
       {{if .User.Approved}}
         <div class="actions" aria-label="{{.Lang.T "Community controls" "社区管理"}}">
-          <a href="{{pagePostsPath .Data.Page.ID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>
+          {{if not .Data.Page.IsUnpublished}}<a href="{{pagePostsPath .Data.Page.ID}}">{{.Lang.T "Manage custom posts" "管理自定义帖子"}}</a>{{end}}
           {{if $admin}}<button class="secondary" type="button" data-open-dialog="board-admin">{{.Lang.T "Admin" "管理"}}</button>{{end}}
           {{if $editing}}
             <button class="secondary" type="button" data-open-dialog="board-ai-settings">{{.Lang.T "AI settings" "AI 设置"}}</button>
-            <a href="{{$path}}">{{.Lang.T "View published page" "查看已发布页面"}}</a>
+            {{if not .Data.Page.IsUnpublished}}<a href="{{$path}}">{{.Lang.T "View published page" "查看已发布页面"}}</a>{{end}}
             {{template "downloadSource" (pair .Lang (sourcePath .Data.Page.ID "draft"))}}
           {{else}}
             <a href="{{.Data.DraftPath}}">{{.Lang.T "Edit draft" "编辑草稿"}}</a>
@@ -38,6 +38,14 @@
         <ul class="subpage-children">{{range .Data.Children}}<li><a href="{{.Path}}">{{.Title}}</a></li>{{end}}</ul>
       </nav>
     {{end}}
+    {{if $editing}}{{with .Data.OwnUnpublished}}
+      <section class="subpage-nav" aria-labelledby="unpublished-children-title">
+        <strong id="unpublished-children-title">{{$.Lang.T "Your unpublished subpages" "你的未发布子页面"}}</strong>
+        <ul class="subpage-children">{{range .}}
+          <li><a href="/pages/{{.ID}}/editor">{{.Title}}</a> · {{if .ProposalID}}{{$.Lang.T "Awaiting review" "等待审核"}}{{else}}{{$.Lang.T "Draft" "草稿"}}{{end}}</li>
+        {{end}}</ul>
+      </section>
+    {{end}}{{end}}
     <section class="community-preview" {{if $editing}}aria-labelledby="community-page-heading"{{else}}aria-label="{{.Lang.T "Published page" "已发布页面"}}"{{end}}>
       {{if $editing}}{{template "sharedDraftToolbar" .Data.Editor}}{{end}}
       {{with .Data.Deletion}}{{if eq .Status "open"}}
@@ -58,11 +66,13 @@
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
+        {{if not .Data.Page.IsUnpublished}}
         <form class="board-form" method="post" action="{{$path}}/subpages">
           <label>{{.Lang.T "Subpage name" "子页面名称"}} <input type="text" name="name" maxlength="60" required></label>
           <p>{{.Lang.T "Create a blank public subpage here. It has its own draft and proposals and uses this community’s permissions." "在此创建空白的公开子页面。它有独立的草稿和提案，并沿用本社区的权限。"}}</p>
           <div><button type="submit">{{.Lang.T "Create subpage" "创建子页面"}}</button></div>
         </form>
+        {{end}}
         {{if .Data.Page.IsSubpage}}<p><a href="{{.Data.CommunityPath}}?panel=admin">{{.Lang.T "Community settings" "社区设置"}}</a></p>{{else}}
         {{if .Data.NameSaved}}<p role="status" class="notice">{{.Lang.T "Community name saved." "社区名称已保存。"}}</p>{{end}}
         <form class="board-form" data-chat-return method="post" action="{{$path}}/name{{if $editing}}?view=draft&amp;thread={{.Data.Editor.Active.ID}}{{end}}">
