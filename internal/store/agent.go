@@ -11,10 +11,10 @@ import (
 
 // Each code creates an independent connection for one member's draft.
 // Store only digests of codes and access tokens.
-func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byte, allowApprove bool) (string, error) {
+func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byte, allowSubmitAndPublish bool) (string, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (string, error) {
 		// Role changes and issuance must be ordered under the same page lock.
-		if allowApprove {
+		if allowSubmitAndPublish {
 			if _, err := reviewerPage(ctx, tx, pageID, userID, pagePin); err != nil {
 				return "", approvalError(err)
 			}
@@ -28,13 +28,13 @@ func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byt
 			return "", err
 		}
 		var id string
-		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at, allow_approve)
-			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes', $4 FROM pages p, users u
+		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at, allow_approve, allow_submit)
+			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes', $4, $4 FROM pages p, users u
 			WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`
 			AND (NOT $4 OR (p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)))
-			RETURNING id`, pageID, userID, hash, allowApprove).Scan(&id)
+			RETURNING id`, pageID, userID, hash, allowSubmitAndPublish).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			if allowApprove {
+			if allowSubmitAndPublish {
 				return "", ErrAgentApproval
 			}
 			return "", ErrForbidden
@@ -88,17 +88,20 @@ type AgentDraftScope struct {
 	OwnerID    string
 	ExpiresAt  *time.Time
 	CanApprove bool
+	CanSubmit  bool
 }
 
 // AgentScope reports the credential's target without initializing the draft.
 func (s *Store) AgentScope(ctx context.Context, token []byte) (AgentDraftScope, error) {
 	var scope AgentDraftScope
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at,
+	var allowSubmit bool
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at, c.allow_submit,
 		c.allow_approve AND p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)`+agentScope, token).
-		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt, &scope.CanApprove)
+		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt, &allowSubmit, &scope.CanApprove)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentDraftScope{}, ErrForbidden
 	}
+	scope.CanSubmit = allowSubmit && scope.CanApprove
 	return scope, err
 }
 
@@ -107,10 +110,11 @@ type AgentConnection struct {
 	CreatedAt    time.Time
 	ExpiresAt    *time.Time
 	AllowApprove bool
+	AllowSubmit  bool
 }
 
 func (s *Store) AgentConnections(ctx context.Context, pageID, userID string) ([]AgentConnection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, created_at, expires_at, allow_approve FROM agent_connections
+	rows, err := s.db.QueryContext(ctx, `SELECT id, created_at, expires_at, allow_approve, allow_submit FROM agent_connections
 		WHERE page_id=$1 AND user_id=$2 AND token_hash IS NOT NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())
 		ORDER BY created_at DESC, id`, pageID, userID)
 	if err != nil {
@@ -118,7 +122,7 @@ func (s *Store) AgentConnections(ctx context.Context, pageID, userID string) ([]
 	}
 	return collect(rows, func(row scanner) (AgentConnection, error) {
 		var c AgentConnection
-		err := row.Scan(&c.ID, &c.CreatedAt, &c.ExpiresAt, &c.AllowApprove)
+		err := row.Scan(&c.ID, &c.CreatedAt, &c.ExpiresAt, &c.AllowApprove, &c.AllowSubmit)
 		return c, err
 	})
 }
@@ -126,12 +130,13 @@ func (s *Store) AgentConnections(ctx context.Context, pageID, userID string) ([]
 type agentGrant struct {
 	pageID, userID, id string
 	allowApprove       bool
+	allowSubmit        bool
 }
 
 func readAgentGrant(ctx context.Context, tx *sql.Tx, token []byte, lock string) (agentGrant, error) {
 	var g agentGrant
-	err := tx.QueryRowContext(ctx, `SELECT c.page_id, c.user_id, c.id, c.allow_approve`+agentScope+lock, token).
-		Scan(&g.pageID, &g.userID, &g.id, &g.allowApprove)
+	err := tx.QueryRowContext(ctx, `SELECT c.page_id, c.user_id, c.id, c.allow_approve, c.allow_submit`+agentScope+lock, token).
+		Scan(&g.pageID, &g.userID, &g.id, &g.allowApprove, &g.allowSubmit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, ErrForbidden
 	}

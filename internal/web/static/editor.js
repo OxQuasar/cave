@@ -308,8 +308,8 @@ function editor() {
             if (!this.pairCode) return "";
             const target = agentBoard ? uiText(`my private community draft for ${agentOrigin}${agentBoard}`, `我在 ${agentOrigin}${agentBoard} 的私有社区草稿`) : uiText(`my private Cave homepage at ${agentOrigin}`, `我在 ${agentOrigin} 的 Cave 私人主页`);
             return uiText(
-                `Pair this chat with ${target}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. Follow the guide for each requested edit. If I haven't requested an edit, just confirm pairing. Keep the code and token out of replies and use them only on this site. I'll review changes in Cave.`,
-                `请在当前对话中连接${target}。阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode}。每次收到修改请求时按指南编辑；没有请求时仅确认连接。配对码和令牌仅用于本站，请勿在回复中显示。我会在 Cave 中检查修改。`
+                `Pair this chat with ${target}. Read ${agentOrigin}/static/cave-agent.md and use one-time code ${this.pairCode}. Follow the guide for each requested edit. If I haven't requested an edit, just confirm pairing. Keep the code and token out of replies and use them only on this site. Only submit or publish when I explicitly ask.`,
+                `请在当前对话中连接${target}。阅读 ${agentOrigin}/static/cave-agent.md，再使用一次性配对码 ${this.pairCode}。每次收到修改请求时按指南编辑；没有请求时仅确认连接。配对码和令牌仅用于本站，请勿在回复中显示。只有我明确要求时才提交或发布。`
             );
         },
         async authorizeAndCopy() {
@@ -335,12 +335,12 @@ function editor() {
             this.pairRef = "";
             this.pairStatus = "";
             try {
-                const approval = this.$root.querySelector("[data-agent-allow-approve]");
+                const permission = this.$root.querySelector("[data-agent-allow-submit-and-publish]");
                 const body = new URLSearchParams();
-                if (approval?.checked) body.set("allow_approve", "yes");
+                if (permission?.checked) body.set("allow_submit_and_publish", "yes");
                 const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error", body });
                 if (!response.ok) throw new Error("Pairing request failed");
-                if (approval) approval.checked = false;
+                if (permission) permission.checked = false;
                 const { code, connection_id } = await response.json();
                 this.pairCode = code;
                 this.pairRef = connection_id.slice(0, 8);

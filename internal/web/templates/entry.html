@@ -188,8 +188,10 @@
         <dd>{{.Lang.T "Send the exact draft revision_id to save privately, without submitting or publishing." "提交准确的草稿 revision_id 以私下保存，不会提交审核或发布。"}}</dd>
         <dt><code>POST /api/agent/prepare-submission</code></dt>
         <dd>{{.Lang.T "Send the exact community draft revision_id. Give the returned confirmation_url to the signed-in owner to confirm the public proposal in Cave." "提交准确的社区草稿 revision_id。把返回的 confirmation_url 交给草稿所有者登录 Cave 后确认公开提案。"}}</dd>
+        <dt><code>POST /api/agent/submit</code></dt>
+        <dd>{{.Lang.T "With the community-admin submit and publish opt-in, send the exact revision_id to create a pending proposal without a browser click. The response includes proposal_id, candidate_id and proposal_url. This does not publish the page." "社区管理员在配对时启用提交与发布权限后，发送准确的 revision_id 即可生成待审核提案，无需在浏览器中确认。响应包含 proposal_id、candidate_id 和 proposal_url。此操作不会发布页面。"}}</dd>
         <dt><code>POST /api/agent/approve</code></dt>
-        <dd>{{.Lang.T "Send the reviewed proposal_id and candidate_id. This publishes immediately and requires explicit pairing permission; it can approve only the pairing owner’s proposals in that community." "提交已审核的 proposal_id 和 candidate_id。此操作会立即发布，需在配对时明确授权，且仅可批准配对所有者在该社区提交的提案。"}}</dd>
+        <dd>{{.Lang.T "When asked to publish, send the reviewed proposal_id and candidate_id. For a new draft, use the exact IDs returned by submit. Approval publishes immediately; it requires permission and can approve only the pairing owner’s pending proposals in that community." "收到发布请求时，发送已审核的 proposal_id 和 candidate_id。对于新草稿，请使用 submit 返回的准确 ID。批准后会立即发布；此操作需获授权，且仅可批准配对所有者在该社区的待审核提案。"}}</dd>
         <dt><code>POST /api/agent/rebase</code></dt>
         <dd>{{.Lang.T "If finish returns 409, send the original" "如果 finish 返回 409，提交原来的"}} <code>turn_id</code>{{.Lang.T ". Reapply the edits to the returned draft and retry finish once with the new revision. If there is another conflict, keep the local edits and ask the user to check their draft." "。在返回的草稿上重新应用修改，并使用新版本重试一次 finish。如再次冲突，保留本地修改，请用户检查草稿。"}}</dd>
       </dl>

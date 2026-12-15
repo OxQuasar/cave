@@ -181,6 +181,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)
 	mux.HandleFunc("POST /api/agent/save", a.agentDraftAction)
 	mux.HandleFunc("POST /api/agent/prepare-submission", a.agentDraftAction)
+	mux.HandleFunc("POST /api/agent/submit", a.agentDraftAction)
 	mux.HandleFunc("POST /api/agent/approve", a.agentApproveProposal)
 	mux.HandleFunc("GET /pages/{pageID}/draft/submission", a.route(true, a.draftSubmission))
 	mux.HandleFunc("POST /pages/{pageID}/draft/submission", a.route(true, a.draftSubmission))

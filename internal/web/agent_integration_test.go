@@ -276,23 +276,37 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	}
 	call("GET", status, "", b, nil, 401)
 
-	allow := url.Values{"allow_approve": {"yes"}}
+	const control = "data-agent-allow-submit-and-publish"
+	allow := url.Values{"allow_submit_and_publish": {"yes"}}
+	call("POST", board+"/agent/pair", admin, "", url.Values{"allow_approve": {"yes"}}, 400) // An old settings page cannot grant a wider scope.
 	call("POST", board+"/agent/pair", alice, "", allow, 403)
 	call("POST", personalPath+"/agent/pair", admin, "", allow, 403)
 	ordinaryCode, _ := issue(board, admin)
 	ordinary := exchange(ordinaryCode, 200)
+	legacyCode, legacyID := issue(board, admin)
+	// Recreate the approval-only flags retained by migration v45.
+	if _, err := db.ExecContext(ctx, `UPDATE agent_connections SET allow_approve=true WHERE id=$1`, legacyID); err != nil {
+		t.Fatal(err)
+	}
+	legacyApprover := exchange(legacyCode, 200)
 	var elevated map[string]string
 	decode(call("POST", board+"/agent/pair", admin, "", allow, 200), &elevated)
 	publisher := exchange(elevated["code"], 200)
-	var desc map[string]any
-	decode(call("GET", status, "", publisher, nil, 200), &desc)
-	if desc["can_approve_own_proposals"] != true {
-		t.Fatal("opted-in grant did not report its approval permission")
+	checkPermissions := func(token string, canSubmit, canApprove bool) {
+		t.Helper()
+		var desc map[string]any
+		decode(call("GET", status, "", token, nil, 200), &desc)
+		if (desc["can_submit_proposals"] == true) != canSubmit || (desc["can_approve_own_proposals"] == true) != canApprove {
+			t.Fatal("pairing status reports incorrect permissions")
+		}
 	}
-	if body := call("GET", board+"?view=draft&panel=settings", admin, "", nil, 200).Body.String(); !strings.Contains(body, "data-agent-allow-approve") || !strings.Contains(body, "Can approve and publish your proposals") {
-		t.Fatal("community admin cannot grant or see the permission in AI settings")
+	checkPermissions(publisher, true, true)
+	checkPermissions(legacyApprover, false, true)
+	checkPermissions(ordinary, false, false)
+	if body := call("GET", board+"?view=draft&panel=settings", admin, "", nil, 200).Body.String(); strings.Count(body, control) != 1 || !strings.Contains(body, `type="checkbox" `+control) || !strings.Contains(body, "Can submit and publish your changes") || !strings.Contains(body, "no direct submission") {
+		t.Fatal("community admin did not see one opt-in and the current scope of each pairing")
 	}
-	if body := call("GET", board+"?view=draft&panel=settings", alice, "", nil, 200).Body.String(); strings.Contains(body, "data-agent-allow-approve") {
+	if body := call("GET", board+"?view=draft&panel=settings", alice, "", nil, 200).Body.String(); strings.Contains(body, control) {
 		t.Fatal("non-admin saw the permission control")
 	}
 	makeCandidate := func(ownerID, content string) store.Draft {
@@ -314,9 +328,15 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	const approve = "/api/agent/approve"
+	const submit = "/api/agent/submit"
 	call("POST", approve, "", publisher, map[string]string{"proposal_id": otherProposal.ID, "candidate_id": otherProposal.CandidateID}, 403)
+	call("POST", submit, "", publisher, map[string]string{"revision_id": otherProposal.CandidateID}, 409)
 	ours := makeCandidate(adminID, "An admin's paired proposal")
 	withRevision := map[string]string{"revision_id": ours.HeadID}
+	call("POST", submit, admin, "", withRevision, 401)
+	for _, token := range []string{ordinary, legacyApprover, personal} {
+		call("POST", submit, "", token, withRevision, 403)
+	}
 	call("POST", "/api/agent/save", "", ordinary, withRevision, 200)
 	if saved, err := st.GetDraft(ctx, p.ID, adminID); err != nil || saved.SavedID != ours.HeadID {
 		t.Fatalf("agent did not save the draft privately: %v", err)
@@ -346,15 +366,45 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("POST", approve, "", publisher, decisionData, 403)
+	call("POST", submit, "", publisher, withRevision, 403)
+	checkPermissions(publisher, false, false)
 	if _, err := db.ExecContext(ctx, `INSERT INTO page_admins (page_id,user_id) VALUES ($1,$2)`, p.ID, adminID); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", approve, "", publisher, decisionData, 200)
+	newer := makeCandidate(adminID, "A newer draft against the former live page")
+	call("POST", submit, "", publisher, withRevision, 409) // Newer working head, even though this proposal is pending.
+	call("POST", approve, "", legacyApprover, decisionData, 200)
+	call("POST", submit, "", publisher, map[string]string{"revision_id": newer.HeadID}, 409) // Exact head, stale base.
 	if live, err := st.GetPage(ctx, p.ID); err != nil || live.LiveID != ours.HeadID {
-		t.Fatalf("scoped approval did not publish only its exact candidate: %v", err)
+		t.Fatalf("legacy approval did not publish its exact reviewed candidate: %v", err)
+	}
+	if _, err := st.RestartDraft(ctx, p.ID, adminID, newer.HeadID); err != nil {
+		t.Fatal(err)
+	}
+
+	auto := makeCandidate(adminID, "A proposal submitted directly by a paired agent")
+	withRevision = map[string]string{"revision_id": auto.HeadID}
+	var submitted, repeated map[string]string
+	decode(call("POST", submit, "", publisher, withRevision, 200), &submitted)
+	id := submitted["proposal_id"]
+	if !revisionID(id) || submitted["candidate_id"] != auto.HeadID || submitted["status"] != "pending" || submitted["proposal_url"] != origin+reviewPath(p.ID)+"/"+id {
+		t.Fatal("direct submission did not identify the exact pending proposal")
+	}
+	decode(call("POST", submit, "", publisher, withRevision, 200), &repeated)
+	if repeated["proposal_id"] != id || repeated["candidate_id"] != auto.HeadID {
+		t.Fatal("retry did not return the same pending proposal")
+	}
+	if live, err := st.GetPage(ctx, p.ID); err != nil || live.LiveID != ours.HeadID {
+		t.Fatalf("direct submission changed the live page: %v", err)
+	}
+	decisionData = map[string]string{"proposal_id": id, "candidate_id": submitted["candidate_id"]}
+	call("POST", approve, "", publisher, decisionData, 200)
+	if live, err := st.GetPage(ctx, p.ID); err != nil || live.LiveID != auto.HeadID {
+		t.Fatalf("direct approval did not publish the exact candidate: %v", err)
 	}
 	call("POST", board+"/agent/disconnect/"+elevated["connection_id"], admin, "", nil, 303)
 	call("POST", approve, "", publisher, decisionData, 401)
+	call("POST", submit, "", publisher, withRevision, 401)
 }
 
 type stopAfterFlush struct {

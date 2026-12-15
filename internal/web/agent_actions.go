@@ -23,22 +23,33 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected a revision UUID", http.StatusBadRequest)
 		return
 	}
-	if r.Pattern == "POST /api/agent/save" {
+	switch r.Pattern {
+	case "POST /api/agent/save":
 		d, err := a.store.AgentSaveDraft(r.Context(), hash, in.RevisionID)
 		if err != nil {
 			a.agentError(w, err)
 			return
 		}
 		agentJSON(w, map[string]string{"status": "saved_privately", "revision_id": d.HeadID})
-		return
+	case "POST /api/agent/prepare-submission":
+		d, err := a.store.AgentPrepareSubmission(r.Context(), hash, in.RevisionID)
+		if err != nil {
+			a.agentError(w, err)
+			return
+		}
+		q := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "owner_id": {d.UserID}}
+		agentJSON(w, map[string]string{"status": "confirmation_required", "confirmation_url": a.origin + submissionPath(d.PageID) + "?" + q.Encode()})
+	case "POST /api/agent/submit":
+		p, err := a.store.AgentSubmitDraft(r.Context(), hash, in.RevisionID)
+		if err != nil {
+			a.agentError(w, err)
+			return
+		}
+		agentJSON(w, map[string]string{"status": p.Status, "proposal_id": p.ID, "candidate_id": p.CandidateID,
+			"proposal_url": a.origin + reviewPath(p.PageID) + "/" + p.ID})
+	default:
+		http.NotFound(w, r)
 	}
-	d, err := a.store.AgentPrepareSubmission(r.Context(), hash, in.RevisionID)
-	if err != nil {
-		a.agentError(w, err)
-		return
-	}
-	q := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "owner_id": {d.UserID}}
-	agentJSON(w, map[string]string{"status": "confirmation_required", "confirmation_url": a.origin + submissionPath(d.PageID) + "?" + q.Encode()})
 }
 
 func (a *app) agentApproveProposal(w http.ResponseWriter, r *http.Request) {

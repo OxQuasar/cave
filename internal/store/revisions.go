@@ -167,20 +167,30 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 		if err != nil {
 			return Proposal{}, err
 		}
-		if err := checkSubmission(page, d); err != nil {
-			return Proposal{}, err
-		}
-		p, err := scanProposal(tx.QueryRowContext(ctx, `INSERT INTO proposals (page_id, author_id, base_id, candidate_id)
-			SELECT candidate.page_id, candidate.author_id, base.id, candidate.id`+submissionCandidate+`
-			ON CONFLICT (page_id, author_id) WHERE status = 'pending' DO UPDATE
-			SET base_id = excluded.base_id, candidate_id = excluded.candidate_id, updated_at = clock_timestamp()
-			WHERE (proposals.base_id, proposals.candidate_id) IS DISTINCT FROM (excluded.base_id, excluded.candidate_id)
-			RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
-		if errors.Is(err, ErrNotFound) {
-			return Proposal{}, ErrConflict
-		}
-		return p, err
+		return submitDraft(ctx, tx, page, d, false)
 	})
+}
+
+// submitDraft requires a pinned page and an exact, locked draft. Agents can
+// reuse an identical pending proposal to retry without changing its timestamps.
+func submitDraft(ctx context.Context, tx *sql.Tx, page Page, d Draft, reusePending bool) (Proposal, error) {
+	if err := checkSubmission(page, d); err != nil {
+		return Proposal{}, err
+	}
+	p, err := scanProposal(tx.QueryRowContext(ctx, `INSERT INTO proposals (page_id, author_id, base_id, candidate_id)
+		SELECT candidate.page_id, candidate.author_id, base.id, candidate.id`+submissionCandidate+`
+		ON CONFLICT (page_id, author_id) WHERE status = 'pending' DO UPDATE
+		SET base_id = excluded.base_id, candidate_id = excluded.candidate_id, updated_at = clock_timestamp()
+		WHERE (proposals.base_id, proposals.candidate_id) IS DISTINCT FROM (excluded.base_id, excluded.candidate_id)
+		RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
+	if reusePending && errors.Is(err, ErrNotFound) {
+		p, err = scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals
+			WHERE page_id=$1 AND author_id=$2 AND base_id=$3 AND candidate_id=$4 AND status='pending'`, d.PageID, d.UserID, d.BaseID, d.HeadID))
+	}
+	if errors.Is(err, ErrNotFound) {
+		return Proposal{}, ErrConflict
+	}
+	return p, err
 }
 
 const submissionCandidate = ` FROM revisions candidate JOIN revisions base ON base.page_id = candidate.page_id

@@ -6,7 +6,10 @@ import (
 	"errors"
 )
 
-var ErrAgentApproval = errors.New("this pairing cannot approve this proposal")
+var (
+	ErrAgentApproval   = errors.New("this pairing cannot approve this proposal")
+	ErrAgentSubmission = errors.New("this pairing cannot submit proposals")
+)
 
 // AgentSaveDraft checkpoints the exact head, without submitting or publishing.
 func (s *Store) AgentSaveDraft(ctx context.Context, token []byte, revisionID string) (Draft, error) {
@@ -47,6 +50,24 @@ func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, revisi
 			return Draft{}, err
 		}
 		return d, nil
+	})
+}
+
+// AgentSubmitDraft submits the exact current draft without advancing the live page.
+func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, revisionID string) (Proposal, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
+		p, g, err := lockAgentAction(ctx, tx, token, pagePin, true)
+		if errors.Is(err, ErrAgentApproval) || (err == nil && !g.allowSubmit) {
+			return Proposal{}, ErrAgentSubmission
+		}
+		if err != nil {
+			return Proposal{}, err
+		}
+		d, err := agentActionDraft(ctx, tx, p.ID, g.userID, revisionID)
+		if err != nil {
+			return Proposal{}, err
+		}
+		return submitDraft(ctx, tx, p, d, true)
 	})
 }
 
