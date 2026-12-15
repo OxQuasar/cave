@@ -179,7 +179,7 @@
         <dt><code>POST /api/agent/exchange</code></dt>
         <dd>{{.Lang.T "Send the one-time pairing" "提交一次性配对码"}} <code>code</code>{{.Lang.T ". Keep the returned token in private session state. For subsequent requests use" "。将返回的令牌保存在私有会话中，后续请求使用"}} <code>Authorization: Bearer TOKEN</code>{{.Lang.T "." "。"}}</dd>
         <dt><code>GET /api/agent/status</code></dt>
-        <dd>{{.Lang.T "Check the paired page path, page ID, draft owner ID, and UTC expiry without opening an edit turn. Before scheduled work, compare the IDs with the expected draft." "查询配对的页面路径、页面 ID、草稿所有者 ID 和 UTC 到期时间，不会开启编辑轮次。执行计划任务前，请确认两个 ID 与预期草稿一致。"}}</dd>
+        <dd>{{.Lang.T "Check the paired page path, page ID, draft owner ID, and expiry (null for new pairings) without opening an edit turn. Before scheduled work, compare the IDs with the expected draft." "查询配对的页面路径、页面 ID、草稿所有者 ID 和到期时间（新配对为 null），不会开启编辑轮次。执行计划任务前，请确认两个 ID 与预期草稿一致。"}}</dd>
         <dt><code>POST /api/agent/messages</code></dt>
         <dd>{{.Lang.T "Register each edit request with a new lowercase UUID in" "每个编辑请求使用一个新的小写 UUID 作为"}} <code>turn_id</code> {{.Lang.T "and the user’s text in" "，用户原文放入"}} <code>prompt</code>{{.Lang.T ". Read the returned revision_id, files and optional image_paths. Reuse the same ID and payload if a network request must be retried." "。读取响应中的 revision_id、files 和可选的 image_paths。网络重试时使用原来的 ID 和请求内容。"}}</dd>
         <dt><code>POST /api/agent/finish</code></dt>

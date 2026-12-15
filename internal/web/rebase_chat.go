@@ -40,8 +40,8 @@ func (a *app) rebaseChatAvailability(r *http.Request, u store.User, pageID strin
 		state.Mode = "chat"
 		return state, nil
 	}
-	connection, err := a.store.AgentConnection(ctx, pageID, u.ID)
-	if connection.Paired {
+	connections, err := a.store.AgentConnections(ctx, pageID, u.ID)
+	if len(connections) > 0 {
 		state.Mode = "paired"
 	}
 	return state, err

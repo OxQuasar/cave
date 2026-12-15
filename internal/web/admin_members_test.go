@@ -91,7 +91,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	pair, agent := []byte("pair"), []byte("agent bearer")
-	if err := st.PairAgent(ctx, p.ID, member.ID, pair); err != nil {
+	if _, err := st.PairAgent(ctx, p.ID, member.ID, pair); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ExchangeAgent(ctx, pair, agent); err != nil {
@@ -120,7 +120,7 @@ func TestRootMemberControlsPostgreSQL(t *testing.T) {
 	if err := st.CheckAgent(ctx, agent); !errors.Is(err, store.ErrForbidden) {
 		t.Fatalf("agent accepted after suspension: %v", err)
 	}
-	if err := st.PairAgent(ctx, p.ID, member.ID, pair); !errors.Is(err, store.ErrForbidden) {
+	if _, err := st.PairAgent(ctx, p.ID, member.ID, pair); !errors.Is(err, store.ErrForbidden) {
 		t.Fatalf("pairing accepted after suspension: %v", err)
 	}
 	request(root, route, url.Values{"action": {"unsuspend"}}, 303)

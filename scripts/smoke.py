@@ -466,8 +466,10 @@ def local_agent_flow(guest, author, other, preview, email):
     assert_login_redirect(author, "/personal")
     check(call(guest, msg, first, token=token) == baseline, "sign-out revoked the agent pairing")
     login(author, email)
-    check("Connected until" in author.page("/personal/ai-settings").text, "pairing status missing after sign-in")
-    call(author, "/personal/agent/disconnect", {}, 204)
+    check(any(f.get("action", "").startswith("/personal/agent/disconnect/")
+              for f in author.page("/personal/ai-settings").attrs("form", method="post")),
+          "pairing status missing after sign-in")
+    author.post("/personal/agent/disconnect", {}, location="/personal/ai-settings")
     call(guest, msg, first, 401, token)
 
 

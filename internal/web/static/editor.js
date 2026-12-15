@@ -128,7 +128,7 @@ function editor() {
         busy: false, prompt: "", error: "", signInRequired: false, messages: [],
         reconnectAvailable: false, continueAvailable: false, reconnecting: false,
         threadID: "", loadingChat: false, chatError: "",
-        pairBusy: false, pairCode: "", pairStatus: "", agentStatus: "", agentConnection: "",
+        pairBusy: false, pairCode: "", pairRef: "", pairStatus: "", agentStatus: "",
         base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
         init() {
@@ -152,7 +152,6 @@ function editor() {
             agentOrigin = state.agentOrigin;
             agentPath = state.agentPath;
             agentBoard = state.agentBoard;
-            this.agentConnection = state.agentConnection || "";
             this.scrollTranscript();
             this.watchAgent();
         },
@@ -308,7 +307,7 @@ function editor() {
             );
         },
         async authorizeAndCopy() {
-            if (await this.setPairing("pair")) await this.copyAgentInstructions();
+            if (await this.pairAgent()) await this.copyAgentInstructions();
         },
         async copyAgentInstructions() {
             if (!this.pairCode) return;
@@ -323,26 +322,21 @@ function editor() {
                 field.select();
             }
         },
-        pairAgent() { return this.setPairing("pair"); },
-        disconnectAgent() { return this.setPairing("disconnect"); },
-        async setPairing(action) {
+        async pairAgent() {
             if (this.pairBusy) return;
             this.pairBusy = true;
             this.pairCode = "";
+            this.pairRef = "";
             this.pairStatus = "";
             try {
-                const response = await fetch(agentPath + "/" + action, { method: "POST", mode: "same-origin", redirect: "error" });
+                const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error" });
                 if (!response.ok) throw new Error("Pairing request failed");
-                if (action === "pair") {
-                    this.pairCode = (await response.json()).code;
-                    this.agentConnection = uiText("Pairing code ready. Reload AI settings after connecting to see the expiry.", "配对码已生成。连接后刷新 AI 设置，可查看到期时间。");
-                } else {
-                    this.pairStatus = uiText("Local agent disconnected.", "本地 Agent 已断开。");
-                    this.agentConnection = uiText("Not connected.", "尚未连接。");
-                }
+                const { code, connection_id } = await response.json();
+                this.pairCode = code;
+                this.pairRef = connection_id.slice(0, 8);
                 return true;
             } catch {
-                this.pairStatus = uiText("Could not update the connection. Check that you’re signed in and try again.", "无法更新连接。请确认已登录，然后重试。");
+                this.pairStatus = uiText("Could not generate a code. Check that you’re signed in and try again.", "无法生成配对码。请确认已登录，然后重试。");
                 return false;
             } finally {
                 this.pairBusy = false;

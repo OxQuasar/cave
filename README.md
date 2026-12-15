@@ -86,7 +86,7 @@ Paste the pairing code at the hidden prompt and keep the homepage open. For Code
 
 Each turn gets a fresh directory with the current draft’s HTML, CSS, JS, and text files. Edits update the draft preview; an unchanged turn keeps the same revision. If the draft changes during a turn, the agent can reapply its edit once against the new head. On another conflict, the launcher keeps the attempted edits locally.
 
-Pairing survives browser sign-out for up to 24 hours. **Disconnect** in AI settings revokes access; issuing a new code replaces the prior connection for that draft only. Cave stores an idempotency digest, not the paired agent’s prompt text. Download the current launcher to work with drafts larger than 1 MiB.
+Each code is single-use and expires after 10 minutes. New pairings stay active until revoked, even after browser sign-out, and issuing another code does not disconnect existing agents. In **AI settings**, disconnect one pairing by reference or disconnect all pairings and cancel unused codes for that draft. Previously paired agents keep their original expiry; pair again once for ongoing access. Cave stores an idempotency digest, not the paired agent’s prompt text. Download the current launcher to work with drafts larger than 1 MiB.
 
 ## Page images
 

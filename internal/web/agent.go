@@ -62,16 +62,19 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	code, hash, err := newToken()
+	var id string
 	if err == nil {
 		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
-			return a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
+			var err error
+			id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
+			return err
 		})
 	}
 	if err != nil {
 		a.agentError(w, err)
 		return
 	}
-	agentJSON(w, map[string]string{"code": code})
+	agentJSON(w, map[string]string{"code": code, "connection_id": id})
 }
 
 func (a *app) disconnectAgent(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -80,11 +83,20 @@ func (a *app) disconnectAgent(w http.ResponseWriter, r *http.Request, u store.Us
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	if err := a.store.DisconnectAgent(r.Context(), p.ID, u.ID); err != nil {
-		a.agentError(w, err)
+	back := aiSettings
+	if p.Kind == "shared" {
+		back = draftPath(p, "") + "&panel=settings"
+	}
+	id := r.PathValue("connectionID")
+	if id != "" && !revisionID(id) {
+		a.fail(w, r, u, store.ErrNotFound, back)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if err := a.store.DisconnectAgent(r.Context(), p.ID, u.ID, id); err != nil {
+		a.fail(w, r, u, err, back)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (a *app) exchangeAgent(w http.ResponseWriter, r *http.Request) {
@@ -127,11 +139,16 @@ func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, err)
 		return
 	}
-	agentJSON(w, map[string]string{
+	var expiresAt *string
+	if scope.ExpiresAt != nil {
+		value := scope.ExpiresAt.UTC().Format(time.RFC3339Nano)
+		expiresAt = &value
+	}
+	agentJSON(w, map[string]any{
 		"page_path":      pagePath(scope.Page),
 		"page_id":        scope.Page.ID,
 		"draft_owner_id": scope.OwnerID,
-		"expires_at":     scope.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		"expires_at":     expiresAt,
 	})
 }
 

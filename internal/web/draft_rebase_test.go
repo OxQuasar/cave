@@ -165,7 +165,7 @@ func TestDraftRebasePostgreSQL(t *testing.T) {
 		}
 	}
 	pair, token := []byte("rebase pairing fixture"), []byte("rebase agent fixture")
-	if err := st.PairAgent(ctx, p.ID, member.ID, pair); err != nil {
+	if _, err := st.PairAgent(ctx, p.ID, member.ID, pair); err != nil {
 		t.Fatal(err)
 	}
 	assertMode("setup") // An unused pairing code does not connect an agent.

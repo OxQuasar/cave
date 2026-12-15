@@ -111,7 +111,7 @@ hr { margin: 1.3rem 0; border: 0; border-top: 1px solid var(--border); }
 .settings-layout h3 { margin: 1rem 0 .4rem; }
 .settings-layout p, .settings-layout details { font-size: .92rem; }
 .settings-layout p, .settings-layout details, .chat-dock-content p { overflow-wrap: anywhere; }
-.settings-layout [role="status"], .agent-settings [x-text="agentConnection"] { color: var(--muted); }
+.settings-layout [role="status"], .agent-settings [role="status"] { color: var(--muted); }
 .ai-connections details { border-top: 1px solid var(--border); padding-top: .55rem; }
 .ai-connections summary { cursor: pointer; }
 .ai-connections details > p { margin-top: .55rem; }

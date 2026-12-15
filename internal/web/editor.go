@@ -20,7 +20,7 @@ import (
 type settingsView struct {
 	aiStatus
 	Origin    string
-	Agent     store.AgentConnection
+	Agents    []store.AgentConnection
 	BoardPath string
 	ThreadID  string
 }
@@ -244,7 +244,7 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		a.fail(w, r, u, err, personalPath)
 		return
 	}
-	agent, err := a.store.AgentConnection(r.Context(), p.ID, u.ID)
+	agents, err := a.store.AgentConnections(r.Context(), p.ID, u.ID)
 	if err != nil {
 		a.fail(w, r, u, err, personalPath)
 		return
@@ -259,7 +259,7 @@ func (a *app) personalSettings(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	a.render(w, r, http.StatusOK, "personalSettings", view{Title: "AI settings", User: u, PersonalTab: "settings",
-		Data: settingsView{aiStatus: status, Origin: a.origin, Agent: agent}})
+		Data: settingsView{aiStatus: status, Origin: a.origin, Agents: agents}})
 }
 
 func (a *app) editor(w http.ResponseWriter, r *http.Request, u store.User) {

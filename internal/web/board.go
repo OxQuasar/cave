@@ -199,7 +199,7 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	if err != nil {
 		return err
 	}
-	agent, err := a.store.AgentConnection(ctx, v.Page.ID, u.ID)
+	agents, err := a.store.AgentConnections(ctx, v.Page.ID, u.ID)
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	}
 	v.Editing = true
 	v.Editor.AgentCursor = cursor
-	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agent: agent}
+	v.Settings = settingsView{aiStatus: v.Editor.aiStatus, BoardPath: v.Path, ThreadID: v.Editor.Active.ID, Origin: a.origin, Agents: agents}
 	v.Editor.AgentEventsPath = v.Settings.AgentPath() + "/events"
 	v.OpenPanel = r.URL.Query().Get("panel")
 	return nil
