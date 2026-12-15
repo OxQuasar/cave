@@ -22,7 +22,7 @@ func sharedPath(slug string) string {
 
 type boardView struct {
 	Page            store.Page
-	Admin           bool // Can approve proposals, edit About, propose deletion.
+	Admin           bool // Can approve proposals, edit community metadata, propose deletion.
 	Admins          []store.Profile
 	Editing         bool // An approved member is previewing their draft.
 	PublishedOnly   bool // Honor old links to the visitor view without admin controls.
@@ -32,6 +32,7 @@ type boardView struct {
 	Settings        settingsView
 	Proposals       []store.Proposal
 	OpenPanel       string
+	NameSaved       bool
 	AboutSaved      bool
 	MembershipSaved bool
 	Deletion        *store.Deletion // The community's deletion in voting or open, if any.
@@ -82,6 +83,12 @@ type communityForm struct{ Name, About string }
 
 func (communityForm) WeeklyLimit() int { return store.WeeklyCommunityLimit }
 
+func communityName(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func validCommunityName(s string) bool {
+	return validText(s, 60) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 func (a *app) newCommunity(w http.ResponseWriter, r *http.Request, u store.User) {
 	a.render(w, r, http.StatusOK, "newCommunity", view{Title: "Create community", User: u, Data: communityForm{}})
 }
@@ -92,11 +99,11 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid community form.", "社区表单无效。"), newCommunityPath)
 		return
 	}
-	form := communityForm{Name: strings.Join(strings.Fields(r.PostForm.Get("name")), " "), About: strings.TrimSpace(r.PostForm.Get("about"))}
+	form := communityForm{Name: communityName(r.PostForm.Get("name")), About: strings.TrimSpace(r.PostForm.Get("about"))}
 	retry := func(status int, message string) {
 		a.render(w, r, status, "newCommunity", view{Title: "Create community", User: u, Back: newCommunityPath, Message: message, Data: form})
 	}
-	if !validText(form.Name, 60) || strings.ContainsFunc(form.Name, unicode.IsControl) || !validText(form.About, 280) {
+	if !validCommunityName(form.Name) || !validText(form.About, 280) {
 		retry(http.StatusBadRequest, lang.T("Enter a name of 1–60 characters and an About of 1–280 characters.", "请输入 1 至 60 个字符的名称和 1 至 280 个字符的简介。"))
 		return
 	}
@@ -174,6 +181,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 				a.fail(w, r, u, err, v.Path)
 				return
 			}
+			v.NameSaved = r.URL.Query().Get("name") == "saved"
 			v.AboutSaved = r.URL.Query().Get("about") == "saved"
 			v.MembershipSaved = r.URL.Query().Get("membership") == "saved"
 		}
@@ -219,6 +227,36 @@ func (a *app) loadBoardEditor(r *http.Request, u store.User, v *boardView) error
 	return nil
 }
 
+func (a *app) saveCommunityName(w http.ResponseWriter, r *http.Request, u store.User) {
+	p, err := a.sharedPage(r)
+	if err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
+	path := pagePath(p)
+	query := communityAdminQuery(r)
+	back := path + "?" + query.Encode()
+	lang := requestLanguage(r)
+	if !readForm(w, r) || len(r.PostForm["name"]) != 1 {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Invalid community name form.", "社区名称表单无效。"), back)
+		return
+	}
+	name := communityName(r.PostForm.Get("name"))
+	if !validCommunityName(name) {
+		a.problem(w, r, http.StatusBadRequest, u, lang.T("Enter a community name of 1–60 characters.", "请输入 1 至 60 个字符的社区名称。"), back)
+		return
+	}
+	switch err := a.store.SetSharedName(r.Context(), p.ID, u.ID, name); {
+	case errors.Is(err, store.ErrConflict):
+		a.problem(w, r, http.StatusConflict, u, lang.T("A community with this name already exists.", "已有同名社区。"), back)
+	case err != nil:
+		a.fail(w, r, u, err, back)
+	default:
+		query.Set("name", "saved")
+		http.Redirect(w, r, path+"?"+query.Encode(), http.StatusSeeOther)
+	}
+}
+
 func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store.User) {
 	p, err := a.sharedPage(r)
 	if err != nil {
@@ -241,14 +279,20 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 		a.fail(w, r, u, err, path)
 		return
 	}
-	query := url.Values{"panel": {"admin"}, "about": {"saved"}}
+	query := communityAdminQuery(r)
+	query.Set("about", "saved")
+	http.Redirect(w, r, path+"?"+query.Encode(), http.StatusSeeOther)
+}
+
+func communityAdminQuery(r *http.Request) url.Values {
+	query := url.Values{"panel": {"admin"}}
 	if r.URL.Query().Get("view") == "draft" {
 		query.Set("view", "draft")
 	}
 	if thread := r.URL.Query().Get("thread"); revisionID(thread) {
 		query.Set("thread", thread)
 	}
-	http.Redirect(w, r, path+"?"+query.Encode(), http.StatusSeeOther)
+	return query
 }
 
 func (a *app) boardCredential(h func(http.ResponseWriter, *http.Request, store.User)) func(http.ResponseWriter, *http.Request, store.User) {

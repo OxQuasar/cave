@@ -51,6 +51,39 @@ func (s *Store) SetSharedAbout(ctx context.Context, pageID, adminID, about strin
 	})
 }
 
+// Renames and creation share a lock so their case-insensitive name checks
+// stay valid until commit. Slugs are assigned on creation and never renamed.
+func lockCommunityNames(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902104, 0)`)
+	return err
+}
+
+func checkCommunityName(ctx context.Context, tx *sql.Tx, name, exceptID string) error {
+	var taken bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages WHERE kind='shared'
+		AND lower(title)=lower($1) AND id IS DISTINCT FROM NULLIF($2, '')::uuid)`, name, exceptID).Scan(&taken)
+	if err == nil && taken {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) SetSharedName(ctx context.Context, pageID, adminID, name string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := lockCommunityNames(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := reviewerPage(ctx, tx, pageID, adminID, pagePublish); err != nil {
+			return err
+		}
+		if err := checkCommunityName(ctx, tx, name, pageID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET title=$2 WHERE id=$1`, pageID, name)
+		return err
+	})
+}
+
 const WeeklyCommunityLimit = 5
 
 var ErrCommunityLimit = errors.New("weekly community creation limit reached")
@@ -59,20 +92,18 @@ var ErrCommunityLimit = errors.New("weekly community creation limit reached")
 // the first page admin. Community names are unique, ignoring case.
 func (s *Store) CreateCommunity(ctx context.Context, userID, name, about string, files map[string]string) (Page, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Page, error) {
-		// Serialize creation so the name and slug checks hold until commit.
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(902104, 0)`); err != nil {
+		if err := lockCommunityNames(ctx, tx); err != nil {
 			return Page{}, err
 		}
-		var member, taken bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND approved),
-			EXISTS(SELECT 1 FROM pages WHERE kind = 'shared' AND lower(title) = lower($2))`, userID, name).Scan(&member, &taken); err != nil {
+		var member bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND approved)`, userID).Scan(&member); err != nil {
 			return Page{}, lookupError(err)
 		}
 		if !member {
 			return Page{}, ErrForbidden
 		}
-		if taken {
-			return Page{}, ErrConflict
+		if err := checkCommunityName(ctx, tx, name, ""); err != nil {
+			return Page{}, err
 		}
 		// Charge the creator, not the current page admins. This rolls back with
 		// an unsuccessful creation and is unaffected by later page deletion.

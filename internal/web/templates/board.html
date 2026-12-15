@@ -44,6 +44,14 @@
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
+        {{if .Data.NameSaved}}<p role="status" class="notice">{{.Lang.T "Community name saved." "社区名称已保存。"}}</p>{{end}}
+        <form class="board-form" data-chat-return method="post" action="{{$path}}/name{{if $editing}}?view=draft&amp;thread={{.Data.Editor.Active.ID}}{{end}}">
+          <label>{{.Lang.T "Community name" "社区名称"}}
+            <input type="text" name="name" maxlength="60" value="{{.Data.Page.Title}}" aria-describedby="community-name-help" required>
+          </label>
+          <p id="community-name-help">{{.Lang.T "This name appears in Communities and in the browser tab. The community URL stays the same." "此名称会显示在社区列表和浏览器标签页中。社区网址不会改变。"}}</p>
+          <div><button type="submit">{{.Lang.T "Save name" "保存名称"}}</button></div>
+        </form>
         <h3 id="community-admins-heading">{{.Lang.T "Community admins" "社区管理员"}}</h3>
         <ul class="plain-list" aria-labelledby="community-admins-heading">
           {{range .Data.Admins}}

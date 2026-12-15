@@ -141,6 +141,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/membership", a.route(true, a.saveCommunityOpenJoin))
 	mux.HandleFunc("GET /shared/{slug}/invite", a.route(true, a.communityInviteForm))
 	mux.HandleFunc("POST /shared/{slug}/invite", a.route(true, a.inviteCommunityMember))
+	mux.HandleFunc("POST /shared/{slug}/name", a.route(true, a.saveCommunityName))
 	mux.HandleFunc("POST /shared/{slug}/about", a.route(true, a.saveCommunityAbout))
 	for _, c := range []struct {
 		path string

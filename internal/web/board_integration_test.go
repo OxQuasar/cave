@@ -189,12 +189,29 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	if got := post(peer, board+"/about", fields, 303); got != board+"?about=saved&panel=admin" {
 		t.Fatalf("save About redirect = %q", got)
 	}
-	// Seeding must not reset descriptions edited by a community admin.
+	const newName = "Hacker House & Friends"
+	nameForm := url.Values{"name": {"  Hacker House   & Friends  "}}
+	post("", board+"/name", nameForm, 401)
+	post(member, board+"/name", nameForm, 403)
+	post(peer, board+"/name", url.Values{"name": {strings.Repeat("中", 61)}}, 400)
+	if got := post(peer, board+"/name", nameForm, 303); got != board+"?name=saved&panel=admin" {
+		t.Fatalf("save name redirect = %q", got)
+	}
+	// Saving the current name is allowed; it is not a conflict with itself.
+	post(peer, board+"/name", url.Values{"name": {newName}}, 303)
+	if renamed, err := st.GetPageBySlug(ctx, p.Slug); err != nil || renamed.ID != p.ID || renamed.LiveID != p.LiveID || renamed.Title != newName || renamed.About != about {
+		t.Fatalf("rename did not preserve community identity, publication and description: %v", err)
+	}
+	adminPanel := get(peer, board+"?name=saved&panel=admin", 200)
+	if !strings.Contains(adminPanel, `action="`+board+`/name"`) || !strings.Contains(adminPanel, `value="Hacker House &amp; Friends"`) || !strings.Contains(adminPanel, "Community name saved.") {
+		t.Fatal("admin panel did not show the new name and confirmation")
+	}
+	// Seeding must not reset metadata edited by a community admin.
 	if err := st.Seed(ctx, adminEmail); err != nil {
 		t.Fatal(err)
 	}
-	if body := get("", "/directory", 200); !strings.Contains(body, "Build together &lt;b&gt;offline&lt;/b&gt;.") || strings.Contains(body, about) {
-		t.Fatal("directory should show the escaped community description")
+	if body := get("", "/directory", 200); !strings.Contains(body, `href="`+board+`">Hacker House &amp; Friends</a>`) || !strings.Contains(body, "Build together &lt;b&gt;offline&lt;/b&gt;.") || strings.Contains(body, about) {
+		t.Fatal("directory should show the escaped metadata at the original URL")
 	}
 	get(peer, rootPath, 403) // A community admin is not a root admin.
 	post(peer, rootPath+"/"+memberUser.ID, url.Values{"action": {"approve"}}, 403)
@@ -466,6 +483,10 @@ func TestBoardAdminPostgreSQL(t *testing.T) {
 	other, err := st.CreateCommunity(ctx, adminUser.ID, "Other Community", "Another community", map[string]string{"index.html": "<h1>Other Community</h1>"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	post(peer, board+"/name", url.Values{"name": {"OTHER Community"}}, 409)
+	if page, err := st.GetPage(ctx, p.ID); err != nil || page.Title != newName {
+		t.Fatalf("duplicate rename changed the name: %v", err)
 	}
 	post(member, reviewPath(other.ID)+"/"+queue[0].ID+"/comments", comment, 404)
 	oldDecision := url.Values{"decision": {"approve"}, "candidate_id": {d.HeadID}}
