@@ -178,7 +178,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 			Usage: store.ThreadUsage{Calls: 2, LastInput: 3020, LastOutput: 13, LastCached: 3000, Input: 6032, Output: 20}}}}, []string{`CAVE(1)`, `data-usage="2 3020 13 3000"`, `Your Anthropic API key`, `x-text="usageLine"`}},
 		{"forum", view{User: user, Lang: chinese, Data: forumView{Posts: []store.ForumPost{{ID: "thread", Title: "<script>alert(1)</script>"}}}}, []string{`CAVE(1)`, `<h1>论坛</h1>`, `action="/forum/posts"`, `href="/forum/thread">&lt;script&gt;`}},
 		{"proposals", view{User: user, Data: proposalsView{Page: page, PagePath: "/shared/hacker-house", Proposals: []store.Proposal{{ID: "pinned", CandidateID: "candidate", Status: "pending"}}}}, []string{
-			`CAVE(1)`, `/pages/page/proposals/pinned`, `candidate`, `pending`,
+			`CAVE(1)`, `<a href="/pages/page/proposals/pinned">Review proposal</a>`, `<code>candidate</code>`, `pending`,
 			`<a class="auth-back" href="/shared/hacker-house"><span aria-hidden="true">← </span>Back to Hacker House</a>` + "\n  <h1>Page proposals</h1>",
 		}},
 		{"review", view{User: user, Data: reviewView{Page: page, Proposal: store.Proposal{PageID: "page", ID: "pinned", CandidateID: "candidate", Status: "pending"}, Diff: `+ <script>alert(1)</script>`, Stale: true, PreviewURL: "https://preview.example/candidate", ReviewURL: "/pages/page/proposals/pinned", BackURL: "/pages/page/proposals", Admin: true}}, []string{
