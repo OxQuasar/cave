@@ -41,7 +41,7 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		}
 		return cookie, u.ID
 	}
-	admin, _ := login(adminEmail, true)
+	admin, adminID := login(adminEmail, true)
 	alice, aliceID := login("agent-alice@example.test", true)
 	bob, bobID := login("agent-bob@example.test", true)
 	pending, _ := login("agent-pending@example.test", false)
@@ -275,6 +275,86 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", status, "", b, nil, 401)
+
+	allow := url.Values{"allow_approve": {"yes"}}
+	call("POST", board+"/agent/pair", alice, "", allow, 403)
+	call("POST", personalPath+"/agent/pair", admin, "", allow, 403)
+	ordinaryCode, _ := issue(board, admin)
+	ordinary := exchange(ordinaryCode, 200)
+	var elevated map[string]string
+	decode(call("POST", board+"/agent/pair", admin, "", allow, 200), &elevated)
+	publisher := exchange(elevated["code"], 200)
+	var desc map[string]any
+	decode(call("GET", status, "", publisher, nil, 200), &desc)
+	if desc["can_approve_own_proposals"] != true {
+		t.Fatal("opted-in grant did not report its approval permission")
+	}
+	if body := call("GET", board+"?view=draft&panel=settings", admin, "", nil, 200).Body.String(); !strings.Contains(body, "data-agent-allow-approve") || !strings.Contains(body, "Can approve and publish your proposals") {
+		t.Fatal("community admin cannot grant or see the permission in AI settings")
+	}
+	if body := call("GET", board+"?view=draft&panel=settings", alice, "", nil, 200).Body.String(); strings.Contains(body, "data-agent-allow-approve") {
+		t.Fatal("non-admin saw the permission control")
+	}
+	makeCandidate := func(ownerID, content string) store.Draft {
+		t.Helper()
+		d, err := st.GetDraft(ctx, p.ID, ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := st.CommitAIEdit(ctx, d, map[string]string{"index.html": content}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.HeadID = rev.ID
+		return d
+	}
+	otherDraft := makeCandidate(bobID, "Another member's proposal")
+	otherProposal, err := st.Submit(ctx, otherDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const approve = "/api/agent/approve"
+	call("POST", approve, "", publisher, map[string]string{"proposal_id": otherProposal.ID, "candidate_id": otherProposal.CandidateID}, 403)
+	ours := makeCandidate(adminID, "An admin's paired proposal")
+	withRevision := map[string]string{"revision_id": ours.HeadID}
+	call("POST", "/api/agent/save", "", ordinary, withRevision, 200)
+	if saved, err := st.GetDraft(ctx, p.ID, adminID); err != nil || saved.SavedID != ours.HeadID {
+		t.Fatalf("agent did not save the draft privately: %v", err)
+	}
+	var prepared map[string]string
+	decode(call("POST", "/api/agent/prepare-submission", "", ordinary, withRevision, 200), &prepared)
+	confirm, err := url.Parse(prepared["confirmation_url"])
+	if err != nil || confirm.Host != "cave.example" || confirm.Query().Get("head_id") != ours.HeadID {
+		t.Fatal("missing exact-revision confirmation link")
+	}
+	call("GET", confirm.RequestURI(), alice, "", nil, 403)
+	call("GET", confirm.RequestURI(), admin, "", nil, 200)
+	if proposals, err := st.Proposals(ctx, p.ID); err != nil || len(proposals) != 2 {
+		t.Fatalf("preparing or opening a confirmation made a proposal: %v", err)
+	}
+	call("POST", confirm.Path, "", ordinary, confirm.Query(), 401)
+	result := call("POST", confirm.Path, admin, "", confirm.Query(), 303)
+	proposalID := strings.TrimPrefix(result.Header().Get("Location"), reviewPath(p.ID)+"/")
+	if !revisionID(proposalID) {
+		t.Fatal("confirmation did not return the proposal URL")
+	}
+	call("POST", "/api/agent/prepare-submission", "", ordinary, withRevision, 409)
+	decisionData := map[string]string{"proposal_id": proposalID, "candidate_id": ours.HeadID}
+	call("POST", approve, "", ordinary, decisionData, 403)
+	call("POST", approve, "", publisher, map[string]string{"proposal_id": proposalID, "candidate_id": otherProposal.CandidateID}, 409)
+	if _, err := db.ExecContext(ctx, `DELETE FROM page_admins WHERE page_id=$1 AND user_id=$2`, p.ID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", approve, "", publisher, decisionData, 403)
+	if _, err := db.ExecContext(ctx, `INSERT INTO page_admins (page_id,user_id) VALUES ($1,$2)`, p.ID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", approve, "", publisher, decisionData, 200)
+	if live, err := st.GetPage(ctx, p.ID); err != nil || live.LiveID != ours.HeadID {
+		t.Fatalf("scoped approval did not publish only its exact candidate: %v", err)
+	}
+	call("POST", board+"/agent/disconnect/"+elevated["connection_id"], admin, "", nil, 303)
+	call("POST", approve, "", publisher, decisionData, 401)
 }
 
 type stopAfterFlush struct {

@@ -92,6 +92,15 @@
             <button type="button" class="secondary" x-show="reconnectAvailable" @click="reconnect">{{$.Lang.T "Reconnect" "重新连接"}}</button>
             <button type="button" class="secondary" x-show="continueAvailable" @click="continueDraft">{{$.Lang.T "Continue from current draft" "从当前草稿继续"}}</button>
           </div>
+          {{if .Board}}
+            <form x-cloak x-show="canConfirmSubmission" class="notice" method="post" action="/pages/{{$page.ID}}/draft/submission">
+              <input type="hidden" name="owner_id" value="{{.UserID}}">
+              <input type="hidden" name="base_id" :value="submissionBase">
+              <input type="hidden" name="head_id" :value="submissionHead">
+              <p>{{$.Lang.T "This revision is ready for review. Submitting makes the proposal public, without publishing the page." "此版本已可审核。提交后提案将公开，但不会发布页面。"}}</p>
+              <button type="submit" :disabled="chatLocked">{{$.Lang.T "Submit this revision" "提交此版本"}}</button>
+            </form>
+          {{end}}
           <div class="chat-activity">
             <span class="chat-working" x-cloak x-show="busy" aria-hidden="true"><i></i><i></i><i></i></span>
             <span role="status" x-text="activityLine">{{$.Lang.T "Idle" "空闲"}}</span>

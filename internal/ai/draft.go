@@ -29,7 +29,7 @@ var draftTools = []ToolDef{
 }
 
 func knownTool(name string) bool {
-	if name == webSearchTool.Name || name == inspectPageTool.Name {
+	if name == webSearchTool.Name || name == inspectPageTool.Name || isDraftAction(name) {
 		return true
 	}
 	for _, def := range draftTools {

@@ -40,6 +40,10 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, store.ErrNotFound):
 		http.Error(w, "Connection expired, already used or revoked. Pair again in the page’s AI settings.", http.StatusUnauthorized)
+	case errors.Is(err, store.ErrAgentApproval):
+		http.Error(w, "This pairing cannot approve that proposal.", http.StatusForbidden)
+	case errors.Is(err, store.ErrProposalChanged):
+		http.Error(w, "The proposal changed. Review its current candidate before approving.", http.StatusConflict)
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, "Version conflict. Check the page’s draft for newer edits or restart it if the live page changed.", http.StatusConflict)
 	default:
@@ -61,12 +65,17 @@ func (a *app) pairAgent(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
+	if !readForm(w, r) || len(r.PostForm["allow_approve"]) > 1 || (len(r.PostForm["allow_approve"]) == 1 && r.PostForm.Get("allow_approve") != "yes") {
+		http.Error(w, "Invalid pairing permissions", http.StatusBadRequest)
+		return
+	}
+	allowApprove := r.PostForm.Get("allow_approve") == "yes"
 	code, hash, err := newToken()
 	var id string
 	if err == nil {
 		err = a.withActiveSession(r.Context(), requestSession(r), u.ID, func() error {
 			var err error
-			id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash)
+			id, err = a.store.PairAgent(r.Context(), p.ID, u.ID, hash, allowApprove)
 			return err
 		})
 	}
@@ -144,12 +153,16 @@ func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
 		value := scope.ExpiresAt.UTC().Format(time.RFC3339Nano)
 		expiresAt = &value
 	}
-	agentJSON(w, map[string]any{
+	status := map[string]any{
 		"page_path":      pagePath(scope.Page),
 		"page_id":        scope.Page.ID,
 		"draft_owner_id": scope.OwnerID,
 		"expires_at":     expiresAt,
-	})
+	}
+	if scope.CanApprove {
+		status["can_approve_own_proposals"] = true
+	}
+	agentJSON(w, status)
 }
 
 func (a *app) agentMessage(w http.ResponseWriter, r *http.Request) {

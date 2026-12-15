@@ -40,6 +40,15 @@ type Service struct {
 	Log         *slog.Logger
 }
 
+type draftAuthorityKey struct{}
+
+type draftAuthority func(context.Context, func() error) error
+
+// WithDraftAuthority supplies the authenticated browser's guard for explicit draft actions.
+func WithDraftAuthority(r *http.Request, guard func(context.Context, func() error) error) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), draftAuthorityKey{}, draftAuthority(guard)))
+}
+
 // ServeRun is called only by the trusted, authenticated web handler. It also
 // acquires an owner-scoped run lock and reads the draft through the store.
 // provider is the member's own credential, labelled by source in the usage
@@ -89,10 +98,11 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 		s.preflightError(w, "lock thread", err)
 		return
 	}
+	authorize, _ := r.Context().Value(draftAuthorityKey{}).(draftAuthority)
 	if !resumable {
 		defer cancelWork()
 		defer release()
-		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, &httpStream{w: w})
+		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, authorize, &httpStream{w: w})
 		return
 	}
 	replay, status := s.Runs.begin(id, t, u)
@@ -112,13 +122,13 @@ func (s Service) ServeRun(w http.ResponseWriter, r *http.Request, u store.User, 
 				s.logger().Error("chat run panicked", "thread", t.ID)
 			}
 		}()
-		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, replay)
+		s.run(work, u, t, provider, source, own, prompt, query, screenshot, focus, manual, authorize, replay)
 	}()
 	replay.watch(w, r.Context(), 0)
 }
 
 func (s Service) run(ctx context.Context, u store.User, t store.Thread, provider ai.Provider, source string, own bool,
-	prompt, query string, screenshot *ai.Screenshot, focus string, manual bool, stream eventStream) {
+	prompt, query string, screenshot *ai.Screenshot, focus string, manual bool, authorize draftAuthority, stream eventStream) {
 	preflight := func(step string, err error) {
 		if direct, ok := stream.(*httpStream); ok && !direct.started {
 			s.preflightError(direct.w, step, err)
@@ -246,6 +256,34 @@ func (s Service) run(ctx context.Context, u store.User, t store.Thread, provider
 		ProjectContext: projectContext, PromptCacheKey: t.ID,
 		Images: images, Page: pageContext, Screenshot: screenshot,
 		Activity: func(activity ai.Activity) error { return stream.send("activity", activity) },
+	}
+	if authorize != nil {
+		options.SaveDraft = func(ctx context.Context) error {
+			err := authorize(ctx, func() error {
+				saved, err := s.Store.SaveDraftCheckpoint(ctx, d)
+				if err == nil {
+					d = saved
+					first = true
+				}
+				return err
+			})
+			if err != nil {
+				return errors.New("Could not save this revision. The draft is unchanged, already saved, or no longer current.")
+			}
+			return stream.send("draft_saved", map[string]string{"base_id": d.BaseID, "revision_id": d.HeadID, "saved_id": d.SavedID})
+		}
+		if page.IsCommunity() {
+			options.PrepareSubmission = func(ctx context.Context) error {
+				err := authorize(ctx, func() error {
+					_, err := s.Store.CheckDraftSubmission(ctx, d)
+					return err
+				})
+				if err != nil {
+					return errors.New("Could not prepare submission. There are no current changes to submit, or the draft changed.")
+				}
+				return stream.send("submission_ready", map[string]string{"base_id": d.BaseID, "revision_id": d.HeadID})
+			}
+		}
 	}
 	if query != "" {
 		options.WebSearch = func(ctx context.Context) ([]ai.WebResult, error) {

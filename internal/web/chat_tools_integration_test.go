@@ -15,6 +15,80 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
+func TestChatDraftActionsPostgreSQL(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const email = "chat-actions@cave.test"
+	if err := st.SetRootAdmins(ctx, []string{email}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Seed(ctx, email); err != nil {
+		t.Fatal(err)
+	}
+	cookie, hash, err := newToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := openFixtureSession(ctx, st, email, hash, time.Now().UTC().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.GetPageBySlug(ctx, "hacker-house")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := st.DefaultThread(ctx, p.ID, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://cave.example"
+	var round int
+	svc := chatrun.Service{Store: st, Default: turnFunc(func(_ context.Context, req ai.Request) (ai.Turn, error) {
+		round++
+		var save, submit bool
+		for _, tool := range req.Tools {
+			save = save || tool.Name == "save_draft"
+			submit = submit || tool.Name == "submit_for_review"
+		}
+		if !save || !submit {
+			t.Fatal("community chat did not offer the two actions")
+		}
+		makeCall := func(name, input string) ai.ToolCall {
+			return ai.ToolCall{ID: fmt.Sprint(round) + name, Name: name, Input: []byte(input)}
+		}
+		edit := makeCall("apply", `{"changes":[{"op":"write","path":"index.html","content":"<p>For review</p>"}]}`)
+		switch round {
+		case 1: // Mixed batches must not run any action or edit.
+			return ai.Turn{Calls: []ai.ToolCall{edit, makeCall("submit_for_review", `{}`)}}, nil
+		case 2:
+			return ai.Turn{Calls: []ai.ToolCall{edit}}, nil
+		case 3:
+			return ai.Turn{Calls: []ai.ToolCall{makeCall("save_draft", `{}`)}}, nil
+		case 4:
+			return ai.Turn{Calls: []ai.ToolCall{makeCall("submit_for_review", `{}`)}}, nil
+		default:
+			return ai.Turn{Text: "Please confirm in Cave."}, nil
+		}
+	})}
+	h := New(st, Config{AppURL: origin, DefaultAIProfile: "fake", Chat: svc.ServeRun})
+	r := httptest.NewRequest(http.MethodPost, origin+threadPath(thread.ID)+"/run", strings.NewReader(`{"prompt":"Save and prepare my changes for review"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	r.AddCookie(&http.Cookie{Name: "__Host-cave_session", Value: cookie})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	stream := w.Body.String()
+	if w.Code != 200 || strings.Count(stream, "event: preview_updated") != 1 || !strings.Contains(stream, "event: draft_saved") || strings.Count(stream, "event: submission_ready") != 1 {
+		t.Fatalf("unexpected actions: %d %s", w.Code, stream)
+	}
+	d, err := st.GetDraft(ctx, p.ID, u.ID)
+	if err != nil || d.SavedID != d.HeadID || d.SavedID == p.LiveID || d.CanUndoAI {
+		t.Fatalf("chat did not checkpoint its exact revision: %+v, %v", d, err)
+	}
+	if proposals, err := st.Proposals(ctx, p.ID); err != nil || len(proposals) != 0 {
+		t.Fatalf("model prepared a public proposal without browser confirmation: %v", err)
+	}
+}
+
 func TestChatToolsAndUndoPostgreSQL(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const email = "chat-test@cave.test"

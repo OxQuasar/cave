@@ -21,7 +21,15 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
 
    For browser-local app state, load `<script src="./.cave/storage.js"></script>` before your script. Use `await cave.storage.get(key)`, `await cave.storage.set(key, jsonValue)`, or `await cave.storage.delete(key)`. Keys are up to 128 characters; the page budget is 256 KiB. Draft and published data are separate. Handle storage errors; native `localStorage` is blocked. Do not store secrets.
 
-4. POST `/api/agent/finish` with `{"turn_id":"same UUID","revision_id":"revision read","files":{…}}`. Cave saves the draft without publishing. On My Home, the user can save privately or publish the selected version. Community edits are submitted for admin approval.
+4. POST `/api/agent/finish` with `{"turn_id":"same UUID","revision_id":"revision read","files":{…}}`. This updates only the working draft and returns its new `revision_id`.
+
+## Save, submit, and approve
+
+Only take these actions when the user asks. Use the exact revision ID you just read or finished, not a later revision you have not reviewed.
+
+- **Private save:** POST `/api/agent/save` with `{"revision_id":"exact draft head"}`. This checkpoints a personal or community draft without submitting or publishing it.
+- **Prepare a community proposal:** POST `/api/agent/prepare-submission` with `{"revision_id":"exact draft head"}`. Give the user the returned `confirmation_url`. Opening it is read-only. The signed-in draft owner must click **Submit this revision** in Cave to create or update a public proposal. Do not send the bearer to that link, simulate a user click, or claim it was submitted before confirmation.
+- **Approve and publish:** If `GET /api/agent/status` returns `can_approve_own_proposals: true`, POST `/api/agent/approve` with `{"proposal_id":"reviewed proposal UUID","candidate_id":"exact reviewed candidate UUID"}` only when explicitly asked to publish that proposal. Approval publishes immediately. The proposal must be pending, current, authored by the paired account, and in the same community; the account must still be a community admin. On `409`, stop and ask the user to review again. Approval cannot submit a draft or publish a personal page. Existing pairings cannot approve unless a new pairing was created with approval enabled.
 
 Before scheduled work, use `GET /api/agent/status` with the same bearer on the expected origin. The response contains `page_path` (`/personal` or `/shared/<slug>`), `page_id`, `draft_owner_id`, and `expires_at` (`null` for an indefinite pairing; RFC 3339 UTC for an older pairing). Compare the IDs with your configured target before opening an edit turn. The check does not return draft files, open a turn, or renew the token. `401` means access is invalid, expired, or revoked; stop if the target does not match or the check is unavailable.
 

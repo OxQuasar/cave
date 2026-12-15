@@ -53,8 +53,10 @@ type RunOptions struct {
 	Page           *PageContext // Public components, never the viewer's private controls.
 	Screenshot     *Screenshot
 	// Bound to public keywords supplied by the user, not to model arguments.
-	WebSearch func(context.Context) ([]WebResult, error)
-	Activity  func(Activity) error
+	WebSearch         func(context.Context) ([]WebResult, error)
+	Activity          func(Activity) error
+	SaveDraft         func(context.Context) error
+	PrepareSubmission func(context.Context) error
 }
 
 type runTools struct {
@@ -108,6 +110,12 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 	}
 	if opts.Page != nil {
 		defs = append(append([]ToolDef(nil), defs...), inspectPageTool)
+	}
+	if opts.SaveDraft != nil {
+		defs = append(append([]ToolDef(nil), defs...), saveDraftTool)
+	}
+	if opts.PrepareSubmission != nil {
+		defs = append(append([]ToolDef(nil), defs...), submitDraftTool)
 	}
 	var searched bool
 	if opts.WebSearch != nil {
@@ -181,9 +189,13 @@ func run(ctx context.Context, provider Provider, history []Message, files map[st
 		if err := validateCalls(turn.Calls); err != nil {
 			return "", err
 		}
-		staged, results, err := stageTurn(ctx, current, turn.Calls, tools)
-		if err != nil {
-			return "", err
+		staged := current
+		results, action := draftActionResults(ctx, turn.Calls, opts)
+		if !action {
+			staged, results, err = stageTurn(ctx, current, turn.Calls, tools)
+			if err != nil {
+				return "", err
+			}
 		}
 		messages = append(messages, Message{Role: "assistant", Content: turn.Text, Calls: turn.Calls, replay: turn.replay})
 		messages = append(messages, results...)

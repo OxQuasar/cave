@@ -11,25 +11,32 @@ import (
 
 // Each code creates an independent connection for one member's draft.
 // Store only digests of codes and access tokens.
-func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byte) (string, error) {
+func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byte, allowApprove bool) (string, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (string, error) {
-		// Do not let a request authorized before suspension leave a code that
-		// would become usable again when the account is unsuspended.
-		var active bool
-		if err := tx.QueryRowContext(ctx, `SELECT approved AND NOT suspended FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&active); err != nil {
-			return "", lookupError(err)
+		// Role changes and issuance must be ordered under the same page lock.
+		if allowApprove {
+			if _, err := reviewerPage(ctx, tx, pageID, userID, pagePin); err != nil {
+				return "", approvalError(err)
+			}
+		} else if _, err := participantPage(ctx, tx, pageID, userID, pagePin); err != nil {
+			return "", err
 		}
-		if !active {
-			return "", ErrForbidden
+		if err := lockActiveAgentUser(ctx, tx, userID); err != nil {
+			return "", err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_connections WHERE page_id=$1 AND user_id=$2 AND expires_at <= clock_timestamp()`, pageID, userID); err != nil {
 			return "", err
 		}
 		var id string
-		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at)
-			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes' FROM pages p, users u
-			WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+` RETURNING id`, pageID, userID, hash).Scan(&id)
+		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at, allow_approve)
+			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes', $4 FROM pages p, users u
+			WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`
+			AND (NOT $4 OR (p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)))
+			RETURNING id`, pageID, userID, hash, allowApprove).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
+			if allowApprove {
+				return "", ErrAgentApproval
+			}
 			return "", ErrForbidden
 		}
 		return id, err
@@ -77,16 +84,18 @@ func checkAgent(ctx context.Context, q queryer, token []byte) error {
 }
 
 type AgentDraftScope struct {
-	Page      Page // Only ID, kind and slug are populated.
-	OwnerID   string
-	ExpiresAt *time.Time
+	Page       Page // Only ID, kind and slug are populated.
+	OwnerID    string
+	ExpiresAt  *time.Time
+	CanApprove bool
 }
 
 // AgentScope reports the credential's target without initializing the draft.
 func (s *Store) AgentScope(ctx context.Context, token []byte) (AgentDraftScope, error) {
 	var scope AgentDraftScope
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at`+agentScope, token).
-		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt)
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at,
+		c.allow_approve AND p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)`+agentScope, token).
+		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt, &scope.CanApprove)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentDraftScope{}, ErrForbidden
 	}
@@ -94,13 +103,14 @@ func (s *Store) AgentScope(ctx context.Context, token []byte) (AgentDraftScope, 
 }
 
 type AgentConnection struct {
-	ID        string
-	CreatedAt time.Time
-	ExpiresAt *time.Time
+	ID           string
+	CreatedAt    time.Time
+	ExpiresAt    *time.Time
+	AllowApprove bool
 }
 
 func (s *Store) AgentConnections(ctx context.Context, pageID, userID string) ([]AgentConnection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, created_at, expires_at FROM agent_connections
+	rows, err := s.db.QueryContext(ctx, `SELECT id, created_at, expires_at, allow_approve FROM agent_connections
 		WHERE page_id=$1 AND user_id=$2 AND token_hash IS NOT NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())
 		ORDER BY created_at DESC, id`, pageID, userID)
 	if err != nil {
@@ -108,31 +118,73 @@ func (s *Store) AgentConnections(ctx context.Context, pageID, userID string) ([]
 	}
 	return collect(rows, func(row scanner) (AgentConnection, error) {
 		var c AgentConnection
-		err := row.Scan(&c.ID, &c.CreatedAt, &c.ExpiresAt)
+		err := row.Scan(&c.ID, &c.CreatedAt, &c.ExpiresAt, &c.AllowApprove)
 		return c, err
 	})
 }
 
-// Lock the credential for the whole operation so revocation and writes are
-// ordered. Pin the live page, then lock only the member's draft when writing.
-func agentPage(ctx context.Context, tx *sql.Tx, token []byte) (Page, string, string, error) {
-	var pageID, userID, connectionID string
-	err := tx.QueryRowContext(ctx, `SELECT c.page_id, c.user_id, c.id`+agentScope+` FOR UPDATE OF c`, token).Scan(&pageID, &userID, &connectionID)
+type agentGrant struct {
+	pageID, userID, id string
+	allowApprove       bool
+}
+
+func readAgentGrant(ctx context.Context, tx *sql.Tx, token []byte, lock string) (agentGrant, error) {
+	var g agentGrant
+	err := tx.QueryRowContext(ctx, `SELECT c.page_id, c.user_id, c.id, c.allow_approve`+agentScope+lock, token).
+		Scan(&g.pageID, &g.userID, &g.id, &g.allowApprove)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Page{}, "", "", ErrForbidden
+		return g, ErrForbidden
+	}
+	return g, err
+}
+
+func lockActiveAgentUser(ctx context.Context, tx *sql.Tx, userID string) error {
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT approved AND NOT suspended FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&active); err != nil {
+		return lookupError(err)
+	}
+	if !active {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// Match the order used by page/rebase and suspension writes: page, account,
+// then credential. Read the target first, but authorize the locked grant last.
+func lockAgentAction(ctx context.Context, tx *sql.Tx, token []byte, pageLock string, review bool) (Page, agentGrant, error) {
+	g, err := readAgentGrant(ctx, tx, token, "")
+	if err != nil {
+		return Page{}, g, err
+	}
+	var p Page
+	if review {
+		if !g.allowApprove {
+			return Page{}, g, ErrAgentApproval
+		}
+		p, err = reviewerPage(ctx, tx, g.pageID, g.userID, pageLock)
+		err = approvalError(err)
+	} else {
+		p, err = participantPage(ctx, tx, g.pageID, g.userID, pageLock)
 	}
 	if err != nil {
-		return Page{}, "", "", err
+		return Page{}, g, err
 	}
-	p, err := participantPage(ctx, tx, pageID, userID, pagePin)
+	if err := lockActiveAgentUser(ctx, tx, g.userID); err != nil {
+		return Page{}, g, err
+	}
+	locked, err := readAgentGrant(ctx, tx, token, " FOR UPDATE OF c")
 	if err != nil {
-		return Page{}, "", "", err
+		return Page{}, g, err
 	}
-	// The page lock may have waited on publication. Recheck expiry after it.
-	if err := checkAgent(ctx, tx, token); err != nil {
-		return Page{}, "", "", err
+	if locked != g {
+		return Page{}, g, ErrForbidden
 	}
-	return p, userID, connectionID, nil
+	return p, g, checkAgent(ctx, tx, token)
+}
+
+func agentPage(ctx context.Context, tx *sql.Tx, token []byte) (Page, string, string, error) {
+	p, g, err := lockAgentAction(ctx, tx, token, pagePin, false)
+	return p, g.userID, g.id, err
 }
 
 type AgentSnapshot struct {

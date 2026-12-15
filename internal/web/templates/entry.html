@@ -184,6 +184,12 @@
         <dd>{{.Lang.T "Register each edit request with a new lowercase UUID in" "每个编辑请求使用一个新的小写 UUID 作为"}} <code>turn_id</code> {{.Lang.T "and the user’s text in" "，用户原文放入"}} <code>prompt</code>{{.Lang.T ". Read the returned revision_id, files and optional image_paths. Reuse the same ID and payload if a network request must be retried." "。读取响应中的 revision_id、files 和可选的 image_paths。网络重试时使用原来的 ID 和请求内容。"}}</dd>
         <dt><code>POST /api/agent/finish</code></dt>
         <dd>{{.Lang.T "Send the same" "提交本轮的"}} <code>turn_id</code>{{.Lang.T ", " "、"}}<code>revision_id</code> {{.Lang.T "and the complete" "及完整的"}} <code>files</code> {{.Lang.T "map, including index.html (5 MiB total). Omitting a text file deletes it. For images, use an uploaded path from image_paths or a direct HTTPS image URL. For a chat-only turn, return the original files." "文件映射，必须包含 index.html，总大小上限为 5 MiB。省略的文本文件将被删除。图片可以使用 image_paths 中的上传路径或 HTTPS 图片直链。仅聊天时，原样返回文件。"}}</dd>
+        <dt><code>POST /api/agent/save</code></dt>
+        <dd>{{.Lang.T "Send the exact draft revision_id to save privately, without submitting or publishing." "提交准确的草稿 revision_id 以私下保存，不会提交审核或发布。"}}</dd>
+        <dt><code>POST /api/agent/prepare-submission</code></dt>
+        <dd>{{.Lang.T "Send the exact community draft revision_id. Give the returned confirmation_url to the signed-in owner to confirm the public proposal in Cave." "提交准确的社区草稿 revision_id。把返回的 confirmation_url 交给草稿所有者登录 Cave 后确认公开提案。"}}</dd>
+        <dt><code>POST /api/agent/approve</code></dt>
+        <dd>{{.Lang.T "Send the reviewed proposal_id and candidate_id. This publishes immediately and requires explicit pairing permission; it can approve only the pairing owner’s proposals in that community." "提交已审核的 proposal_id 和 candidate_id。此操作会立即发布，需在配对时明确授权，且仅可批准配对所有者在该社区提交的提案。"}}</dd>
         <dt><code>POST /api/agent/rebase</code></dt>
         <dd>{{.Lang.T "If finish returns 409, send the original" "如果 finish 返回 409，提交原来的"}} <code>turn_id</code>{{.Lang.T ". Reapply the edits to the returned draft and retry finish once with the new revision. If there is another conflict, keep the local edits and ask the user to check their draft." "。在返回的草稿上重新应用修改，并使用新版本重试一次 finish。如再次冲突，保留本地修改，请用户检查草稿。"}}</dd>
       </dl>

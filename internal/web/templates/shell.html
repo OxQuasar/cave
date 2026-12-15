@@ -233,6 +233,10 @@
       <h2 id="local-agent-heading">{{$.Lang.T "Pair an external agent" "连接外部 Agent"}}</h2>
       <p>{{$.Lang.T "Pair an existing agent chat, Codex CLI or Claude Code to edit this private draft. New pairings stay active until disconnected, even after sign-out." "连接现有的 Agent 对话、Codex CLI 或 Claude Code 来编辑此私有草稿。退出后，新配对仍然有效，直到手动断开。"}}
         {{if .Data.BoardPath}}{{$.Lang.T "Submit in Cave when ready; a community admin must approve." "完成后在 Cave 提交，由社区管理员审核。"}}{{else}}{{$.Lang.T "Apply changes from My Home when ready." "完成后在「我的主页」应用修改。"}}{{end}}</p>
+      {{if .Data.CanGrantApproval}}
+        <label><span><input type="checkbox" data-agent-allow-approve :disabled="pairBusy"> {{$.Lang.T "Allow this agent to approve and publish your proposals" "允许此 Agent 批准并发布你提交的提案"}}</span></label>
+        <p>{{$.Lang.T "This lets the agent publish proposals you authored in this community without asking again. Disconnect the pairing to revoke access." "此权限允许 Agent 无需再次确认即可发布你在此社区提交的提案。断开配对即可撤销权限。"}}</p>
+      {{end}}
       <div class="actions">
         <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>
       </div>
@@ -254,7 +258,7 @@ python3 cave-agent.py --agent claude {{.Data.Origin}}</pre>
       {{$agentPath := .Data.AgentPath}}
       {{range .Data.Agents}}
         <form class="actions" method="post" action="{{$agentPath}}/disconnect/{{.ID}}">
-          <span><code>{{printf "%.8s" .ID}}</code> · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}</span>
+          <span><code>{{printf "%.8s" .ID}}</code> · {{utc .CreatedAt}}{{if .ExpiresAt}} · {{$.Lang.T "Expires" "到期时间"}} {{utc .ExpiresAt.UTC}}{{end}}{{if .AllowApprove}} · {{if $.Data.CanGrantApproval}}{{$.Lang.T "Can approve and publish your proposals" "可批准并发布你提交的提案"}}{{else}}{{$.Lang.T "Approval requires a current admin role" "批准提案需要当前管理员权限"}}{{end}}{{end}}</span>
           <button type="submit" class="secondary" aria-label="{{$.Lang.T "Disconnect pairing" "断开配对"}} {{printf "%.8s" .ID}}">{{$.Lang.T "Disconnect" "断开连接"}}</button>
         </form>
       {{else}}<p>{{$.Lang.T "No active pairings." "没有现有配对。"}}</p>{{end}}

@@ -131,6 +131,7 @@ function editor() {
         pairBusy: false, pairCode: "", pairRef: "", pairStatus: "", agentStatus: "",
         base: "", head: "", liveID: "", savedID: "", stale: false, previewOrigin: "", previewURL: null,
         usage: null, activity: "", activityPending: false, sources: [], canUndo: false,
+        submissionBase: "", submissionHead: "",
         init() {
             const state = this.$el.dataset;
             this.threadID = state.thread || "";
@@ -162,6 +163,9 @@ function editor() {
         },
         get chatLocked() { return this.busy || this.loadingChat || this.reconnectAvailable; },
         get showRecovery() { return this.reconnectAvailable || this.continueAvailable; },
+        get canConfirmSubmission() {
+            return !!this.submissionHead && this.head === this.submissionHead && this.base === this.submissionBase && !this.stale;
+        },
         openChat(event) {
             const link = event.target.closest("[data-chat-open]");
             if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -210,6 +214,8 @@ function editor() {
                 this.error = "";
                 this.signInRequired = false;
                 this.continueAvailable = false;
+                this.submissionBase = "";
+                this.submissionHead = "";
                 this.activity = "";
                 this.activityPending = false;
                 this.sources = [];
@@ -329,8 +335,12 @@ function editor() {
             this.pairRef = "";
             this.pairStatus = "";
             try {
-                const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error" });
+                const approval = this.$root.querySelector("[data-agent-allow-approve]");
+                const body = new URLSearchParams();
+                if (approval?.checked) body.set("allow_approve", "yes");
+                const response = await fetch(agentPath + "/pair", { method: "POST", mode: "same-origin", redirect: "error", body });
                 if (!response.ok) throw new Error("Pairing request failed");
+                if (approval) approval.checked = false;
                 const { code, connection_id } = await response.json();
                 this.pairCode = code;
                 this.pairRef = connection_id.slice(0, 8);
@@ -624,9 +634,32 @@ function editor() {
                             this.activity = uiText("Draft updated", "草稿已更新");
                             this.activityPending = false;
                             break;
+                        case "draft_saved": {
+                            const { base_id, revision_id, saved_id } = JSON.parse(json);
+                            if (revision_id === this.head && revisionID.test(base_id)) {
+                                this.base = base_id;
+                                this.savedID = saved_id || "";
+                                this.canUndo = false;
+                            }
+                            this.activity = uiText("Saved privately", "已私下保存");
+                            this.activityPending = false;
+                            run.actionDone = true;
+                            break;
+                        }
+                        case "submission_ready": {
+                            const { base_id, revision_id } = JSON.parse(json);
+                            if (revisionID.test(base_id) && revisionID.test(revision_id)) {
+                                this.submissionBase = base_id;
+                                this.submissionHead = revision_id;
+                            }
+                            this.activity = uiText("Ready for your confirmation", "等待你确认提交");
+                            this.activityPending = false;
+                            run.actionDone = true;
+                            break;
+                        }
                         case "done":
                             if (!this.activity || this.activityPending) this.activity = uiText("Finished", "已完成");
-                            if (!(run.compacted && !run.started) && !this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
+                            if (!(run.compacted && !run.started) && !run.actionDone && !this.messages[replyIndex]) this.error = uiText("The AI finished without a text reply. Check the draft for any changes.", "AI 已完成处理，本次没有文字回复。请查看草稿中的修改。");
                             return;
                         case "error": {
                             const { message } = JSON.parse(json);

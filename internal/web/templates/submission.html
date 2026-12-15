@@ -1,0 +1,16 @@
+{{define "draftSubmission"}}{{template "head" .}}
+  {{$draft := .Data.Draft}}
+  <a class="auth-back" href="{{.Data.Back}}">{{.Lang.T "← Back to your draft" "← 返回你的草稿"}}</a>
+  <h1>{{.Lang.T "Confirm submission" "确认提交"}}</h1>
+  <section class="panel">
+    <h2>{{.Data.PageTitle}}</h2>
+    <p>{{.Lang.T "Submitting makes a public proposal for this exact revision. It does not update the published page." "提交后会为此版本创建公开提案，不会更新已发布页面。"}}</p>
+    <p>{{.Lang.T "Revision" "版本"}}: <code>{{$draft.HeadID}}</code>{{with .Data.Preview}} · <a href="{{$.Lang.PreviewURL .}}" target="_blank" rel="noopener noreferrer">{{$.Lang.T "Preview this revision" "预览此版本"}}</a>{{end}}</p>
+    <form class="actions" method="post" action="{{.Data.Action}}">
+      <input type="hidden" name="owner_id" value="{{$draft.UserID}}">
+      <input type="hidden" name="base_id" value="{{$draft.BaseID}}">
+      <input type="hidden" name="head_id" value="{{$draft.HeadID}}">
+      <button type="submit">{{.Lang.T "Submit this revision" "提交此版本"}}</button>
+    </form>
+  </section>
+{{template "foot" .}}{{end}}

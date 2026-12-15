@@ -19,10 +19,11 @@ import (
 
 type settingsView struct {
 	aiStatus
-	Origin    string
-	Agents    []store.AgentConnection
-	BoardPath string
-	ThreadID  string
+	Origin           string
+	Agents           []store.AgentConnection
+	CanGrantApproval bool
+	BoardPath        string
+	ThreadID         string
 }
 
 func (v settingsView) AgentPath() string {
@@ -630,6 +631,10 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		http.Error(w, msg, http.StatusPreconditionFailed)
 		return
 	}
+	session := requestSession(r)
+	r = chatrun.WithDraftAuthority(r, func(ctx context.Context, action func() error) error {
+		return a.withActiveSession(ctx, session, u.ID, action)
+	})
 	a.config.Chat(w, a.checkChatStream(r, u.ID), u, t, provider, source)
 }
 
@@ -762,16 +767,16 @@ func (a *app) draftAction(w http.ResponseWriter, r *http.Request, u store.User) 
 	var notice string
 	switch action {
 	case "submit":
-		_, err = a.store.Submit(ctx, d)
+		err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
+			_, err := a.store.Submit(ctx, d)
+			return err
+		})
 		notice = "submitted"
 	case "apply":
-		if p.Kind == "shared" {
-			err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
-				return a.store.SaveSharedDraft(ctx, d)
-			})
-		} else {
-			err = a.store.ApplyPersonal(ctx, d)
-		}
+		err = a.withActiveSession(ctx, requestSession(r), u.ID, func() error {
+			_, err := a.store.SaveDraftCheckpoint(ctx, d)
+			return err
+		})
 		notice = "applied"
 	case "publish", "cancel":
 		expected := r.PostForm.Get("published_id")

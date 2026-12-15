@@ -159,28 +159,19 @@ func scanProposal(row scanner) (Proposal, error) {
 // proposal for this draft. The proposal ID and its discussion stay intact.
 func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
-		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePin)
+		page, err := sharedCheckpointPage(ctx, tx, d)
 		if err != nil {
 			return Proposal{}, err
-		}
-		if page.Kind != "shared" {
-			return Proposal{}, ErrForbidden
 		}
 		d, err := lockDraft(ctx, tx, d)
 		if err != nil {
 			return Proposal{}, err
 		}
-		if d.BaseID != page.LiveID || d.BaseID == d.HeadID {
-			return Proposal{}, ErrConflict
+		if err := checkSubmission(page, d); err != nil {
+			return Proposal{}, err
 		}
 		p, err := scanProposal(tx.QueryRowContext(ctx, `INSERT INTO proposals (page_id, author_id, base_id, candidate_id)
-			SELECT candidate.page_id, candidate.author_id, base.id, candidate.id
-			FROM revisions candidate JOIN revisions base ON base.page_id = candidate.page_id
-			WHERE candidate.page_id = $1 AND candidate.author_id = $2 AND base.id = $3 AND candidate.id = $4
-			AND (candidate.files <> base.files OR EXISTS (
-				SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=candidate.id
-				EXCEPT SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=base.id
-			))
+			SELECT candidate.page_id, candidate.author_id, base.id, candidate.id`+submissionCandidate+`
 			ON CONFLICT (page_id, author_id) WHERE status = 'pending' DO UPDATE
 			SET base_id = excluded.base_id, candidate_id = excluded.candidate_id, updated_at = clock_timestamp()
 			WHERE (proposals.base_id, proposals.candidate_id) IS DISTINCT FROM (excluded.base_id, excluded.candidate_id)
@@ -192,7 +183,55 @@ func (s *Store) Submit(ctx context.Context, d Draft) (Proposal, error) {
 	})
 }
 
-// Proposals on community pages are public; only admins decide them.
+const submissionCandidate = ` FROM revisions candidate JOIN revisions base ON base.page_id = candidate.page_id
+	WHERE candidate.page_id=$1 AND candidate.author_id=$2 AND base.id=$3 AND candidate.id=$4
+	AND (candidate.files <> base.files OR EXISTS (
+		SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=candidate.id
+		EXCEPT SELECT name FROM revision_images WHERE page_id=$1 AND revision_id=base.id
+	))`
+
+// CheckDraftSubmission checks an exact revision without creating a proposal.
+func (s *Store) CheckDraftSubmission(ctx context.Context, d Draft) (Page, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Page, error) {
+		p, err := sharedCheckpointPage(ctx, tx, d)
+		if err != nil {
+			return Page{}, err
+		}
+		d, err := lockDraft(ctx, tx, d)
+		if err != nil {
+			return Page{}, err
+		}
+		return p, checkNewProposal(ctx, tx, p, d)
+	})
+}
+
+func checkNewProposal(ctx context.Context, tx *sql.Tx, p Page, d Draft) error {
+	if err := checkSubmission(p, d); err != nil {
+		return err
+	}
+	var ready bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+submissionCandidate+`
+		AND NOT EXISTS (SELECT 1 FROM proposals WHERE page_id=$1 AND author_id=$2
+		AND base_id=$3 AND candidate_id=$4 AND status='pending'))`, d.PageID, d.UserID, d.BaseID, d.HeadID).Scan(&ready); err != nil {
+		return err
+	}
+	if !ready {
+		return ErrConflict
+	}
+	return nil
+}
+
+func checkSubmission(p Page, d Draft) error {
+	if p.Kind != "shared" {
+		return ErrForbidden
+	}
+	if d.BaseID != p.LiveID || d.BaseID == d.HeadID {
+		return ErrConflict
+	}
+	return nil
+}
+
+// Proposals on community pages are public; only admins decide them (directly or through a scoped pairing).
 const publicProposals = `SELECT pr.id::text, pr.page_id::text, pr.author_id::text, pr.base_id::text, pr.candidate_id::text, pr.status,
 	u.alias, pr.created_at, pr.updated_at, (SELECT count(*) FROM proposal_likes l WHERE l.proposal_id=pr.id)
 	FROM proposals pr JOIN pages pg ON pg.id = pr.page_id AND pg.kind = 'shared' JOIN users u ON u.id = pr.author_id
@@ -225,26 +264,35 @@ func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID, expe
 		if _, err := reviewerPage(ctx, tx, pageID, reviewerID, pagePublish); err != nil {
 			return err
 		}
-		p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, pageID, proposalID))
-		if err != nil {
+		return decideProposal(ctx, tx, pageID, proposalID, expectedCandidateID, "", approve)
+	})
+}
+
+// The caller must hold the page's review lock. An agent supplies its owner's ID
+// as requiredAuthor; ordinary human review is not restricted by authorship.
+func decideProposal(ctx context.Context, tx *sql.Tx, pageID, proposalID, expectedCandidateID, requiredAuthor string, approve bool) error {
+	p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, pageID, proposalID))
+	if err != nil {
+		return err
+	}
+	if requiredAuthor != "" && p.AuthorID != requiredAuthor {
+		return ErrForbidden
+	}
+	if p.Status == "superseded" || p.CandidateID != expectedCandidateID {
+		return ErrProposalChanged
+	}
+	if p.Status != "pending" {
+		return ErrConflict
+	}
+	status := "rejected"
+	if approve {
+		if err := publish(ctx, tx, pageID, p.BaseID, p.CandidateID); err != nil {
 			return err
 		}
-		if p.Status == "superseded" || p.CandidateID != expectedCandidateID {
-			return ErrProposalChanged
-		}
-		if p.Status != "pending" {
-			return ErrConflict
-		}
-		status := "rejected"
-		if approve {
-			if err := publish(ctx, tx, pageID, p.BaseID, p.CandidateID); err != nil {
-				return err
-			}
-			status = "approved"
-		}
-		result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, pageID, proposalID, status)
-		return changed(result, err, ErrConflict)
-	})
+		status = "approved"
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, pageID, proposalID, status)
+	return changed(result, err, ErrConflict)
 }
 
 // RemoveProposal hides a decided proposal without touching its revision or discussion.
@@ -266,23 +314,49 @@ func (s *Store) RemoveProposal(ctx context.Context, pageID, proposalID, adminID 
 	})
 }
 
-// SaveSharedDraft checkpoints a member's exact draft without moving the merge base.
-func (s *Store) SaveSharedDraft(ctx context.Context, expected Draft) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := sharedCheckpointPage(ctx, tx, expected); err != nil {
-			return err
+// SaveDraftCheckpoint saves an exact draft privately, without publishing or submitting.
+func (s *Store) SaveDraftCheckpoint(ctx context.Context, expected Draft) (Draft, error) {
+	return transact(ctx, s.db, func(tx *sql.Tx) (Draft, error) {
+		p, err := permittedPage(ctx, tx, expected.PageID, expected.UserID, pagePublish, `EXISTS (
+			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended AND (p.kind='shared' OR p.owner_id=u.id))`)
+		if err != nil {
+			return Draft{}, err
 		}
 		d, err := lockDraft(ctx, tx, expected)
 		if err != nil {
-			return err
+			return Draft{}, err
 		}
-		if d.SavedID != expected.SavedID || d.HeadID == d.SavedID || d.HeadID == d.BaseID {
-			return ErrConflict
+		if p.Kind == "shared" && d.SavedID != expected.SavedID {
+			return Draft{}, ErrConflict
 		}
+		return checkpointDraft(ctx, tx, p, d)
+	})
+}
+
+// The caller holds the page and draft locks and has checked the expected head.
+func checkpointDraft(ctx context.Context, tx *sql.Tx, p Page, d Draft) (Draft, error) {
+	if d.HeadID == d.BaseID || d.HeadID == d.SavedID {
+		return Draft{}, ErrConflict
+	}
+	switch p.Kind {
+	case "personal":
+		if err := savePersonalRevision(ctx, tx, d, false); err != nil {
+			return Draft{}, err
+		}
+		d.BaseID = d.HeadID
+	case "shared":
 		result, err := tx.ExecContext(ctx, `UPDATE drafts SET saved_id = head_id, saved_base_id = base_id, ai_undo_id = NULL, ai_undo_epoch = ai_undo_epoch + 1
 			WHERE page_id = $1 AND user_id = $2`, d.PageID, d.UserID)
-		return changed(result, err, ErrConflict)
-	})
+		if err := changed(result, err, ErrConflict); err != nil {
+			return Draft{}, err
+		}
+		d.SavedID, d.savedBaseID = d.HeadID, d.BaseID
+		d.undoEpoch++
+	default:
+		return Draft{}, ErrForbidden
+	}
+	d.CanUndoAI = false
+	return d, nil
 }
 
 func sharedCheckpointPage(ctx context.Context, tx *sql.Tx, d Draft) (Page, error) {
@@ -309,26 +383,6 @@ func (s *Store) CancelSharedChanges(ctx context.Context, expected Draft, expecte
 			return true, rewindDraft(ctx, tx, d, p.LiveID, p.LiveID)
 		}
 		return false, rewindDraft(ctx, tx, d, d.savedBaseID, d.SavedID)
-	})
-}
-
-func (s *Store) ApplyPersonal(ctx context.Context, d Draft) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		page, err := participantPage(ctx, tx, d.PageID, d.UserID, pagePublish)
-		if err != nil {
-			return err
-		}
-		if page.Kind != "personal" {
-			return ErrForbidden
-		}
-		d, err := lockDraft(ctx, tx, d)
-		if err != nil {
-			return err
-		}
-		if d.BaseID == d.HeadID {
-			return ErrConflict
-		}
-		return savePersonalRevision(ctx, tx, d, false)
 	})
 }
 
