@@ -116,6 +116,25 @@ func agentToken(r *http.Request) []byte {
 	return tokenHash(value)
 }
 
+func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
+	hash := agentToken(r)
+	if hash == nil {
+		a.agentError(w, store.ErrForbidden)
+		return
+	}
+	scope, err := a.store.AgentScope(r.Context(), hash)
+	if err != nil {
+		a.agentError(w, err)
+		return
+	}
+	agentJSON(w, map[string]string{
+		"page_path":      pagePath(scope.Page),
+		"page_id":        scope.Page.ID,
+		"draft_owner_id": scope.OwnerID,
+		"expires_at":     scope.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	})
+}
+
 func (a *app) agentMessage(w http.ResponseWriter, r *http.Request) {
 	hash := agentToken(r)
 	if hash == nil {

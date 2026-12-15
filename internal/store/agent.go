@@ -65,6 +65,23 @@ func checkAgent(ctx context.Context, q queryer, token []byte) error {
 	return nil
 }
 
+type AgentDraftScope struct {
+	Page      Page // Only ID, kind and slug are populated.
+	OwnerID   string
+	ExpiresAt time.Time
+}
+
+// AgentScope reports the credential's target without initializing the draft.
+func (s *Store) AgentScope(ctx context.Context, token []byte) (AgentDraftScope, error) {
+	var scope AgentDraftScope
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at`+agentScope, token).
+		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AgentDraftScope{}, ErrForbidden
+	}
+	return scope, err
+}
+
 type AgentConnection struct {
 	Paired    bool
 	ExpiresAt time.Time

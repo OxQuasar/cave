@@ -172,6 +172,7 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /shared/{slug}/agent/disconnect", a.route(true, a.disconnectAgent))
 	mux.HandleFunc("GET /shared/{slug}/agent/events", a.route(true, a.watchAgent))
 	mux.HandleFunc("POST /api/agent/exchange", a.exchangeAgent)
+	mux.HandleFunc("GET /api/agent/status", a.agentStatus)
 	mux.HandleFunc("POST /api/agent/messages", a.agentMessage)
 	mux.HandleFunc("POST /api/agent/rebase", a.rebaseAgentTurn)
 	mux.HandleFunc("POST /api/agent/finish", a.finishAgentTurn)

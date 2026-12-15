@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -108,6 +109,43 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	}
 	personal := pair(personalPath, alice)
 	a, b := pair(board, alice), pair(board, bob)
+	const status = "/api/agent/status"
+	call("GET", status, alice, "", nil, 401) // Browser sign-in is not a bearer.
+	call("GET", status, "", "invalid", nil, 401)
+	personalPage, err := st.PersonalPage(ctx, aliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := ctx.Value(fixtureDBKey{}).(*sql.DB)
+	state := func(pageID, ownerID string) (time.Time, int, int) {
+		t.Helper()
+		var expiresAt time.Time
+		var drafts, events int
+		if err := db.QueryRowContext(ctx, `SELECT expires_at,
+			(SELECT count(*) FROM drafts WHERE page_id=$1 AND user_id=$2),
+			(SELECT count(*) FROM agent_events WHERE page_id=$1 AND user_id=$2)
+			FROM agent_connections WHERE page_id=$1 AND user_id=$2`, pageID, ownerID).
+			Scan(&expiresAt, &drafts, &events); err != nil {
+			t.Fatal(err)
+		}
+		return expiresAt, drafts, events
+	}
+	for _, tc := range []struct{ token, path, pageID, ownerID string }{
+		{a, board, p.ID, aliceID}, {b, board, p.ID, bobID}, {personal, personalPath, personalPage.ID, aliceID},
+	} {
+		expiresAt, drafts, events := state(tc.pageID, tc.ownerID)
+		w := call("GET", status, "", tc.token, nil, 200)
+		var got map[string]string
+		decode(w, &got)
+		if w.Header().Get("Cache-Control") != "private, no-store" || len(got) != 4 ||
+			got["page_path"] != tc.path || got["page_id"] != tc.pageID || got["draft_owner_id"] != tc.ownerID ||
+			got["expires_at"] != expiresAt.UTC().Format(time.RFC3339Nano) {
+			t.Fatalf("wrong scope or cache policy for %s", tc.path)
+		}
+		if after, draftCount, eventCount := state(tc.pageID, tc.ownerID); !after.Equal(expiresAt) || draftCount != drafts || eventCount != events {
+			t.Fatal("pairing status renewed access or created a draft or edit event")
+		}
+	}
 	const messages = "/api/agent/messages"
 	const finish = "/api/agent/finish"
 	const turn = "ce9386bf-4719-4df0-a424-704604dab370"
@@ -147,6 +185,7 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 		t.Fatalf("agent changed another member's draft: %v", err)
 	}
 	call("POST", board+"/agent/disconnect", alice, "", nil, 204)
+	call("GET", status, "", a, nil, 401)
 	call("POST", messages, "", a, prompt, 401)
 	call("POST", messages, "", personal, prompt, 200)
 	call("POST", messages, "", b, prompt, 200)
@@ -178,6 +217,10 @@ func TestCommunityPairingPostgreSQL(t *testing.T) {
 	if next.RevisionID != d.HeadID {
 		t.Fatal("new paired turn did not follow live for the untouched draft")
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE agent_connections SET expires_at=now()-interval '1 second' WHERE page_id=$1 AND user_id=$2`, p.ID, bobID); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", status, "", b, nil, 401)
 }
 
 type stopAfterFlush struct {

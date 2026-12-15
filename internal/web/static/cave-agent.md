@@ -23,4 +23,6 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
 
 4. POST `/api/agent/finish` with `{"turn_id":"same UUID","revision_id":"revision read","files":{…}}`. Cave saves the draft without publishing. On My Home, the user can save privately or publish the selected version. Community edits are submitted for admin approval.
 
+Before scheduled work, use `GET /api/agent/status` with the same bearer on the expected origin. The response contains `page_path` (`/personal` or `/shared/<slug>`), `page_id`, `draft_owner_id`, and `expires_at` (RFC 3339 UTC). Compare the IDs with your configured target before opening an edit turn. The check does not return draft files, open a turn, or renew the token. `401` means access is invalid, expired, or revoked; stop if the target does not match or the check is unavailable.
+
 If `finish` returns 409, POST `/api/agent/rebase` with `{"turn_id":"same UUID"}`, reapply the edit to the returned snapshot, then retry `finish` once. If still blocked, preserve local work and ask the user to check their draft. For interrupted or failed work, POST `/api/agent/finish` with `{"turn_id":"same UUID","revision_id":"latest revision read","failed":true}`. If pairing or access returns 401, ask the user to re-authorize in **AI settings**.
