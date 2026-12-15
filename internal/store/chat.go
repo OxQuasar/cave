@@ -18,17 +18,19 @@ func scanThread(row scanner) (Thread, error) {
 }
 
 func (s *Store) NewThread(ctx context.Context, pageID, userID string) (Thread, error) {
-	if _, err := participantPage(ctx, s.db, pageID, userID, pageRead); err != nil {
-		return Thread{}, err
-	}
-	return scanThread(s.db.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
+	return transact(ctx, s.db, func(tx *sql.Tx) (Thread, error) {
+		if _, err := participantPage(ctx, tx, pageID, userID, pagePin); err != nil {
+			return Thread{}, err
+		}
+		return scanThread(tx.QueryRowContext(ctx, `INSERT INTO threads (page_id, user_id) VALUES ($1,$2) RETURNING `+threadColumns, pageID, userID))
+	})
 }
 
 // DefaultThread returns the newest remaining chat or initializes the first
 // chat. Once a member deletes their last chat, only NewThread starts another.
 func (s *Store) DefaultThread(ctx context.Context, pageID, userID string) (Thread, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Thread, error) {
-		if _, err := participantPage(ctx, tx, pageID, userID, pageRead); err != nil {
+		if _, err := participantPage(ctx, tx, pageID, userID, pagePin); err != nil {
 			return Thread{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cave:default-chat:' || $1::text || ':' || $2::text, 0))`, pageID, userID); err != nil {

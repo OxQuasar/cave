@@ -390,7 +390,10 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 }
 
 func pagePath(p store.Page) string {
-	if p.Kind == "shared" {
+	if p.IsSubpage() {
+		return sharedPath(p.RootSlug()) + "/p/" + url.PathEscape(p.Slug)
+	}
+	if p.IsCommunity() {
 		return sharedPath(p.Slug)
 	}
 	return personalPath
@@ -442,7 +445,7 @@ func chatTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 U
 
 func (v editorView) RunPath() string {
 	if v.Board() {
-		return "/shared/" + url.PathEscape(v.Page.Slug) + threadPath(v.Active.ID) + "/run"
+		return pagePath(v.Page) + threadPath(v.Active.ID) + "/run"
 	}
 	return threadPath(v.Active.ID) + "/run"
 }
@@ -591,7 +594,7 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	if slug := r.PathValue("slug"); slug != "" && (p.Kind != "shared" || p.Slug != slug) {
+	if r.PathValue("slug") != "" && (!p.IsCommunity() || r.URL.Path != pagePath(p)+threadPath(t.ID)+"/run") {
 		a.fail(w, r, u, store.ErrNotFound, "/")
 		return
 	}

@@ -41,7 +41,7 @@ func postModerator(ctx context.Context, q queryer, p Page, userID string) (bool,
 		return p.OwnerID == userID, nil
 	}
 	var ok bool
-	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM page_admins WHERE page_id=$1 AND user_id=$2)`, p.ID, userID).Scan(&ok)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM page_admins WHERE page_id=$1 AND user_id=$2)`, p.RootID(), userID).Scan(&ok)
 	return ok, err
 }
 
@@ -141,7 +141,14 @@ func (s *Store) RunPostCommand(ctx context.Context, pageID, key, userID, revisio
 		return s.AddPagePost(ctx, pageID, userID, key, revision, c.Content)
 	}
 	return transact(ctx, s.db, func(tx *sql.Tx) (string, error) {
-		p, err := permittedPage(ctx, tx, pageID, userID, pagePin, `p.kind IN ('personal','shared') AND EXISTS (
+		lock := pagePin
+		if c.Action == "hide" {
+			if err := lockPageAuthority(ctx, tx, pageID, pagePin); err != nil {
+				return "", err
+			}
+			lock = pageRead
+		}
+		p, err := permittedPage(ctx, tx, pageID, userID, lock, `p.kind IN ('personal','shared') AND EXISTS (
 			SELECT 1 FROM users u WHERE u.id=$2 AND u.approved AND NOT u.suspended)`)
 		if err != nil {
 			return "", err

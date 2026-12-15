@@ -13,7 +13,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join`
+const communitySlugColumn = `COALESCE((SELECT root.slug FROM pages root WHERE root.id=p.community_id), '')`
+const pageColumns = `p.id::text, p.slug, p.title, p.kind, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join,
+	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), ` + communitySlugColumn
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -22,7 +24,8 @@ func scanPage(row scanner) (Page, error) {
 }
 
 func (p *Page) columns() []any {
-	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin}
+	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin,
+		&p.ParentID, &p.CommunityID, &p.CommunitySlug}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {
@@ -34,7 +37,7 @@ func (s *Store) GetPageBySlug(ctx context.Context, slug string) (Page, error) {
 }
 
 func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.kind = 'shared' ORDER BY p.title, p.slug`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.kind = 'shared' AND p.parent_id IS NULL ORDER BY p.title, p.slug`)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +63,7 @@ func lockCommunityNames(ctx context.Context, tx *sql.Tx) error {
 
 func checkCommunityName(ctx context.Context, tx *sql.Tx, name, exceptID string) error {
 	var taken bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages WHERE kind='shared'
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages WHERE kind='shared' AND parent_id IS NULL
 		AND lower(title)=lower($1) AND id IS DISTINCT FROM NULLIF($2, '')::uuid)`, name, exceptID).Scan(&taken)
 	if err == nil && taken {
 		return ErrConflict
@@ -184,9 +187,13 @@ func (s *Store) PersonalPage(ctx context.Context, userID string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.owner_id = $1 AND p.kind = 'personal'`, userID))
 }
 
+// p identifies the exact revision surface; a holds the root community role.
+const adminOfPage = `a.page_id=COALESCE(p.community_id,p.id)`
+
 func (s *Store) IsAdmin(ctx context.Context, pageID, userID string) (bool, error) {
 	var admin bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM page_admins WHERE page_id = $1 AND user_id = $2)`, pageID, userID).Scan(&admin)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages p JOIN page_admins a ON `+adminOfPage+`
+		WHERE p.id=$1 AND a.user_id=$2)`, pageID, userID).Scan(&admin)
 	return admin, lookupError(err)
 }
 
@@ -219,15 +226,31 @@ func participantPage(ctx context.Context, q queryer, pageID, userID, lock string
 		SELECT 1 FROM users u WHERE u.id = $2 AND NOT u.suspended AND (p.kind = 'shared' OR p.owner_id = u.id))`)
 }
 
+// Operations that rely on a community role lock the root before the target.
+// The root lock orders a descendant write with role changes and deletion;
+// the target lock still orders changes to that page's exact revision.
+func lockPageAuthority(ctx context.Context, tx *sql.Tx, pageID, lock string) error {
+	var rootID string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(community_id::text, '') FROM pages WHERE id=$1`, pageID).Scan(&rootID); err != nil {
+		return lookupError(err)
+	}
+	if rootID != "" {
+		if _, err := tx.ExecContext(ctx, `SELECT 1 FROM pages p WHERE p.id=$1`+pagePin, rootID); err != nil {
+			return lookupError(err)
+		}
+	}
+	_, err := tx.ExecContext(ctx, `SELECT 1 FROM pages p WHERE p.id=$1`+lock, pageID)
+	return lookupError(err)
+}
+
 func reviewerPage(ctx context.Context, tx *sql.Tx, pageID, reviewerID, lock string) (Page, error) {
-	// Check the role in a new statement after acquiring the lock. A concurrent
-	// removal may have committed while this operation was waiting.
-	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM pages p WHERE p.id = $1`+lock, pageID); err != nil {
-		return Page{}, lookupError(err)
+	// Recheck the role in a new statement after acquiring the locks.
+	if err := lockPageAuthority(ctx, tx, pageID, lock); err != nil {
+		return Page{}, err
 	}
 	return permittedPage(ctx, tx, pageID, reviewerID, pageRead, `p.kind = 'shared' AND EXISTS (
 		SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id AND u.approved AND NOT u.suspended
-		WHERE a.page_id = p.id AND a.user_id = $2)`)
+		WHERE `+adminOfPage+` AND a.user_id = $2)`)
 }
 
 func permittedPage(ctx context.Context, q queryer, pageID, userID, lock, permission string) (Page, error) {

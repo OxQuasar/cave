@@ -133,7 +133,18 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("GET /hacker-house", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, sharedPath("hacker-house"), http.StatusPermanentRedirect)
 	})
-	mux.HandleFunc("GET /shared/{slug}", a.route(false, a.board))
+	const community = "/shared/{slug}"
+	const subpage = community + "/p/{subpage}"
+	for _, surface := range []string{community, subpage} {
+		mux.HandleFunc("GET "+surface, a.route(false, a.board))
+		mux.HandleFunc("POST "+surface+"/subpages", a.route(true, a.createSubpage))
+		mux.HandleFunc("POST "+surface+"/ai-model", a.route(true, a.boardCredential(a.saveModel)))
+		mux.HandleFunc("POST "+surface+"/threads/{id}/run", a.route(true, a.runThread))
+		mux.HandleFunc("POST "+surface+"/agent/pair", a.route(true, a.pairAgent))
+		mux.HandleFunc("POST "+surface+"/agent/disconnect", a.route(true, a.disconnectAgent))
+		mux.HandleFunc("POST "+surface+"/agent/disconnect/{connectionID}", a.route(true, a.disconnectAgent))
+		mux.HandleFunc("GET "+surface+"/agent/events", a.route(true, a.watchAgent))
+	}
 	mux.HandleFunc("GET /shared/{slug}/members", a.route(false, a.communityMembers))
 	mux.HandleFunc("POST /shared/{slug}/members", a.route(true, a.changeCommunityMembership))
 	mux.HandleFunc("POST /shared/{slug}/admins/{userID}", a.route(true, a.changeCommunityAdmin))
@@ -153,14 +164,14 @@ func New(s *store.Store, c Config) http.Handler {
 		{"/deepseek-key", a.saveDeepSeekKey, deepSeekKey},
 		{"/codex-token", a.saveCodexToken, codexToken},
 	} {
-		mux.HandleFunc("POST /shared/{slug}"+c.path, a.route(true, a.boardCredential(c.save)))
-		mux.HandleFunc("POST /shared/{slug}"+c.path+"/remove", a.route(true, a.boardCredential(a.removeCredential(c.kind))))
+		for _, surface := range []string{community, subpage} {
+			mux.HandleFunc("POST "+surface+c.path, a.route(true, a.boardCredential(c.save)))
+			mux.HandleFunc("POST "+surface+c.path+"/remove", a.route(true, a.boardCredential(a.removeCredential(c.kind))))
+		}
 		mux.HandleFunc("POST "+personalPath+c.path, a.route(true, c.save))
 		mux.HandleFunc("POST "+personalPath+c.path+"/remove", a.route(true, a.removeCredential(c.kind)))
 	}
-	mux.HandleFunc("POST /shared/{slug}/ai-model", a.route(true, a.boardCredential(a.saveModel)))
 	mux.HandleFunc("POST "+personalPath+"/ai-model", a.route(true, a.saveModel))
-	mux.HandleFunc("POST /shared/{slug}/threads/{id}/run", a.route(true, a.runThread))
 	mux.HandleFunc("GET "+personalPath, a.route(true, a.personal))
 	mux.HandleFunc("GET "+personalLinksPath, a.route(true, a.personalLinks))
 	mux.HandleFunc("POST "+personalLinksPath, a.route(true, a.saveBookmark))
@@ -170,10 +181,6 @@ func New(s *store.Store, c Config) http.Handler {
 	mux.HandleFunc("POST /personal/agent/disconnect", a.route(true, a.disconnectAgent))
 	mux.HandleFunc("POST /personal/agent/disconnect/{connectionID}", a.route(true, a.disconnectAgent))
 	mux.HandleFunc("GET /personal/agent/events", a.route(true, a.watchAgent))
-	mux.HandleFunc("POST /shared/{slug}/agent/pair", a.route(true, a.pairAgent))
-	mux.HandleFunc("POST /shared/{slug}/agent/disconnect", a.route(true, a.disconnectAgent))
-	mux.HandleFunc("POST /shared/{slug}/agent/disconnect/{connectionID}", a.route(true, a.disconnectAgent))
-	mux.HandleFunc("GET /shared/{slug}/agent/events", a.route(true, a.watchAgent))
 	mux.HandleFunc("POST /api/agent/exchange", a.exchangeAgent)
 	mux.HandleFunc("GET /api/agent/status", a.agentStatus)
 	mux.HandleFunc("POST /api/agent/messages", a.agentMessage)

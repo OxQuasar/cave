@@ -6,7 +6,7 @@
     <div class="community-nav">
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
-        <a href="{{$path}}/members">{{.Lang.T "Members" "成员"}}</a>
+        <a href="{{.Data.CommunityPath}}/members">{{.Lang.T "Members" "成员"}}</a>
         <a href="/pages/{{.Data.Page.ID}}/proposals">{{.Lang.T "Proposals" "提案"}}</a>
       </div>
       {{if .User.Approved}}
@@ -24,6 +24,20 @@
         </div>
       {{end}}
     </div>
+    {{if .Data.Ancestors}}
+      <nav class="subpage-nav" aria-label="{{.Lang.T "Page location" "页面位置"}}">
+        <ol class="subpage-trail">
+          {{range .Data.Ancestors}}<li><a href="{{.Path}}">{{.Title}}</a></li>{{end}}
+          <li><span aria-current="page">{{.Data.Page.Title}}</span></li>
+        </ol>
+      </nav>
+    {{end}}
+    {{if .Data.Children}}
+      <nav class="subpage-nav" aria-label="{{.Lang.T "Subpages" "子页面"}}">
+        <strong>{{.Lang.T "Subpages" "子页面"}}</strong>
+        <ul class="subpage-children">{{range .Data.Children}}<li><a href="{{.Path}}">{{.Title}}</a></li>{{end}}</ul>
+      </nav>
+    {{end}}
     <section class="community-preview" {{if $editing}}aria-labelledby="community-page-heading"{{else}}aria-label="{{.Lang.T "Published page" "已发布页面"}}"{{end}}>
       {{if $editing}}{{template "sharedDraftToolbar" .Data.Editor}}{{end}}
       {{with .Data.Deletion}}{{if eq .Status "open"}}
@@ -44,6 +58,12 @@
           <h2 id="board-admin-title">{{.Lang.T "Admin" "管理"}}</h2>
           <form method="dialog"><button class="secondary" type="submit">{{.Lang.T "Close" "关闭"}}</button></form>
         </header>
+        <form class="board-form" method="post" action="{{$path}}/subpages">
+          <label>{{.Lang.T "Subpage name" "子页面名称"}} <input type="text" name="name" maxlength="60" required></label>
+          <p>{{.Lang.T "Create a blank public subpage here. It has its own draft and proposals and uses this community’s permissions." "在此创建空白的公开子页面。它有独立的草稿和提案，并沿用本社区的权限。"}}</p>
+          <div><button type="submit">{{.Lang.T "Create subpage" "创建子页面"}}</button></div>
+        </form>
+        {{if .Data.Page.IsSubpage}}<p><a href="{{.Data.CommunityPath}}?panel=admin">{{.Lang.T "Community settings" "社区设置"}}</a></p>{{else}}
         {{if .Data.NameSaved}}<p role="status" class="notice">{{.Lang.T "Community name saved." "社区名称已保存。"}}</p>{{end}}
         <form class="board-form" data-chat-return method="post" action="{{$path}}/name{{if $editing}}?view=draft&amp;thread={{.Data.Editor.Active.ID}}{{end}}">
           <label>{{.Lang.T "Community name" "社区名称"}}
@@ -83,9 +103,12 @@
           <p>{{.Lang.T "This public description also appears in Communities." "这段公开简介也会显示在社区列表中。"}}</p>
           <div><button type="submit">{{.Lang.T "Save description" "保存简介"}}</button></div>
         </form>
+        {{end}}
         <h3>{{.Lang.T "Page proposals" "页面修改提案"}}</h3>
         {{template "proposalList" (pair .Lang .Data)}}
+        {{if not .Data.Page.IsSubpage}}
         <h3>{{.Lang.T "Delete community" "删除社区"}}</h3>
+        {{if .Data.Children}}<p>{{.Lang.T "Deleting the community also hides all of its subpages." "删除社区也会隐藏所有子页面。"}}</p>{{end}}
         {{with .Data.Deletion}}
           {{if eq .Status "voting"}}
             <p><a href="/members/{{.Proposer.ID}}">{{.Proposer.DisplayAlias}}</a> {{$.Lang.T "proposed deleting this community. Every admin must agree." "提议删除此社区，需所有管理员同意。"}}</p>
@@ -101,6 +124,7 @@
             <label><span><input type="checkbox" name="confirm" required> {{.Lang.T "I understand that once every admin agrees, the week starts and cannot be cancelled." "我了解：所有管理员同意后，一周的接任期即开始，且无法取消。"}}</span></label>
             <div><button class="danger" type="submit">{{.Lang.T "Propose deletion" "提议删除"}}</button></div>
           </form>
+        {{end}}
         {{end}}
       </dialog>
     {{end}}

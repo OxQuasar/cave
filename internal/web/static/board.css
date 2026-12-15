@@ -17,11 +17,14 @@
 .board-dialog h3 { margin-block: .65rem .35rem; }
 .board-dialog .key-removal { margin-top: .5rem; }
 .community-main { width: 100%; margin: 0; padding: 0 0 3rem; }
-.community-nav, .community-preview > .deletion-banner {
+.community-nav, .subpage-nav, .community-preview > .deletion-banner {
   width: min(calc(100% - 2 * var(--gutter)), 74rem);
   margin-inline: auto;
 }
 .community-nav { margin-top: .8rem; }
+.subpage-nav { margin-block: .65rem; font-size: .9rem; overflow-wrap: anywhere; }
+.subpage-trail, .subpage-children { display: flex; flex-wrap: wrap; gap: .3rem .85rem; margin: .25rem 0; padding: 0; list-style: none; }
+.subpage-trail li:not(:last-child)::after { content: "/"; color: var(--muted); margin-inline-start: .6rem; }
 .community-preview { border: 1px solid var(--border); padding-bottom: 1rem; }
 .community-canvas-toolbar { padding: .55rem var(--gutter); border-bottom: 1px solid var(--border); background: var(--surface); }
 .community-canvas-toolbar h2 { font-size: 1rem; }

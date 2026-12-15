@@ -37,10 +37,27 @@ func (p Profile) DisplayAlias() string {
 
 type Page struct {
 	ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string
-	OpenJoin                                                              bool
+	// Only subpages have a parent and a separate community root.
+	ParentID, CommunityID, CommunitySlug string
+	OpenJoin                             bool
 }
 
 func (p Page) IsCommunity() bool { return p.Kind == "shared" }
+func (p Page) IsSubpage() bool   { return p.CommunityID != "" }
+
+func (p Page) RootID() string {
+	if p.IsSubpage() {
+		return p.CommunityID
+	}
+	return p.ID
+}
+
+func (p Page) RootSlug() string {
+	if p.IsSubpage() {
+		return p.CommunitySlug
+	}
+	return p.Slug
+}
 
 // PublicRevisionID never exposes the private saved revision of a personal page.
 func (p Page) PublicRevisionID() string {

@@ -46,7 +46,7 @@ func (s *Store) CommunityMembership(ctx context.Context, pageID, userID string) 
 // lockCommunity pins the membership policy against changes and soft deletion.
 func lockCommunity(ctx context.Context, tx *sql.Tx, pageID, userID string) (openJoin bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT p.open_join FROM pages p
-		WHERE p.id = $1 AND p.kind = 'shared' FOR SHARE OF p`, pageID).Scan(&openJoin)
+		WHERE p.id = $1 AND p.kind = 'shared' AND p.parent_id IS NULL FOR SHARE OF p`, pageID).Scan(&openJoin)
 	if err != nil {
 		return false, lookupError(err)
 	}

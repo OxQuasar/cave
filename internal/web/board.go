@@ -21,21 +21,22 @@ func sharedPath(slug string) string {
 }
 
 type boardView struct {
-	Page            store.Page
-	Admin           bool // Can approve proposals, edit community metadata, propose deletion.
-	Admins          []store.Profile
-	Editing         bool // An approved member is previewing their draft.
-	PublishedOnly   bool // Honor old links to the visitor view without admin controls.
-	LiveURL         string
-	Path            string
-	Editor          editorView
-	Settings        settingsView
-	Proposals       []store.Proposal
-	OpenPanel       string
-	NameSaved       bool
-	AboutSaved      bool
-	MembershipSaved bool
-	Deletion        *store.Deletion // The community's deletion in voting or open, if any.
+	Page                store.Page
+	Admin               bool // Inherits review and subpage creation authority from the root.
+	Admins              []store.Profile
+	Ancestors, Children []communityLink
+	Editing             bool // An approved member is previewing their draft.
+	PublishedOnly       bool // Honor old links to the visitor view without admin controls.
+	LiveURL             string
+	Path                string
+	Editor              editorView
+	Settings            settingsView
+	Proposals           []store.Proposal
+	OpenPanel           string
+	NameSaved           bool
+	AboutSaved          bool
+	MembershipSaved     bool
+	Deletion            *store.Deletion // The community's deletion in voting or open, if any.
 }
 
 type communityLink struct{ Title, Path, About string }
@@ -47,7 +48,8 @@ func (v boardView) Frame(lang language) pageFrame {
 	return newPageFrame(v.Page, v.LiveURL, lang.T("Community page", "社区页面")).withActions(v.Page)
 }
 
-func (v boardView) DraftPath() string { return draftPath(v.Page, "") }
+func (v boardView) DraftPath() string     { return draftPath(v.Page, "") }
+func (v boardView) CommunityPath() string { return sharedPath(v.Page.RootSlug()) }
 
 func (v boardView) ReviewQuery() string {
 	q := url.Values{"from": {"board"}}
@@ -70,11 +72,7 @@ func (a *app) directory(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	links := make([]communityLink, 0, len(pages))
-	for _, p := range pages {
-		links = append(links, communityLink{Title: p.Title, Path: sharedPath(p.Slug), About: p.About})
-	}
-	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: links})
+	a.render(w, r, http.StatusOK, "directory", view{Title: requestLanguage(r).T("Communities", "社区"), User: u, Data: communityLinks(pages)})
 }
 
 const newCommunityPath = "/directory/new"
@@ -136,8 +134,12 @@ func communityFiles(name string, lang language) (map[string]string, error) {
 }
 
 func (a *app) sharedPage(r *http.Request) (store.Page, error) {
-	p, err := a.store.GetPageBySlug(r.Context(), r.PathValue("slug"))
-	if err == nil && !p.IsCommunity() {
+	slug := r.PathValue("slug")
+	if key := r.PathValue("subpage"); key != "" {
+		return a.store.CommunitySubpage(r.Context(), slug, key)
+	}
+	p, err := a.store.GetPageBySlug(r.Context(), slug)
+	if err == nil && (!p.IsCommunity() || p.IsSubpage()) {
 		return store.Page{}, store.ErrNotFound
 	}
 	return p, err
@@ -157,7 +159,11 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	v := boardView{Page: p, Path: sharedPath(p.Slug), OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
+	v := boardView{Page: p, Path: pagePath(p), OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
+	if err := a.loadSubpageNavigation(r.Context(), &v); err != nil {
+		a.fail(w, r, u, err, "/directory")
+		return
+	}
 	viewerID := ""
 	if !v.PublishedOnly {
 		viewerID = u.ID
@@ -173,7 +179,9 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			}
 		}
 		if v.Admin {
-			v.Admins, err = a.store.CommunityAdmins(r.Context(), p.ID)
+			if !p.IsSubpage() {
+				v.Admins, err = a.store.CommunityAdmins(r.Context(), p.ID)
+			}
 			if err == nil {
 				v.Proposals, err = a.store.Proposals(r.Context(), p.ID)
 			}
@@ -186,7 +194,7 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			v.MembershipSaved = r.URL.Query().Get("membership") == "saved"
 		}
 	}
-	if d, err := a.store.ActiveDeletion(r.Context(), p.ID, viewerID); err == nil {
+	if d, err := a.store.ActiveDeletion(r.Context(), p.RootID(), viewerID); err == nil {
 		v.Deletion = &d
 	} else if !errors.Is(err, store.ErrNotFound) {
 		a.fail(w, r, u, err, "/")

@@ -72,7 +72,7 @@ func (a *app) managePagePosts(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 	path := pagePostsPath(p.ID)
 	prev, next := profilePage(path, offset, len(posts) > usersPerPage)
-	back := sharedPath(p.Slug)
+	back := pagePath(p)
 	if p.Kind == "personal" {
 		back = "/members/" + p.OwnerID
 		if p.OwnerID == u.ID {

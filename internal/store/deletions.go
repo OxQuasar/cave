@@ -86,7 +86,7 @@ func (s *Store) ProposeDeletion(ctx context.Context, pageID, userID string) erro
 			return lookupError(err)
 		}
 		var deletable, admin, active bool
-		err := tx.QueryRowContext(ctx, `SELECT p.kind = 'shared',
+		err := tx.QueryRowContext(ctx, `SELECT p.kind = 'shared' AND p.parent_id IS NULL,
 			EXISTS(SELECT 1 FROM page_admins a JOIN users u ON u.id = a.user_id WHERE a.page_id = p.id AND a.user_id = $2 AND u.approved),
 			EXISTS(SELECT 1 FROM page_deletions d WHERE d.page_id = p.id AND d.status IN ('voting', 'open'))
 			FROM pages p WHERE p.id = $1`, pageID, userID).Scan(&deletable, &admin, &active)
@@ -216,7 +216,7 @@ func (s *Store) SettleDeletions(ctx context.Context, now time.Time) (int, error)
 					return err
 				}
 			} else {
-				if _, err := tx.ExecContext(ctx, `UPDATE pages SET kind = 'deleted', deleted_at = $2 WHERE id = $1`, pageID, now); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE pages SET kind = 'deleted', deleted_at = $2 WHERE id = $1 OR community_id = $1`, pageID, now); err != nil {
 					return err
 				}
 				if err := notifyAdmins(ctx, tx, pageID, "", NoticeDeletionDeleted, id); err != nil {

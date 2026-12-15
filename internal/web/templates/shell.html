@@ -235,7 +235,7 @@
         {{if .Data.BoardPath}}{{$.Lang.T "By default, you submit changes in Cave for admin approval." "默认由你在 Cave 中提交修改，再由管理员审核。"}}{{else}}{{$.Lang.T "Apply changes from My Home when ready." "完成后在「我的主页」应用修改。"}}{{end}}</p>
       {{if .Data.CanGrantApproval}}
         <label><span><input type="checkbox" data-agent-allow-submit-and-publish :disabled="pairBusy" aria-describedby="agent-publish-scope"> {{$.Lang.T "Allow this agent to submit and publish your changes" "允许此 Agent 提交并发布你的修改"}}</span></label>
-        <p id="agent-publish-scope">{{$.Lang.T "This agent can make your changes public in this community without another confirmation in Cave. It cannot approve other members’ proposals. Disconnect the pairing to revoke access." "此 Agent 可以公开你在该社区的修改，无需在 Cave 中再次确认。它不能批准其他成员的提案。断开配对即可撤销权限。"}}</p>
+        <p id="agent-publish-scope">{{$.Lang.T "This agent can make your changes to this page public without another confirmation in Cave. It cannot approve other members’ proposals. Disconnect the pairing to revoke access." "此 Agent 可以公开你对此页面的修改，无需在 Cave 中再次确认。它不能批准其他成员的提案。断开配对即可撤销权限。"}}</p>
       {{end}}
       <div class="actions">
         <button type="button" @click="authorizeAndCopy" :disabled="pairBusy">{{$.Lang.T "Authorize and copy" "授权并复制说明"}}</button>

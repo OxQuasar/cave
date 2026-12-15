@@ -31,7 +31,7 @@ func (s *Store) PairAgent(ctx context.Context, pageID, userID string, hash []byt
 		err := tx.QueryRowContext(ctx, `INSERT INTO agent_connections (page_id, user_id, pair_hash, expires_at, allow_approve, allow_submit)
 			SELECT p.id, u.id, $3, clock_timestamp() + interval '10 minutes', $4, $4 FROM pages p, users u
 			WHERE p.id=$1 AND u.id=$2 AND `+agentPermission+`
-			AND (NOT $4 OR (p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)))
+			AND (NOT $4 OR (p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins a WHERE `+adminOfPage+` AND a.user_id=u.id)))
 			RETURNING id`, pageID, userID, hash, allowSubmitAndPublish).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			if allowSubmitAndPublish {
@@ -84,7 +84,7 @@ func checkAgent(ctx context.Context, q queryer, token []byte) error {
 }
 
 type AgentDraftScope struct {
-	Page       Page // Only ID, kind and slug are populated.
+	Page       Page // Only identity, kind and routing fields are populated.
 	OwnerID    string
 	ExpiresAt  *time.Time
 	CanApprove bool
@@ -95,9 +95,11 @@ type AgentDraftScope struct {
 func (s *Store) AgentScope(ctx context.Context, token []byte) (AgentDraftScope, error) {
 	var scope AgentDraftScope
 	var allowSubmit bool
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, c.user_id, c.expires_at, c.allow_submit,
-		c.allow_approve AND p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins WHERE page_id=p.id AND user_id=u.id)`+agentScope, token).
-		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.OwnerID, &scope.ExpiresAt, &allowSubmit, &scope.CanApprove)
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.kind, p.slug, COALESCE(p.community_id::text, ''), `+communitySlugColumn+`,
+		c.user_id, c.expires_at, c.allow_submit,
+		c.allow_approve AND p.kind='shared' AND EXISTS (SELECT 1 FROM page_admins a WHERE `+adminOfPage+` AND a.user_id=u.id)`+agentScope, token).
+		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.Page.CommunityID, &scope.Page.CommunitySlug,
+			&scope.OwnerID, &scope.ExpiresAt, &allowSubmit, &scope.CanApprove)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentDraftScope{}, ErrForbidden
 	}

@@ -101,7 +101,7 @@ func (s *Server) listMembers(ctx context.Context, page store.Page, limit, offset
 	if !page.IsCommunity() {
 		return nil, false, store.ErrNotFound
 	}
-	members, err := s.source.CommunityMembers(ctx, page.ID, limit+1, offset)
+	members, err := s.source.CommunityMembers(ctx, page.RootID(), limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}

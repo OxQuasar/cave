@@ -167,7 +167,10 @@ func scanPagePost(row scanner, post *PagePost, more ...any) error {
 
 func (s *Store) HidePagePost(ctx context.Context, pageID, key, postID, userID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		p, err := scanPage(tx.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.id=$1`+pagePin, pageID))
+		if err := lockPageAuthority(ctx, tx, pageID, pagePin); err != nil {
+			return err
+		}
+		p, err := scanPage(tx.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.id=$1`, pageID))
 		if err != nil {
 			return err
 		}
@@ -177,8 +180,8 @@ func (s *Store) HidePagePost(ctx context.Context, pageID, key, postID, userID st
 		result, err := tx.ExecContext(ctx, `UPDATE page_posts post SET hidden=true
 			WHERE id=$1 AND page_id=$2 AND board=$3 AND NOT hidden AND EXISTS (
 			SELECT 1 FROM users u WHERE u.id=$4 AND u.approved AND NOT u.suspended AND
-			($4=post.author_id OR $4=NULLIF($5,'')::uuid OR EXISTS(SELECT 1 FROM page_admins a WHERE a.page_id=$2 AND a.user_id=$4)))`,
-			postID, p.ID, key, userID, p.OwnerID)
+			($4=post.author_id OR $4=NULLIF($5,'')::uuid OR EXISTS(SELECT 1 FROM page_admins a WHERE a.page_id=$6 AND a.user_id=$4)))`,
+			postID, p.ID, key, userID, p.OwnerID, p.RootID())
 		return changed(result, err, ErrNotFound)
 	})
 }
