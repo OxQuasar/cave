@@ -184,9 +184,42 @@ func submitDraft(ctx context.Context, tx *sql.Tx, page Page, d Draft, reusePendi
 		WHERE (proposals.base_id, proposals.candidate_id) IS DISTINCT FROM (excluded.base_id, excluded.candidate_id)
 		RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
 	if reusePending && errors.Is(err, ErrNotFound) {
-		p, err = scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals
-			WHERE page_id=$1 AND author_id=$2 AND base_id=$3 AND candidate_id=$4 AND status='pending'`, d.PageID, d.UserID, d.BaseID, d.HeadID))
+		p, err = pendingDraftProposal(ctx, tx, d)
 	}
+	if errors.Is(err, ErrNotFound) {
+		return Proposal{}, ErrConflict
+	}
+	return p, err
+}
+
+func pendingDraftProposal(ctx context.Context, tx *sql.Tx, d Draft) (Proposal, error) {
+	return scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals
+		WHERE page_id=$1 AND author_id=$2 AND base_id=$3 AND candidate_id=$4 AND status='pending'`, d.PageID, d.UserID, d.BaseID, d.HeadID))
+}
+
+// submitFirstPublication requires an unpublished page locked with pagePublish
+// and the exact locked draft. Never use the ordinary replacement upsert here.
+func submitFirstPublication(ctx context.Context, tx *sql.Tx, page Page, d Draft) (Proposal, error) {
+	if err := checkSubmission(page, d); err != nil {
+		return Proposal{}, err
+	}
+	// UI removal does not erase a review decision. Check blockers before replay.
+	var blocked bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM proposals WHERE page_id=$1 AND (
+		(status='pending' AND (author_id, base_id, candidate_id) <> ($2::uuid, $3::uuid, $4::uuid)) OR
+		(status='rejected' AND author_id=$2 AND candidate_id=$4)))`, d.PageID, d.UserID, d.BaseID, d.HeadID).Scan(&blocked); err != nil {
+		return Proposal{}, err
+	}
+	if blocked {
+		return Proposal{}, ErrFirstPublicationConflict
+	}
+	if p, err := pendingDraftProposal(ctx, tx, d); !errors.Is(err, ErrNotFound) {
+		return p, err
+	}
+	p, err := scanProposal(tx.QueryRowContext(ctx, `INSERT INTO proposals (page_id, author_id, base_id, candidate_id)
+		SELECT candidate.page_id, candidate.author_id, base.id, candidate.id`+submissionCandidate+`
+		ON CONFLICT (page_id, author_id) WHERE status='pending' DO NOTHING
+		RETURNING `+proposalColumns, d.PageID, d.UserID, d.BaseID, d.HeadID))
 	if errors.Is(err, ErrNotFound) {
 		return Proposal{}, ErrConflict
 	}

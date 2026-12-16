@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	ErrAgentApproval   = errors.New("this pairing cannot approve this proposal")
-	ErrAgentSubmission = errors.New("this pairing cannot submit proposals")
+	ErrAgentApproval            = errors.New("this pairing cannot approve this proposal")
+	ErrAgentSubmission          = errors.New("this pairing cannot submit proposals")
+	ErrFirstPublicationConflict = errors.New("first-publication precondition is not met")
 )
 
 // AgentSaveDraft checkpoints the exact head, without submitting or publishing.
@@ -54,18 +55,29 @@ func (s *Store) AgentPrepareSubmission(ctx context.Context, token []byte, target
 }
 
 // AgentSubmitDraft submits the exact current draft without advancing the live page.
-func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, target AgentTarget, revisionID string) (Proposal, error) {
+func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, target AgentTarget, revisionID string, firstPublication bool) (Proposal, error) {
 	return transact(ctx, s.db, func(tx *sql.Tx) (Proposal, error) {
-		p, g, err := lockAgentAction(ctx, tx, token, target, pagePin, true)
+		lock := pagePin
+		if firstPublication {
+			// Serialize the page-wide precondition with submissions and decisions.
+			lock = pagePublish
+		}
+		p, g, err := lockAgentAction(ctx, tx, token, target, lock, true)
 		if errors.Is(err, ErrAgentApproval) || (err == nil && !g.allowSubmit) {
 			return Proposal{}, ErrAgentSubmission
 		}
 		if err != nil {
 			return Proposal{}, err
 		}
+		if firstPublication && !p.IsUnpublished() {
+			return Proposal{}, ErrFirstPublicationConflict
+		}
 		d, err := agentActionDraft(ctx, tx, p.ID, g.userID, revisionID)
 		if err != nil {
 			return Proposal{}, err
+		}
+		if firstPublication {
+			return submitFirstPublication(ctx, tx, p, d)
 		}
 		return submitDraft(ctx, tx, p, d, true)
 	})

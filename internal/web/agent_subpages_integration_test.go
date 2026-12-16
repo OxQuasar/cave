@@ -452,7 +452,8 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 		if allowed {
 			flag = true
 		}
-		if s["can_submit_proposals"] != flag || s["can_approve_own_proposals"] != flag || s["can_create_subpages"] != false {
+		if s["can_submit_proposals"] != flag || s["can_approve_own_proposals"] != flag ||
+			s["can_submit_first_publication"] != flag || s["can_create_subpages"] != false {
 			t.Fatalf("unexpected hidden target capabilities: %v", s)
 		}
 	}
@@ -470,6 +471,11 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	get(reviewPath(auto.ID), founder, 404)
 
 	const submitPath, approvePath = "/api/agent/submit", "/api/agent/approve"
+	const firstPublication = "first_publication"
+	guardedSubmit := func(bearer, pageID, head string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return call("POST", submitPath, "", bearer, map[string]string{"page_id": pageID, "revision_id": head, "precondition": firstPublication}, want)
+	}
 	submitAgent := func(bearer, pageID, head string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		return call("POST", submitPath, "", bearer, map[string]string{"page_id": pageID, "revision_id": head}, want)
@@ -479,18 +485,46 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 		return call("POST", approvePath, "", bearer, map[string]string{"page_id": pageID, "proposal_id": id, "candidate_id": candidate}, want)
 	}
 	call("POST", submitPath, "", publisher, map[string]any{"page_id": nil, "revision_id": autoHead}, 400)
-	call("POST", submitPath+"?page_id="+auto.ID, "", publisher, map[string]string{"revision_id": autoHead}, 400)
+	call("POST", submitPath+"?page_id="+auto.ID, "", publisher, map[string]string{"revision_id": autoHead, "precondition": firstPublication}, 400)
+	for _, precondition := range []any{nil, false, "typo"} {
+		call("POST", submitPath, "", publisher, map[string]any{"page_id": auto.ID, "revision_id": autoHead, "precondition": precondition}, 400)
+	}
+	for _, path := range []string{"/api/agent/save", "/api/agent/prepare-submission"} {
+		call("POST", path, "", publisher, map[string]string{"page_id": auto.ID, "revision_id": autoHead, "precondition": firstPublication}, 400)
+	}
 	for _, wrong := range []string{root.ID, parent.ID, child.ID} { // Sibling and ancestors are in scope but have different drafts.
 		submitAgent(publisher, wrong, autoHead, 409)
 	}
-	submitAgent(publisher, auto.ID, candidateID, 409)
-	submitAgent(otherPublisher, auto.ID, autoHead, 403)
-	pendingAuto := read(submitAgent(publisher, auto.ID, autoHead, 200))
+	guardedSubmit(publisher, auto.ID, candidateID, 409)
+	guardedSubmit(otherPublisher, auto.ID, autoHead, 403)
+	pendingAuto := read(guardedSubmit(publisher, auto.ID, autoHead, 200))
 	autoProposal := pendingAuto["proposal_id"].(string)
 	autoReview := reviewPath(auto.ID) + "/" + autoProposal
 	if pendingAuto["status"] != "pending" || pendingAuto["candidate_id"] != autoHead || pendingAuto["proposal_url"] != origin+autoReview {
 		t.Fatalf("unexpected first submit response: %v", pendingAuto)
 	}
+	readProposal := func(id string) store.Proposal {
+		t.Helper()
+		p, err := st.ReviewProposalForViewer(ctx, auto.ID, id, ownerID)
+		must(err)
+		return p
+	}
+	original := readProposal(autoProposal)
+	if replay := read(guardedSubmit(publisher, auto.ID, autoHead, 200)); !maps.Equal(replay, pendingAuto) || readProposal(autoProposal) != original {
+		t.Fatalf("guarded replay changed the pending receipt or proposal: %v", replay)
+	}
+	// Fixture-only row: Cave only lets the hidden owner submit. The page-wide
+	// guard must still refuse an unrelated pending row before exact reuse.
+	var unrelated string
+	must(db.QueryRowContext(ctx, `INSERT INTO proposals (page_id,author_id,base_id,candidate_id)
+		VALUES ($1,$2,$3,$4) RETURNING id`, auto.ID, founderID, auto.LiveID, autoHead).Scan(&unrelated))
+	unrelatedBefore := readProposal(unrelated)
+	guardedSubmit(publisher, auto.ID, autoHead, 409)
+	if readProposal(unrelated) != unrelatedBefore || readProposal(autoProposal) != original {
+		t.Fatal("guarded conflict mutated a pending proposal")
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM proposals WHERE id=$1`, unrelated)
+	must(err)
 	public(auto, "", 404)
 	get(autoPath, "", 404)
 	get(autoReview, "", 404)
@@ -515,7 +549,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 		return proposal
 	}
 	rootProposal, foreignProposal := makeProposal(root), makeProposal(foreignOwned)
-	submitAgent(publisher, foreignOwned.ID, foreignProposal.CandidateID, 403)
+	guardedSubmit(publisher, foreignOwned.ID, foreignProposal.CandidateID, 403)
 	approveAgent(publisher, foreignOwned.ID, foreignProposal.ID, foreignProposal.CandidateID, 403)
 	approveAgent(publisher, auto.ID, rootProposal.ID, rootProposal.CandidateID, 403)
 	approveAgent(publisher, auto.ID, proposalID, candidateID, 403) // Real proposal ID from a sibling.
@@ -525,44 +559,96 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	approveAgent(otherPublisher, auto.ID, autoProposal, autoHead, 403)
 	call("POST", approvePath, "", publisher, map[string]any{"page_id": true, "proposal_id": autoProposal, "candidate_id": autoHead}, 400)
 	rootExact, _ := pair(pagePath(root), owner, url.Values{"allow_submit_and_publish": {"yes"}})
-	submitAgent(rootExact, auto.ID, autoHead, 403)
+	guardedSubmit(rootExact, auto.ID, autoHead, 403)
 	approveAgent(rootExact, auto.ID, autoProposal, autoHead, 403)
 
 	autoWorking, err := st.GetDraft(ctx, auto.ID, ownerID)
 	must(err)
 	autoNext, err := st.CommitAIEdit(ctx, autoWorking, map[string]string{"index.html": "<h1>Replacement automated candidate</h1>"}, true)
 	must(err)
-	submitAgent(publisher, auto.ID, autoHead, 409) // No longer the draft head.
+	guardedSubmit(publisher, auto.ID, autoHead, 409) // No longer the draft head.
+	guardedSubmit(publisher, auto.ID, autoNext.ID, 409)
+	if readProposal(autoProposal) != original {
+		t.Fatal("guarded submit replaced a different candidate")
+	}
 	if replaced := read(submitAgent(publisher, auto.ID, autoNext.ID, 200)); replaced["proposal_id"] != autoProposal || replaced["candidate_id"] != autoNext.ID {
-		t.Fatalf("replacement moved off the exact proposal: %v", replaced)
+		t.Fatalf("ordinary replacement moved off the exact proposal: %v", replaced)
 	}
 	approveAgent(publisher, auto.ID, autoProposal, autoHead, 409)    // Previous reviewed candidate.
 	approveAgent(publisher, auto.ID, autoProposal, candidateID, 409) // Different page's revision.
+	must(st.Decide(ctx, auto.ID, autoProposal, founderID, autoNext.ID, false))
+	guardedSubmit(publisher, auto.ID, autoNext.ID, 409)
+	must(st.RemoveProposal(ctx, auto.ID, autoProposal, founderID))
+	guardedSubmit(publisher, auto.ID, autoNext.ID, 409)
+	var rowCount int
+	var rejectedAndRemoved bool
+	must(db.QueryRowContext(ctx, `SELECT count(*), bool_and(id=$2 AND candidate_id=$3 AND status='rejected' AND removed_at IS NOT NULL)
+		FROM proposals WHERE page_id=$1`, auto.ID, autoProposal, autoNext.ID).Scan(&rowCount, &rejectedAndRemoved))
+	if rowCount != 1 || !rejectedAndRemoved {
+		t.Fatal("guarded submit reopened or changed a removed rejection")
+	}
+
 	autoWorking.HeadID = autoNext.ID
+	const readyBody = "<h1>Reviewed candidate after rejection</h1>"
+	autoReady, err := st.CommitAIEdit(ctx, autoWorking, map[string]string{"index.html": readyBody}, true)
+	must(err)
+	autoWorking.HeadID = autoReady.ID
+	// A signed-in submission of the exact same draft can race the guard.
+	// Either may insert; the guarded operation must return the one receipt.
+	type submitResult struct {
+		p   store.Proposal
+		err error
+	}
+	ordinary := make(chan submitResult, 1)
+	go func(d store.Draft) {
+		p, err := st.Submit(ctx, d)
+		ordinary <- submitResult{p, err}
+	}(autoWorking)
+	ready := read(guardedSubmit(publisher, auto.ID, autoReady.ID, 200))
+	autoProposal = ready["proposal_id"].(string)
+	autoReview = reviewPath(auto.ID) + "/" + autoProposal
+	if manual := <-ordinary; !(manual.err == nil && manual.p.ID == autoProposal) && !errors.Is(manual.err, store.ErrConflict) {
+		t.Fatalf("racing exact submission returned a different proposal: %+v", manual)
+	}
+	if proposals, err := st.ProposalsForViewer(ctx, auto.ID, ownerID); err != nil || len(proposals) != 1 || proposals[0].ID != autoProposal || proposals[0].CandidateID != autoReady.ID {
+		t.Fatalf("racing submits did not leave one exact pending receipt: %+v, %v", proposals, err)
+	}
 	autoPrivate, err := st.CommitAIEdit(ctx, autoWorking, map[string]string{"index.html": "<h1>Still a private working draft</h1>"}, false)
 	must(err)
 
 	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, false))
 	assertPublishFlags(publisher, false)
 	call("POST", autoPath+"/agent/pair", owner, "", publishForm, 403)
-	submitAgent(publisher, auto.ID, autoPrivate.ID, 403)
-	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 403)
+	guardedSubmit(publisher, auto.ID, autoPrivate.ID, 403)
+	approveAgent(publisher, auto.ID, autoProposal, autoReady.ID, 403)
 	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, true))
 	assertPublishFlags(publisher, true)
 	call("POST", pagePath(root)+"/agent/disconnect/"+publishGrant, owner, "", nil, 303)
 	call("GET", autoStatus, "", publisher, nil, 401)
-	submitAgent(publisher, auto.ID, autoPrivate.ID, 401)
-	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 401)
+	guardedSubmit(publisher, auto.ID, autoPrivate.ID, 401)
+	approveAgent(publisher, auto.ID, autoProposal, autoReady.ID, 401)
 	public(auto, "", 404)
 
 	publisher, _ = pair(autoPath, owner, publishForm) // The owner's hidden page still anchors the grant at the root.
-	approveAgent(publisher, auto.ID, autoProposal, autoNext.ID, 200)
+	guardConflict := make(chan error, 1)
+	go func() {
+		_, err := st.AgentSubmitDraft(ctx, agentCredentialHash(publisher), store.AgentTarget{PageID: auto.ID}, autoPrivate.ID, true)
+		guardConflict <- err
+	}()
+	approveAgent(publisher, auto.ID, autoProposal, autoReady.ID, 200)
+	if err := <-guardConflict; !errors.Is(err, store.ErrFirstPublicationConflict) {
+		t.Fatalf("guard racing approval must see the unrelated pending proposal or the now-public page, got %v", err)
+	}
+	guardedSubmit(publisher, auto.ID, autoPrivate.ID, 409)
+	if s := read(call("GET", autoStatus, "", publisher, nil, 200)); s["can_submit_first_publication"] != nil || s["can_submit_proposals"] != true {
+		t.Fatalf("public target should advertise ordinary submission only: %v", s)
+	}
 	autoPublished, err := st.GetPage(ctx, auto.ID)
 	must(err)
-	if autoPublished.IsUnpublished() || autoPublished.Slug != auto.Slug || autoPublished.PublicRevisionID() != autoNext.ID {
+	if autoPublished.IsUnpublished() || autoPublished.Slug != auto.Slug || autoPublished.PublicRevisionID() != autoReady.ID {
 		t.Fatalf("first approval did not promote the exact child and proposal candidate: %+v", autoPublished)
 	}
-	if html := public(auto, "", 200); !strings.Contains(html, "Replacement automated candidate") || strings.Contains(html, "Still a private working draft") {
+	if html := public(auto, "", 200); !strings.Contains(html, readyBody) || strings.Contains(html, "Still a private working draft") {
 		t.Fatal("public preview did not serve only the approved candidate")
 	}
 	public(auto, autoPrivate.ID+"/", 404)

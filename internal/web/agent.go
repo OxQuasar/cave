@@ -64,6 +64,8 @@ func (a *app) agentError(w http.ResponseWriter, err error) {
 		http.Error(w, "This pairing cannot submit proposals directly. Use the signed-in confirmation in Cave.", http.StatusForbidden)
 	case errors.Is(err, store.ErrProposalChanged):
 		http.Error(w, "The proposal changed. Review its current candidate before approving.", http.StatusConflict)
+	case errors.Is(err, store.ErrFirstPublicationConflict):
+		http.Error(w, "First-publication precondition not met. Check the page and its proposals before proceeding.", http.StatusConflict)
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, "Version conflict. Check the page’s draft for newer edits or restart it if the live page changed.", http.StatusConflict)
 	default:
@@ -261,6 +263,9 @@ func (a *app) agentStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if scope.CanSubmit {
 		status["can_submit_proposals"] = true
+		if scope.Page.IsUnpublished() {
+			status["can_submit_first_publication"] = true
+		}
 	}
 	agentJSON(w, status)
 }

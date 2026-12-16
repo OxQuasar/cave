@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -16,10 +17,19 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		agentTargetInput
-		RevisionID string `json:"revision_id"`
+		RevisionID   string          `json:"revision_id"`
+		Precondition json.RawMessage `json:"precondition"`
 	}
 	if !agentInput(w, r, 1024, &in) {
 		return
+	}
+	firstPublication := in.Precondition != nil
+	if firstPublication {
+		var value string
+		if r.Pattern != "POST /api/agent/submit" || json.Unmarshal(in.Precondition, &value) != nil || value != "first_publication" {
+			http.Error(w, `Only submit accepts the precondition "first_publication"`, http.StatusBadRequest)
+			return
+		}
 	}
 	if !revisionID(in.RevisionID) {
 		http.Error(w, "Expected a revision UUID", http.StatusBadRequest)
@@ -46,7 +56,7 @@ func (a *app) agentDraftAction(w http.ResponseWriter, r *http.Request) {
 		q := url.Values{"base_id": {d.BaseID}, "head_id": {d.HeadID}, "owner_id": {d.UserID}}
 		agentJSON(w, map[string]string{"status": "confirmation_required", "confirmation_url": a.origin + submissionPath(d.PageID) + "?" + q.Encode()})
 	case "POST /api/agent/submit":
-		p, err := a.store.AgentSubmitDraft(r.Context(), hash, target, in.RevisionID)
+		p, err := a.store.AgentSubmitDraft(r.Context(), hash, target, in.RevisionID, firstPublication)
 		if err != nil {
 			a.agentError(w, err)
 			return
