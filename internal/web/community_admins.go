@@ -15,7 +15,7 @@ func (a *app) changeCommunityAdmin(w http.ResponseWriter, r *http.Request, u sto
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	path := sharedPath(p.Slug)
+	path := pagePath(p)
 	target := r.PathValue("userID")
 	lang := requestLanguage(r)
 	if !revisionID(target) || !readForm(w, r) || len(r.PostForm["action"]) != 1 {

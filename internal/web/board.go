@@ -40,7 +40,7 @@ type boardView struct {
 	Deletion            *store.Deletion // The community's deletion in voting or open, if any.
 }
 
-type communityLink struct{ Title, Path, About string }
+type communityLink struct{ Title, Path, About, LegacyPaths string }
 
 func (v boardView) Frame(lang language) pageFrame {
 	if v.Editing {
@@ -50,7 +50,7 @@ func (v boardView) Frame(lang language) pageFrame {
 }
 
 func (v boardView) DraftPath() string     { return draftPath(v.Page, "") }
-func (v boardView) CommunityPath() string { return sharedPath(v.Page.RootSlug()) }
+func (v boardView) CommunityPath() string { return sharedPath(v.Page.RootURLSlug()) }
 
 func (v boardView) ReviewQuery() string {
 	q := url.Values{"from": {"board"}}
@@ -120,7 +120,7 @@ func (a *app) createCommunity(w http.ResponseWriter, r *http.Request, u store.Us
 	case err != nil:
 		a.fail(w, r, u, err, newCommunityPath)
 	default:
-		http.Redirect(w, r, sharedPath(p.Slug), http.StatusSeeOther)
+		http.Redirect(w, r, pagePath(p), http.StatusSeeOther)
 	}
 }
 
@@ -139,11 +139,7 @@ func (a *app) sharedPage(r *http.Request) (store.Page, error) {
 	if key := r.PathValue("subpage"); key != "" {
 		return a.store.CommunitySubpage(r.Context(), slug, key)
 	}
-	p, err := a.store.GetPageBySlug(r.Context(), slug)
-	if err == nil && (!p.IsCommunity() || p.IsSubpage()) {
-		return store.Page{}, store.ErrNotFound
-	}
-	return p, err
+	return a.store.CommunityRoot(r.Context(), slug)
 }
 
 func (a *app) sharedParticipant(r *http.Request, u store.User) (store.Page, error) {
@@ -180,7 +176,15 @@ func (a *app) board(w http.ResponseWriter, r *http.Request, u store.User) {
 			return
 		}
 	}
-	v := boardView{Page: p, Path: pagePath(p), OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
+	path := pagePath(p)
+	if !p.IsUnpublished() && r.URL.EscapedPath() != path {
+		if r.URL.RawQuery != "" {
+			path += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, path, http.StatusPermanentRedirect)
+		return
+	}
+	v := boardView{Page: p, Path: path, OpenPanel: r.URL.Query().Get("panel"), PublishedOnly: r.URL.Query().Get("view") == "published"}
 	if err := a.loadSubpageNavigation(r.Context(), &v); err != nil {
 		a.fail(w, r, u, err, "/directory")
 		return
@@ -306,7 +310,7 @@ func (a *app) saveCommunityAbout(w http.ResponseWriter, r *http.Request, u store
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	path := sharedPath(p.Slug)
+	path := pagePath(p)
 	back := path + "?panel=admin"
 	lang := requestLanguage(r)
 	if !readForm(w, r) || len(r.PostForm["about"]) != 1 {

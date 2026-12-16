@@ -337,17 +337,23 @@ func (s *Store) ReviewProposalForViewer(ctx context.Context, pageID, proposalID,
 // Decide binds the review decision to the candidate the admin actually saw.
 func (s *Store) Decide(ctx context.Context, pageID, proposalID, reviewerID, expectedCandidateID string, approve bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := reviewerPage(ctx, tx, pageID, reviewerID, pagePublish); err != nil {
+		if approve {
+			if err := lockCommunityNames(ctx, tx); err != nil {
+				return err
+			}
+		}
+		page, err := reviewerPage(ctx, tx, pageID, reviewerID, pagePublish)
+		if err != nil {
 			return err
 		}
-		return decideProposal(ctx, tx, pageID, proposalID, expectedCandidateID, "", approve)
+		return decideProposal(ctx, tx, page, proposalID, expectedCandidateID, "", approve)
 	})
 }
 
 // The caller must hold the page's review lock. An agent supplies its owner's ID
 // as requiredAuthor; ordinary human review is not restricted by authorship.
-func decideProposal(ctx context.Context, tx *sql.Tx, pageID, proposalID, expectedCandidateID, requiredAuthor string, approve bool) error {
-	p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, pageID, proposalID))
+func decideProposal(ctx context.Context, tx *sql.Tx, page Page, proposalID, expectedCandidateID, requiredAuthor string, approve bool) error {
+	p, err := scanProposal(tx.QueryRowContext(ctx, `SELECT `+proposalColumns+` FROM proposals WHERE page_id = $1 AND id = $2 FOR UPDATE`, page.ID, proposalID))
 	if err != nil {
 		return err
 	}
@@ -362,12 +368,17 @@ func decideProposal(ctx context.Context, tx *sql.Tx, pageID, proposalID, expecte
 	}
 	status := "rejected"
 	if approve {
-		if err := publish(ctx, tx, pageID, p.BaseID, p.CandidateID); err != nil {
+		if err := publish(ctx, tx, page.ID, p.BaseID, p.CandidateID); err != nil {
 			return err
+		}
+		if page.IsUnpublished() {
+			if _, err := assignPublicSlug(ctx, tx, page); err != nil {
+				return err
+			}
 		}
 		status = "approved"
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, pageID, proposalID, status)
+	result, err := tx.ExecContext(ctx, `UPDATE proposals SET status = $3 WHERE page_id = $1 AND id = $2 AND status = 'pending'`, page.ID, proposalID, status)
 	return changed(result, err, ErrConflict)
 }
 

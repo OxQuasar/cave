@@ -19,7 +19,8 @@ const communitySlugColumn = `COALESCE((SELECT root.slug FROM pages root WHERE ro
 // them as public; trusted code uses the common shared-page editing model.
 const communityPageKind = `p.kind IN ('shared','unpublished')`
 const pageColumns = `p.id::text, p.slug, p.title, CASE WHEN p.kind='unpublished' THEN 'shared' ELSE p.kind END, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join,
-	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), COALESCE(p.unpublished_owner_id::text, ''), ` + communitySlugColumn
+	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), COALESCE(p.unpublished_owner_id::text, ''), ` + communitySlugColumn + `,
+	COALESCE(p.public_slug, ''), COALESCE((SELECT root.public_slug FROM pages root WHERE root.id=p.community_id), '')`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -29,7 +30,7 @@ func scanPage(row scanner) (Page, error) {
 
 func (p *Page) columns() []any {
 	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin,
-		&p.ParentID, &p.CommunityID, &p.UnpublishedOwnerID, &p.CommunitySlug}
+		&p.ParentID, &p.CommunityID, &p.UnpublishedOwnerID, &p.CommunitySlug, &p.PublicSlug, &p.CommunityPublicSlug}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {
@@ -38,6 +39,11 @@ func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {
 
 func (s *Store) GetPageBySlug(ctx context.Context, slug string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p WHERE p.slug = $1`, slug))
+}
+
+func (s *Store) CommunityRoot(ctx context.Context, slug string) (Page, error) {
+	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p
+		WHERE p.kind='shared' AND p.parent_id IS NULL AND (p.slug=$1 OR p.public_slug=$1)`, slug))
 }
 
 func (s *Store) SharedPages(ctx context.Context) ([]Page, error) {
@@ -182,8 +188,8 @@ func freeSlug(ctx context.Context, tx *sql.Tx, name string) (string, error) {
 	}
 	for range 5 {
 		if slug != "" {
-			var used bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pages WHERE slug = $1)`, slug).Scan(&used); err != nil {
+			used, err := slugUsed(ctx, tx, slug)
+			if err != nil {
 				return "", err
 			}
 			if !used {

@@ -9,6 +9,23 @@ import (
 // Slugs must satisfy the preview origin's /live/{slug}/ pattern.
 var previewSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
+func TestTitleSlug(t *testing.T) {
+	for title, want := range map[string]string{
+		"I Ching · 周易":                 "i-ching",
+		"易傳序 · Preface to the Changes": "preface-to-the-changes",
+		"Zhuangzi · Inner Chapters":    "zhuangzi-inner-chapters",
+		"Café & Books":                 "cafe-books",
+		"圖書一／附錄":                       "圖書一-附錄",
+		"कठोपनिषद्":                    "कठोपनिषद्",
+		"…":                            "page",
+		"\uFF9E":                       "page",
+	} {
+		if got := titleSlug(title); got != want {
+			t.Errorf("titleSlug(%q) = %q, want %q", title, got, want)
+		}
+	}
+}
+
 func TestCommunitySlug(t *testing.T) {
 	for name, want := range map[string]string{
 		"Hacker House":      "hacker-house",

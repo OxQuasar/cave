@@ -22,7 +22,7 @@ func (a *app) saveCommunityOpenJoin(w http.ResponseWriter, r *http.Request, u st
 			q.Set("thread", thread)
 		}
 	}
-	path := sharedPath(p.Slug)
+	path := pagePath(p)
 	back := path + "?" + q.Encode()
 	if !readForm(w, r) {
 		a.invalidCommunityMembership(w, r, u, back)
@@ -53,7 +53,7 @@ func (a *app) communityInviteForm(w http.ResponseWriter, r *http.Request, u stor
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	path := sharedPath(p.Slug)
+	path := pagePath(p)
 	lang := requestLanguage(r)
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q != "" && !validText(q, 64) {
@@ -75,7 +75,7 @@ func (a *app) inviteCommunityMember(w http.ResponseWriter, r *http.Request, u st
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	back := sharedPath(p.Slug) + "/invite"
+	back := pagePath(p) + "/invite"
 	lang := requestLanguage(r)
 	if !readForm(w, r) || len(r.PostForm["user_id"]) != 1 || !revisionID(r.PostForm.Get("user_id")) {
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Choose a member to invite.", "请选择要邀请的成员。"), back)

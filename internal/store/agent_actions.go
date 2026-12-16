@@ -85,11 +85,14 @@ func (s *Store) AgentSubmitDraft(ctx context.Context, token []byte, target Agent
 
 func (s *Store) AgentApproveProposal(ctx context.Context, token []byte, target AgentTarget, proposalID, candidateID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := lockCommunityNames(ctx, tx); err != nil {
+			return err
+		}
 		p, g, err := lockAgentAction(ctx, tx, token, target, pagePublish, true)
 		if err != nil {
 			return err
 		}
-		return approvalError(decideProposal(ctx, tx, p.ID, proposalID, candidateID, g.userID, true))
+		return approvalError(decideProposal(ctx, tx, p, proposalID, candidateID, g.userID, true))
 	})
 }
 

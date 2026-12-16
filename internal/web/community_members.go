@@ -37,14 +37,14 @@ func (a *app) communityMembers(w http.ResponseWriter, r *http.Request, u store.U
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	path := sharedPath(p.Slug)
+	path := pagePath(p)
 	offset := profileOffset(r)
 	members, err := a.store.CommunityMembers(r.Context(), p.ID, usersPerPage+1, offset)
 	if err != nil {
 		a.fail(w, r, u, err, path)
 		return
 	}
-	next := communityLoginPrefix + p.Slug
+	next := communityLoginPrefix + p.URLSlug()
 	v := communityMembersView{Page: p, Path: path, Members: members[:min(len(members), usersPerPage)], Offset: offset}
 	v.Prev, v.Next = profilePage(path+"/members", offset, len(members) > usersPerPage)
 	switch {
@@ -77,7 +77,7 @@ func (a *app) communityJoin(w http.ResponseWriter, r *http.Request, u store.User
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	http.Redirect(w, r, sharedPath(p.Slug)+"/members"+membershipAnchor, http.StatusSeeOther)
+	http.Redirect(w, r, pagePath(p)+"/members"+membershipAnchor, http.StatusSeeOther)
 }
 
 func (a *app) changeCommunityMembership(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -86,7 +86,7 @@ func (a *app) changeCommunityMembership(w http.ResponseWriter, r *http.Request, 
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	back := sharedPath(p.Slug) + "/members"
+	back := pagePath(p) + "/members"
 	if !readForm(w, r) || len(r.PostForm["action"]) != 1 {
 		a.invalidCommunityMembership(w, r, u, back)
 		return

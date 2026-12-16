@@ -12,7 +12,8 @@ import (
 func (s *Store) CommunitySubpage(ctx context.Context, rootSlug, pageSlug string) (Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx, `SELECT `+pageColumns+` FROM pages p
 		JOIN pages root ON root.id=p.community_id AND root.kind='shared'
-		WHERE root.slug=$1 AND p.slug=$2 AND `+communityPageKind, rootSlug, pageSlug))
+		WHERE (root.slug=$1 OR root.public_slug=$1) AND (p.slug=$2 OR (p.kind='shared' AND p.public_slug=$2))
+		AND `+communityPageKind, rootSlug, pageSlug))
 }
 
 func (s *Store) ChildPages(ctx context.Context, parentID string) ([]Page, error) {
@@ -187,6 +188,12 @@ func createSubpage(ctx context.Context, tx *sql.Tx, parent Page, name, unpublish
 	}
 	if err != nil {
 		return Page{}, err
+	}
+	if unpublishedOwnerID == "" {
+		page, err = assignPublicSlug(ctx, tx, page)
+		if err != nil {
+			return Page{}, err
+		}
 	}
 	return page, seedRevision(ctx, tx, page.ID, page.LiveID, files)
 }

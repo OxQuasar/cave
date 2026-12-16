@@ -38,7 +38,7 @@ func (a *app) proposeDeletion(w http.ResponseWriter, r *http.Request, u store.Us
 		a.fail(w, r, u, err, "/directory")
 		return
 	}
-	back := sharedPath(p.Slug) + "?panel=admin"
+	back := pagePath(p) + "?panel=admin"
 	if !readForm(w, r) || r.PostForm.Get("confirm") != "on" {
 		a.problem(w, r, http.StatusBadRequest, u, lang.T("Confirm that you understand how deletion works.", "请确认你已了解删除流程。"), back)
 		return

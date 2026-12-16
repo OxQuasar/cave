@@ -48,7 +48,7 @@ type Notification struct {
 }
 
 // $1 is the viewer's user ID, or "" for a signed-out visitor.
-const deletionSelect = `SELECT d.id::text, d.page_id::text, p.slug, p.title, d.status, pu.id::text, pu.alias, d.closes_at,
+const deletionSelect = `SELECT d.id::text, d.page_id::text, coalesce(p.public_slug, p.slug), p.title, d.status, pu.id::text, pu.alias, d.closes_at,
 	(SELECT count(*) FROM deletion_agreements g JOIN page_admins a ON a.page_id = d.page_id AND a.user_id = g.user_id WHERE g.deletion_id = d.id),
 	(SELECT count(*) FROM page_admins a WHERE a.page_id = d.page_id),
 	(SELECT count(*) FROM deletion_volunteers x WHERE x.deletion_id = d.id),
@@ -302,7 +302,7 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 		), displayed AS (SELECT id FROM recent UNION SELECT id FROM pending)
 		SELECT n.id, n.kind, coalesce(n.actor_id::text, ''), coalesce(ac.alias, ''), coalesce(n.response, ''),
 			n.created_at, n.id > u.notifications_seen, coalesce(n.deletion_id::text, ''),
-			coalesce(p.slug, ''), coalesce(p.title, ''), coalesce(p.kind, '')
+			coalesce(p.slug, ''), coalesce(p.public_slug, ''), coalesce(p.title, ''), coalesce(p.kind, '')
 		FROM displayed d JOIN notifications n ON n.id = d.id JOIN users u ON u.id = $1 AND u.approved
 		LEFT JOIN users ac ON ac.id = n.actor_id LEFT JOIN pages p ON p.id = n.community_id
 		ORDER BY (n.id IN (SELECT id FROM pending)) DESC, n.id DESC`, userID)
@@ -312,7 +312,7 @@ func (s *Store) ReadNotifications(ctx context.Context, userID string) ([]Notific
 		found, err := collect(rows, func(sc scanner) (row, error) {
 			var r row
 			err := sc.Scan(&r.n.ID, &r.n.Kind, &r.n.Actor.ID, &r.n.Actor.Alias, &r.n.Response, &r.n.CreatedAt, &r.n.Unread,
-				&r.deletionID, &r.n.Community.Slug, &r.n.Community.Title, &r.n.Community.Kind)
+				&r.deletionID, &r.n.Community.Slug, &r.n.Community.PublicSlug, &r.n.Community.Title, &r.n.Community.Kind)
 			r.n.CreatedAt = r.n.CreatedAt.UTC()
 			return r, err
 		})

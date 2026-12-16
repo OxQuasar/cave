@@ -39,8 +39,10 @@ type Page struct {
 	ID, Slug, Title, Kind, OwnerID, LiveID, About, CreatorID, PublishedID string
 	// Only subpages have a parent and a separate community root.
 	ParentID, CommunityID, CommunitySlug string
-	UnpublishedOwnerID                   string
-	OpenJoin                             bool
+	// Slug remains the stable preview key; these optional overrides name app URLs.
+	PublicSlug, CommunityPublicSlug string
+	UnpublishedOwnerID              string
+	OpenJoin                        bool
 }
 
 func (p Page) IsCommunity() bool   { return p.Kind == "shared" }
@@ -65,6 +67,24 @@ func (p Page) RootSlug() string {
 		return p.CommunitySlug
 	}
 	return p.Slug
+}
+
+// URLSlug names the canonical app route, not a preview route.
+func (p Page) URLSlug() string {
+	if p.PublicSlug != "" {
+		return p.PublicSlug
+	}
+	return p.Slug
+}
+
+func (p Page) RootURLSlug() string {
+	if !p.IsSubpage() {
+		return p.URLSlug()
+	}
+	if p.CommunityPublicSlug != "" {
+		return p.CommunityPublicSlug
+	}
+	return p.CommunitySlug
 }
 
 // PublicRevisionID never exposes a private personal save or the seed of an unpublished subpage.

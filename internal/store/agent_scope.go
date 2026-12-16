@@ -37,12 +37,14 @@ func (s *Store) AgentScope(ctx context.Context, token []byte, target AgentTarget
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(t.id::text, ''),
 		CASE WHEN t.kind='unpublished' THEN 'shared' ELSE COALESCE(t.kind, '') END, COALESCE(t.slug, ''),
 		COALESCE(t.parent_id::text, ''), COALESCE(t.community_id::text, ''), COALESCE(t.unpublished_owner_id::text, ''),
-		COALESCE((SELECT slug FROM pages WHERE id=t.community_id), ''), c.user_id, c.expires_at,
+		COALESCE((SELECT slug FROM pages WHERE id=t.community_id), ''), COALESCE(t.public_slug,''),
+		COALESCE((SELECT public_slug FROM pages WHERE id=t.community_id), ''), c.user_id, c.expires_at,
 		c.page_id, c.community_scope, c.allow_create_subpage, c.allow_approve, c.allow_submit, `+agentAdmin+agentGrantFrom+`
 		LEFT JOIN pages t ON t.id=COALESCE(NULLIF($2, '')::uuid, CASE WHEN NOT c.community_scope THEN c.page_id END)`+activeAgentGrant,
 		token, target.PageID).
 		Scan(&scope.Page.ID, &scope.Page.Kind, &scope.Page.Slug, &scope.Page.ParentID, &scope.Page.CommunityID, &scope.Page.UnpublishedOwnerID,
-			&scope.Page.CommunitySlug, &g.userID, &scope.ExpiresAt, &g.pageID, &g.communityScope, &g.allowCreateSubpage, &g.allowApprove, &g.allowSubmit, &admin)
+			&scope.Page.CommunitySlug, &scope.Page.PublicSlug, &scope.Page.CommunityPublicSlug,
+			&g.userID, &scope.ExpiresAt, &g.pageID, &g.communityScope, &g.allowCreateSubpage, &g.allowApprove, &g.allowSubmit, &admin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentDraftScope{}, ErrForbidden
 	}

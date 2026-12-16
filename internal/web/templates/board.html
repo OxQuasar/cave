@@ -27,7 +27,7 @@
     {{if .Data.Ancestors}}
       <nav class="subpage-nav" aria-label="{{.Lang.T "Page location" "页面位置"}}">
         <ol class="subpage-trail">
-          {{range .Data.Ancestors}}<li><a data-cave-page-link href="{{.Path}}">{{.Title}}</a></li>{{end}}
+          {{range .Data.Ancestors}}<li><a {{with .LegacyPaths}}data-cave-legacy-paths="{{.}}" {{end}}data-cave-page-link href="{{.Path}}">{{.Title}}</a></li>{{end}}
           <li><span aria-current="page">{{.Data.Page.Title}}</span></li>
         </ol>
       </nav>
@@ -35,7 +35,7 @@
     {{if .Data.Children}}
       <nav class="subpage-nav" aria-label="{{.Lang.T "Subpages" "子页面"}}">
         <strong>{{.Lang.T "Subpages" "子页面"}}</strong>
-        <ul class="subpage-children">{{range .Data.Children}}<li><a data-cave-page-link href="{{.Path}}">{{.Title}}</a></li>{{end}}</ul>
+        <ul class="subpage-children">{{range .Data.Children}}<li><a {{with .LegacyPaths}}data-cave-legacy-paths="{{.}}" {{end}}data-cave-page-link href="{{.Path}}">{{.Title}}</a></li>{{end}}</ul>
       </nav>
     {{end}}
     {{if $editing}}{{with .Data.OwnUnpublished}}

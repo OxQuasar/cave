@@ -121,6 +121,10 @@ func TestCommunitySubpagesPostgreSQL(t *testing.T) {
 		if !ok || key == "" || strings.Contains(key, "/") {
 			t.Fatalf("child URL does not use a stable key: %q", path)
 		}
+		key, err := url.PathUnescape(key)
+		if err != nil {
+			t.Fatal(err)
+		}
 		page, err := st.CommunitySubpage(ctx, root.Slug, key)
 		if err != nil || page.ParentID != parent.ID || page.RootID() != root.ID || pagePath(page) != path {
 			t.Fatalf("child did not resolve to the right ancestors: %+v, %v", page, err)

@@ -402,10 +402,10 @@ func (a *app) loadEditor(r *http.Request, u store.User, pageID string, t store.T
 
 func pagePath(p store.Page) string {
 	if p.IsSubpage() {
-		return sharedPath(p.RootSlug()) + "/p/" + url.PathEscape(p.Slug)
+		return sharedPath(p.RootURLSlug()) + "/p/" + url.PathEscape(p.URLSlug())
 	}
 	if p.IsCommunity() {
-		return sharedPath(p.Slug)
+		return sharedPath(p.URLSlug())
 	}
 	return personalPath
 }
@@ -605,9 +605,12 @@ func (a *app) runThread(w http.ResponseWriter, r *http.Request, u store.User) {
 		a.fail(w, r, u, err, "/")
 		return
 	}
-	if r.PathValue("slug") != "" && (!p.IsCommunity() || r.URL.Path != pagePath(p)+threadPath(t.ID)+"/run") {
-		a.fail(w, r, u, store.ErrNotFound, "/")
-		return
+	if r.PathValue("slug") != "" {
+		requested, err := a.sharedPage(r)
+		if err != nil || requested.ID != p.ID {
+			a.fail(w, r, u, store.ErrNotFound, "/")
+			return
+		}
 	}
 	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
 		http.Error(w, requestLanguage(r).T("Content-Type must be application/json", "Content-Type 必须为 application/json"), http.StatusUnsupportedMediaType)

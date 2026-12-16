@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/OxQuasar/cave/internal/store"
 )
@@ -24,7 +26,23 @@ func (a *app) loadSubpageNavigation(ctx context.Context, v *boardView) error {
 func communityLinks(pages []store.Page) []communityLink {
 	links := make([]communityLink, 0, len(pages))
 	for _, p := range pages {
-		links = append(links, communityLink{Title: p.Title, Path: pagePath(p), About: p.About})
+		path := pagePath(p)
+		oldRoot, newRoot := sharedPath(p.RootSlug()), sharedPath(p.RootURLSlug())
+		var legacy []string
+		if p.IsSubpage() {
+			key := "/p/" + url.PathEscape(p.Slug)
+			if old := oldRoot + key; old != path {
+				legacy = append(legacy, old)
+			}
+			// A child created after the root URL changed had the new root
+			// and an opaque key in its private creation receipt.
+			if old := newRoot + key; oldRoot != newRoot && old != path {
+				legacy = append(legacy, old)
+			}
+		} else if oldRoot != path {
+			legacy = append(legacy, oldRoot)
+		}
+		links = append(links, communityLink{Title: p.Title, Path: path, About: p.About, LegacyPaths: strings.Join(legacy, " ")})
 	}
 	return links
 }

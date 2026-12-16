@@ -404,9 +404,14 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 		t.Fatal("public preview did not serve the exact approved snapshot")
 	}
 	public(child, newHead.ID+"/", 404)
-	get(path, "", 200)
+	canonical := pagePath(root) + "/p/unlisted-child-2"
+	if pagePath(published) != canonical || get(path+"?view=published&lang=en", "", 308).Header().Get("Location") != canonical+"?view=published&lang=en" {
+		t.Fatalf("first approval did not create the expected canonical path: %+v", published)
+	}
+	get(canonical, "", 200)
+	assertHTML(reviewPath(child.ID), "", []string{`href="` + canonical + `"`}, nil)
 	get(reviewURL, "", 200)
-	publicRow := `href="` + path + `">` + name + `</a>`
+	publicRow := `href="` + canonical + `">` + name + `</a>`
 	browserRow := `href="` + browserPath + `">` + name + `</a>`
 	assertHTML(pagePath(parent), "", []string{publicRow, browserRow}, []string{"Your unpublished subpages", pagePath(otherChild)})
 	assertHTML(parentDraft, owner, []string{publicRow, browserRow}, []string{ownRow, "Your unpublished subpages"})
@@ -421,8 +426,12 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 			t.Fatal("first approval moved an ancestor's pin")
 		}
 	}
+	if s := read(call("GET", status, "", token, nil, 200)); s["page_path"] != canonical || s["page_id"] != child.ID {
+		t.Fatalf("published status did not report the same exact page with its canonical path: %v", s)
+	}
+	receipt["page_path"] = canonical
 	if replay := read(create(token, req1, parent.ID, name, 200)); !maps.Equal(receipt, replay) {
-		t.Fatal("publication changed the original creation receipt")
+		t.Fatalf("publication changed receipt fields other than the app path: %v", replay)
 	}
 	second := read(create(token, req2, child.ID, "Now allowed below public parent", 200))["page_id"].(string)
 	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, false))

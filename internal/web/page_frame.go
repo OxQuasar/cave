@@ -16,7 +16,7 @@ func newPageFrame(p store.Page, url, title string) pageFrame {
 
 func (f pageFrame) withActions(p store.Page) pageFrame {
 	if p.IsCommunity() {
-		f.Members = sharedPath(p.RootSlug()) + "/join"
+		f.Members = sharedPath(p.RootURLSlug()) + "/join"
 	}
 	return f
 }

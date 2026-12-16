@@ -30,7 +30,8 @@ function linkedCommunityPath(source, url) {
     // Never use a path supplied by the canvas to navigate to other app routes.
     for (const link of board.querySelectorAll("a[data-cave-page-link]")) {
         const path = link.getAttribute("href");
-        if (path === url.pathname) return path;
+        const legacyPaths = (link.getAttribute("data-cave-legacy-paths") ?? "").split(" ");
+        if (path === url.pathname || legacyPaths.includes(url.pathname)) return path;
     }
     return null;
 }

@@ -9,6 +9,9 @@ const bridge = readFileSync(join(__dirname, '../internal/web/static/external-app
 const origin = 'https://cave.example';
 const root = '/shared/library';
 const book = root + '/p/book';
+const oldRoot = '/shared/old-library';
+const oldBook = oldRoot + '/p/agent--old-book';
+const opaqueBook = root + '/p/agent--old-book';
 
 function fixture({ activation = true, community = true } = {}) {
     const navigations = [];
@@ -28,7 +31,9 @@ function fixture({ activation = true, community = true } = {}) {
         contentWindow: {},
         closest: selector => community && selector === '.community' ? {
             querySelectorAll: selector => selector === 'a[data-cave-page-link]'
-                ? [root, book].map(path => ({ getAttribute: () => path })) : [],
+                ? [[root, oldRoot], [book, oldBook + ' ' + opaqueBook]].map(([path, legacy]) => ({
+                    getAttribute: name => ({ href: path, 'data-cave-legacy-paths': legacy })[name] ?? null,
+                })) : [],
         } : null,
     };
     let message;
@@ -55,9 +60,19 @@ test('an activated preview can open a child or ancestor offered by the Cave shel
     assert.equal(panel.open, undefined);
 });
 
+test('legacy canvas links navigate to the exact canonical child or ancestor', () => {
+    const { click, navigations, panel } = fixture();
+    click(origin + oldBook);
+    click(origin + opaqueBook);
+    click(origin + oldRoot);
+    assert.deepEqual(navigations, [book, book, root]);
+    assert.equal(panel.open, undefined);
+});
+
 test('only exact public destinations bypass the existing link warning', () => {
     for (const url of [
         origin + book + '?view=draft', origin + book + '?', origin + book + '#reader',
+        origin + oldBook + '?view=draft', origin + oldRoot + '/p/agent--unlisted',
         origin + root + '/p/unlisted', origin + '/shared/other/p/book', origin + '/directory',
         'https://preview.example/live/library/book.html', 'https://example.org/',
     ]) {
