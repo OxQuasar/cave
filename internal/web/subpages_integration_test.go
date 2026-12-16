@@ -148,10 +148,17 @@ func TestCommunitySubpagesPostgreSQL(t *testing.T) {
 		t.Fatal("directory should list the community, not its subpages")
 	}
 	pageLink := func(path string) string { return `data-cave-page-link href="` + path + `"` }
-	if html := call("GET", rootPath, "", "", nil, 200).Body.String(); !strings.Contains(html, pageLink(pagePath(shelf))) || strings.Contains(html, `href="`+pagePath(volume)+`"`) {
-		t.Fatal("public root did not expose only its immediate child for trusted navigation")
+	rootHTML := call("GET", rootPath, "", "", nil, 200).Body.String()
+	canvas := strings.Index(rootHTML, `class="community-canvas"`)
+	index := strings.Index(rootHTML, `class="subpage-nav subpage-index"`)
+	if canvas < 0 || index <= canvas || !strings.Contains(rootHTML[index:], "<summary>Index</summary>") ||
+		!strings.Contains(rootHTML[index:], pageLink(pagePath(shelf))) || strings.Contains(rootHTML, `href="`+pagePath(volume)+`"`) {
+		t.Fatal("public root did not expose only its immediate child in the bottom Index")
 	}
 	html := call("GET", pagePath(deep)+"?lang=zh-CN", "", "", nil, 200).Body.String()
+	if strings.Contains(html, `class="subpage-nav subpage-index"`) {
+		t.Fatal("leaf page unexpectedly had an Index")
+	}
 	trail := []string{`aria-label="页面位置"`, pageLink(rootPath), pageLink(pagePath(shelf)), pageLink(pagePath(volume)), `aria-current="page">` + deep.Title}
 	for _, part := range trail {
 		_, rest, ok := strings.Cut(html, part)

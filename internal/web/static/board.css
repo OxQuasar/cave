@@ -33,6 +33,19 @@
 .community-canvas-toolbar .image-upload { margin: 0; }
 .community-canvas-toolbar .image-upload[open] { flex-basis: 100%; }
 .community-canvas .preview { height: max(24rem, 80dvh); border: 0; }
+.subpage-index details { position: relative; }
+.subpage-index summary { border: 1px solid var(--border); padding: .5rem .8rem; background: var(--surface); font-weight: 600; }
+.subpage-index-drawer {
+  position: absolute; z-index: 1; inset-inline: 0; inset-block-end: 100%;
+  max-block-size: min(48dvh, 24rem); overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border); border-block-end: 0; padding: .65rem .8rem; background: var(--panel);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .subpage-index details[open] .subpage-index-drawer { animation: subpage-index-slide-in .16s ease-out; }
+}
+@keyframes subpage-index-slide-in {
+  from { opacity: 0; transform: translateY(.4rem); }
+}
 @media (min-width: 68rem) {
   .community-editing:has(.chat-dock[open]) { padding-inline-end: 25rem; }
 }

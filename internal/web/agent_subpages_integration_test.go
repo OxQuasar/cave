@@ -211,7 +211,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	assertHTML(parentDraft, owner, []string{"Your unpublished subpages", ownRow + "Draft"}, []string{`data-cave-page-link href="` + path + `"`})
 	assertHTML(draftPath(root, ""), owner, nil, private)
 	for _, cookie := range []string{"", owner, founder, member} {
-		assertHTML(pagePath(parent), cookie, nil, private)
+		assertHTML(pagePath(parent), cookie, nil, append([]string{`class="subpage-nav subpage-index"`}, private...))
 		assertHTML(parentProposals, cookie, nil, private)
 	}
 	assertHTML(parentDraft, founder, []string{editorPath(otherChild.ID)}, private)
@@ -413,7 +413,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	get(reviewURL, "", 200)
 	publicRow := `href="` + canonical + `">` + name + `</a>`
 	browserRow := `href="` + browserPath + `">` + name + `</a>`
-	assertHTML(pagePath(parent), "", []string{publicRow, browserRow}, []string{"Your unpublished subpages", pagePath(otherChild)})
+	assertHTML(pagePath(parent), "", []string{`class="subpage-nav subpage-index"`, `<summary>Index</summary>`, publicRow, browserRow}, []string{"Your unpublished subpages", pagePath(otherChild)})
 	assertHTML(parentDraft, owner, []string{publicRow, browserRow}, []string{ownRow, "Your unpublished subpages"})
 	assertHTML(parentProposals, founder, nil, []string{"Subpages awaiting first publication", editorPath(otherChild.ID)})
 	if children, err := st.ChildPages(ctx, parent.ID); err != nil || len(children) != 2 || children[0].ID != child.ID || children[1].Slug != "unlisted-child" {

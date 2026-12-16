@@ -76,15 +76,32 @@ func TestBrowserPageLanguage(t *testing.T) {
     }
 });
 addEventListener('DOMContentLoaded', () => {
+    const record = (result) => { document.body.dataset.subpageNav = result; };
     const crumb = document.querySelector('.subpage-trail a');
-    const child = document.querySelector('.subpage-children a');
-    if (!crumb || !child) return;
+    const index = document.querySelector('nav.subpage-index details');
+    if (!crumb || !index || index.open) return record('missing or initially open');
+    const summary = index.querySelector('summary');
+    const drawer = index.querySelector('.subpage-index-drawer');
+    const child = drawer.querySelector('.subpage-children a[data-cave-page-link]');
     crumb.focus();
-    if (document.activeElement !== crumb) return;
+    if (document.activeElement !== crumb) return record('breadcrumb unreachable');
+    summary.focus();
     child.focus();
-    if (document.activeElement === child && document.documentElement.scrollWidth <= innerWidth) {
-        document.body.dataset.subpageNav = 'focusable-and-fits';
-    }
+    if (document.activeElement !== summary) return record('summary unreachable or closed link focusable');
+    summary.scrollIntoView({block: 'end'});
+    const bar = summary.getBoundingClientRect();
+    const canvas = document.querySelector('.community-preview').getBoundingClientRect();
+    if (bar.top < canvas.bottom || bar.bottom > innerHeight + 1) return record('bar mispositioned: '+[bar.top, canvas.bottom, bar.bottom, innerHeight]);
+    summary.click();
+    if (!index.open || !child.getBoundingClientRect().height) return record('index did not open');
+    const panel = drawer.getBoundingClientRect();
+    if (panel.top >= bar.top || panel.height > innerHeight * 0.5) return record('drawer mispositioned: '+[panel.top, bar.top, panel.height]);
+    child.focus();
+    if (document.activeElement !== child || document.documentElement.scrollWidth > innerWidth) return record('open link unreachable or horizontal overflow');
+    summary.focus();
+    summary.click();
+    child.focus();
+    record(!index.open && document.activeElement === summary ? 'focusable-and-fits' : 'index did not close');
 });`))
 	})
 	for screen, v := range map[string]view{
@@ -125,8 +142,12 @@ addEventListener('DOMContentLoaded', () => {
 			if err != nil || !bytes.Contains(result, []byte(tt.copy)) {
 				t.Fatalf("browser result missing %q: %v\n%s", tt.copy, err, result)
 			}
-			if tt.name == "subpage-in-Cave" && !bytes.Contains(result, []byte(`data-subpage-nav="focusable-and-fits"`)) {
-				t.Fatal("trusted breadcrumbs or child links could not be focused or overflowed the narrow viewport")
+			if tt.name == "subpage-in-Cave" {
+				_, resultAttr, _ := strings.Cut(string(result), `data-subpage-nav="`)
+				indexResult, _, _ := strings.Cut(resultAttr, `"`)
+				if indexResult != "focusable-and-fits" {
+					t.Fatalf("narrow Index layout and focus check: %q", indexResult)
+				}
 			}
 		})
 	}
