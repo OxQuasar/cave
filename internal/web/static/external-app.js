@@ -22,6 +22,19 @@ function externalURL(value) {
     return url;
 }
 
+function linkedCommunityPath(source, url) {
+    if (url.origin !== location.origin || url.href !== url.origin + url.pathname) return null;
+    const board = source.closest(".community");
+    if (!board) return null;
+    // Only the public child and ancestor links rendered by Cave are eligible.
+    // Never use a path supplied by the canvas to navigate to other app routes.
+    for (const link of board.querySelectorAll("a[data-cave-page-link]")) {
+        const path = link.getAttribute("href");
+        if (path === url.pathname) return path;
+    }
+    return null;
+}
+
 window.addEventListener("message", event => {
     const type = event.data?.type;
     if (panel.open || event.origin !== "null" || !event.source || !navigator.userActivation.isActive ||
@@ -46,6 +59,11 @@ window.addEventListener("message", event => {
         const scheme = url.protocol.slice(0, -1);
         if (url.username || url.password || blockedSchemes.test(scheme) || raw.length <= url.protocol.length) return;
         const web = scheme === "https" || scheme === "http";
+        const communityPath = web && linkedCommunityPath(source, url);
+        if (communityPath) {
+            location.assign(communityPath);
+            return;
+        }
         const publicPage = url.pathname === "/forum" || /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname);
         if (web && url.origin === location.origin && publicPage && !url.search) {
             location.assign(url.href);

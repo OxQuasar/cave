@@ -208,7 +208,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 		}
 	}
 	private := []string{name, child.ID, path}
-	assertHTML(parentDraft, owner, []string{"Your unpublished subpages", ownRow + "Draft"}, nil)
+	assertHTML(parentDraft, owner, []string{"Your unpublished subpages", ownRow + "Draft"}, []string{`data-cave-page-link href="` + path + `"`})
 	assertHTML(draftPath(root, ""), owner, nil, private)
 	for _, cookie := range []string{"", owner, founder, member} {
 		assertHTML(pagePath(parent), cookie, nil, private)

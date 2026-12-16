@@ -143,11 +143,12 @@ func TestCommunitySubpagesPostgreSQL(t *testing.T) {
 	if directory := call("GET", "/directory", "", "", nil, 200).Body.String(); !strings.Contains(directory, rootPath) || strings.Contains(directory, pagePath(shelf)) {
 		t.Fatal("directory should list the community, not its subpages")
 	}
-	if html := call("GET", rootPath, "", "", nil, 200).Body.String(); !strings.Contains(html, `href="`+pagePath(shelf)+`"`) || strings.Contains(html, `href="`+pagePath(volume)+`"`) {
-		t.Fatal("public root did not link to its immediate child only")
+	pageLink := func(path string) string { return `data-cave-page-link href="` + path + `"` }
+	if html := call("GET", rootPath, "", "", nil, 200).Body.String(); !strings.Contains(html, pageLink(pagePath(shelf))) || strings.Contains(html, `href="`+pagePath(volume)+`"`) {
+		t.Fatal("public root did not expose only its immediate child for trusted navigation")
 	}
 	html := call("GET", pagePath(deep)+"?lang=zh-CN", "", "", nil, 200).Body.String()
-	trail := []string{`aria-label="页面位置"`, `href="` + rootPath + `">`, `href="` + pagePath(shelf) + `">`, `href="` + pagePath(volume) + `">`, `aria-current="page">` + deep.Title}
+	trail := []string{`aria-label="页面位置"`, pageLink(rootPath), pageLink(pagePath(shelf)), pageLink(pagePath(volume)), `aria-current="page">` + deep.Title}
 	for _, part := range trail {
 		_, rest, ok := strings.Cut(html, part)
 		if !ok {

@@ -13,7 +13,7 @@ Include `<script src="./.cave/data.js"></script>` before your own script. `await
 - Community `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.
 
-The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('members')` in a real click handler to open the trusted community roster; `cave.openLink(url)` opens public profiles, Forum and its threads, or prompts to open an external link. Cave still checks sign-in, authorization, and any required confirmation there.
+The SDK uses a credentialless GET under the current preview prefix (`.cave/data/{name}`). It never accepts a page ID, private fields, a database query, or write operations. Data remains live in drafts, pinned proposal previews, and published pages. Reload a private preview if its grant expires. Render untrusted content as text. Use `cave.open('members')` in a real click handler to open the trusted community roster. In a community canvas, call `cave.openLink(url)` from a real click with the absolute Cave app URL of a published child or ancestor linked by the surrounding page. Use the exact URL with no query or fragment (not the preview-host URL). Cave opens the destination in its own shell, with its page controls. The same helper opens public profiles, Forum and its threads; other valid destinations still prompt before opening.
 
 ## Visitor language
 

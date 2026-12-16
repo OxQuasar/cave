@@ -13,7 +13,7 @@ Use the exact `ORIGIN` from the user’s instructions. If it is a localhost site
 - Community `members`: `alias`, `about`, `profileURL` (the roster, not who is online).
 - Personal `bookmarks`: `title`, `url` for public links only.
 
-   Use `cave.open('members')` from a real click for the trusted community roster. `cave.openLink(url)` opens a public profile, Forum or one of its threads, or an external link.
+   Use `cave.open('members')` from a real click for the trusted community roster. To open a published child or ancestor listed by the Cave shell, call `cave.openLink(url)` from a real click with its exact absolute Cave app URL, without a query or fragment. Use that URL, not a preview-host reader URL, so the destination has its own Edit draft and Proposals controls. Public profiles and Forum also open directly; external links still prompt.
 
    Build post forms, feeds and menus in the page files. Read `await cave.posts.list(board, {limit:25,cursor})` and `await cave.posts.access(board, ids)` for the public feed and per-visitor `{canPublish, items, entry?, draft}`. `items[id]` gives edit/delete/hide display hints, not authorization. An entry button can call `cave.enter()`. From a real click on a `type="button"` button, call `cave.posts.publish(board, {title, body, fields})`, `cave.posts.edit(board, id, content)`, `cave.posts.delete(board, id)`, or `cave.posts.hide(board, id)`. Live actions use a short trusted confirmation; drafts simulate, never write. Refresh on `done` or `simulated`; keep inputs on cancellation or errors (`error.fields`). Use `alias` for display only.
 
