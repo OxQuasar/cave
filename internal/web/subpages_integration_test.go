@@ -140,6 +140,10 @@ func TestCommunitySubpagesPostgreSQL(t *testing.T) {
 	call("POST", rootPath+"/subpages", admin, "", url.Values{"name": {"shelf"}}, 409)
 	volume := create(shelf, "Volume II")
 	deep := create(volume, "深層頁面")
+	if pagePath(volume) != rootPath+"/p/volume-ii" || pagePath(deep) != rootPath+"/p/"+url.PathEscape("深層頁面") {
+		t.Fatal("omitting the URL name should use a readable slug derived from the title")
+	}
+	call("POST", rootPath+"/subpages", admin, "", url.Values{"name": {"Invalid URL Name"}, "url_slug": {"UPPER"}}, 400)
 	sibling := create(shelf, "Sibling")
 	call("POST", pagePath(deep)+"/subpages", member, "", name, 403)
 	call("GET", sharedPath(deep.Slug), "", "", nil, 404)

@@ -17,6 +17,7 @@ func (a *app) agentCreateSubpage(w http.ResponseWriter, r *http.Request) {
 		RequestID string `json:"request_id"`
 		ParentID  string `json:"parent_page_id"`
 		Name      string `json:"name"`
+		URLSlug   string `json:"url_slug"`
 	}
 	if !agentInput(w, r, 4096, &in) {
 		return
@@ -31,7 +32,12 @@ func (a *app) agentCreateSubpage(w http.ResponseWriter, r *http.Request) {
 		a.agentError(w, err)
 		return
 	}
-	receipt, err := a.store.AgentCreateSubpage(r.Context(), hash, in.RequestID, in.ParentID, in.Name, files)
+	spec := store.SubpageSpec{Name: in.Name, URLSlug: in.URLSlug}
+	receipt, err := a.store.AgentCreateSubpage(r.Context(), hash, in.RequestID, in.ParentID, spec, files)
+	if errors.Is(err, store.ErrInvalidSubpageURLSlug) {
+		http.Error(w, "url_slug must be blank or a non-reserved name of up to 48 lowercase ASCII letters or digits separated by single hyphens", http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		http.Error(w, "The request ID was used with different inputs or you already have an unpublished subpage with this name under this parent.", http.StatusConflict)
 		return

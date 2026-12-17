@@ -37,9 +37,9 @@ func TestAgentCommunityScopePostgreSQL(t *testing.T) {
 	files := map[string]string{"index.html": "<h1>Published</h1>"}
 	root, err := st.CreateCommunity(ctx, adminID, "Scope Library", "Scope fixtures", files)
 	must(err)
-	shelf, err := st.CreateSubpage(ctx, root.ID, adminID, "Shelf", files)
+	shelf, err := st.CreateSubpage(ctx, root.ID, adminID, store.SubpageSpec{Name: "Shelf"}, files)
 	must(err)
-	book, err := st.CreateSubpage(ctx, shelf.ID, adminID, "Book", files)
+	book, err := st.CreateSubpage(ctx, shelf.ID, adminID, store.SubpageSpec{Name: "Book"}, files)
 	must(err)
 	other, err := st.GetPageBySlug(ctx, "hacker-house")
 	must(err)

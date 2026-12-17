@@ -41,8 +41,10 @@ type Page struct {
 	ParentID, CommunityID, CommunitySlug string
 	// Slug remains the stable preview key; these optional overrides name app URLs.
 	PublicSlug, CommunityPublicSlug string
-	UnpublishedOwnerID              string
-	OpenJoin                        bool
+	// The creation preference is not a reserved route. Only PublicSlug affects routing.
+	RequestedURLSlug   string `json:"-"`
+	UnpublishedOwnerID string
+	OpenJoin           bool
 }
 
 func (p Page) IsCommunity() bool   { return p.Kind == "shared" }

@@ -4,8 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"strings"
 )
+
+type SubpageSpec struct {
+	Name    string
+	URLSlug string // Optional base for the public app URL, separate from the title.
+}
+
+var (
+	ErrInvalidSubpageURLSlug = errors.New("invalid subpage URL name")
+	subpageURLSlug           = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+)
+
+func validSubpageURLSlug(slug string) bool {
+	return slug == "" || (len(slug) <= 48 && subpageURLSlug.MatchString(slug) && !personalSlug.MatchString(slug))
+}
 
 // CommunitySubpage resolves an exact key inside its root. Callers must
 // authorize access to an unpublished result before exposing it.
@@ -78,7 +93,10 @@ func (s *Store) PageAncestors(ctx context.Context, page Page) ([]Page, error) {
 
 // CreateSubpage seeds an independent shared page. It inherits authority by
 // reference to the root, not by copying members or granting a new admin role.
-func (s *Store) CreateSubpage(ctx context.Context, parentID, adminID, name string, files map[string]string) (Page, error) {
+func (s *Store) CreateSubpage(ctx context.Context, parentID, adminID string, spec SubpageSpec, files map[string]string) (Page, error) {
+	if !validSubpageURLSlug(spec.URLSlug) {
+		return Page{}, ErrInvalidSubpageURLSlug
+	}
 	return transact(ctx, s.db, func(tx *sql.Tx) (Page, error) {
 		if err := lockCommunityNames(ctx, tx); err != nil {
 			return Page{}, err
@@ -94,13 +112,13 @@ func (s *Store) CreateSubpage(ctx context.Context, parentID, adminID, name strin
 		// not compete for names; it promotes an independently created page.
 		var taken bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages
-			WHERE parent_id=$1 AND kind='shared' AND lower(title)=lower($2))`, parent.ID, name).Scan(&taken); err != nil {
+			WHERE parent_id=$1 AND kind='shared' AND lower(title)=lower($2))`, parent.ID, spec.Name).Scan(&taken); err != nil {
 			return Page{}, err
 		}
 		if taken {
 			return Page{}, ErrConflict
 		}
-		return createSubpage(ctx, tx, parent, name, "", files)
+		return createSubpage(ctx, tx, parent, spec, "", files)
 	})
 }
 
@@ -111,8 +129,11 @@ type AgentSubpageReceipt struct {
 
 // AgentCreateSubpage creates or replays a private child using the community
 // grant's owner. The server supplies the seed files; they aren't retry inputs.
-func (s *Store) AgentCreateSubpage(ctx context.Context, token []byte, requestID, parentID, name string, files map[string]string) (AgentSubpageReceipt, error) {
-	name = strings.Join(strings.Fields(name), " ")
+func (s *Store) AgentCreateSubpage(ctx context.Context, token []byte, requestID, parentID string, spec SubpageSpec, files map[string]string) (AgentSubpageReceipt, error) {
+	if !validSubpageURLSlug(spec.URLSlug) {
+		return AgentSubpageReceipt{}, ErrInvalidSubpageURLSlug
+	}
+	spec.Name = strings.Join(strings.Fields(spec.Name), " ")
 	return transact(ctx, s.db, func(tx *sql.Tx) (AgentSubpageReceipt, error) {
 		g, err := readAgentGrant(ctx, tx, token, "")
 		if err != nil {
@@ -149,30 +170,30 @@ func (s *Store) AgentCreateSubpage(ctx context.Context, token []byte, requestID,
 			if err != nil {
 				return AgentSubpageReceipt{}, err
 			}
-			if child.ParentID != parent.ID || originalName != name {
+			if child.ParentID != parent.ID || originalName != spec.Name || child.RequestedURLSlug != spec.URLSlug {
 				return AgentSubpageReceipt{}, ErrConflict
 			}
 			return AgentSubpageReceipt{child, g.userID}, nil
 		case !errors.Is(err, sql.ErrNoRows):
 			return AgentSubpageReceipt{}, lookupError(err)
 		}
-		child, err := createSubpage(ctx, tx, parent, name, g.userID, files)
+		child, err := createSubpage(ctx, tx, parent, spec, g.userID, files)
 		if err != nil {
 			return AgentSubpageReceipt{}, err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO agent_subpage_requests (connection_id, request_id, child_id, name)
-			VALUES ($1,$2,$3,$4)`, g.id, requestID, child.ID, name)
+			VALUES ($1,$2,$3,$4)`, g.id, requestID, child.ID, spec.Name)
 		return AgentSubpageReceipt{child, g.userID}, err
 	})
 }
 
 // The caller has authorized creation and pinned the parent. Public callers
 // also hold the name lock and have checked for existing public siblings.
-func createSubpage(ctx context.Context, tx *sql.Tx, parent Page, name, unpublishedOwnerID string, files map[string]string) (Page, error) {
+func createSubpage(ctx context.Context, tx *sql.Tx, parent Page, spec SubpageSpec, unpublishedOwnerID string, files map[string]string) (Page, error) {
 	slug, kind := "", "unpublished"
 	if unpublishedOwnerID == "" {
 		var err error
-		slug, err = freeSlug(ctx, tx, name)
+		slug, err = freeSlug(ctx, tx, spec.Name)
 		if err != nil {
 			return Page{}, err
 		}
@@ -180,9 +201,9 @@ func createSubpage(ctx context.Context, tx *sql.Tx, parent Page, name, unpublish
 	}
 	// freeSlug collapses separator runs and adds any suffix after a single
 	// hyphen. It can never allocate a slug with the agent-- prefix.
-	page, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, kind, live_id, parent_id, community_id, unpublished_owner_id)
-		VALUES (COALESCE(NULLIF($1,''), 'agent--' || gen_random_uuid()::text), $2, $3, gen_random_uuid(), $4, $5, NULLIF($6,'')::uuid)
-		RETURNING `+pageColumns, slug, name, kind, parent.ID, parent.RootID(), unpublishedOwnerID))
+	page, err := scanPage(tx.QueryRowContext(ctx, `INSERT INTO pages AS p (slug, title, kind, live_id, parent_id, community_id, unpublished_owner_id, requested_url_slug)
+		VALUES (COALESCE(NULLIF($1,''), 'agent--' || gen_random_uuid()::text), $2, $3, gen_random_uuid(), $4, $5, NULLIF($6,'')::uuid, $7)
+		RETURNING `+pageColumns, slug, spec.Name, kind, parent.ID, parent.RootID(), unpublishedOwnerID, spec.URLSlug))
 	if hasSQLState(err, "23505") {
 		return Page{}, ErrConflict
 	}

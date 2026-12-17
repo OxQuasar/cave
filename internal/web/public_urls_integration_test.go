@@ -22,8 +22,8 @@ func TestLibraryPublicURLMigrationPostgreSQL(t *testing.T) {
 	defer tx.Rollback()
 	// In this disposable schema, reproduce v49 with published and private
 	// children sharing a title. The migration must only touch the public one.
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE pages DROP COLUMN public_slug;
-		DELETE FROM cave_schema_migrations WHERE version=50`); err != nil {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE pages DROP COLUMN public_slug, DROP COLUMN requested_url_slug;
+		DELETE FROM cave_schema_migrations WHERE version IN (50, 51)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx, `WITH root AS (

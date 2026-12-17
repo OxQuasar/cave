@@ -20,7 +20,7 @@ const communitySlugColumn = `COALESCE((SELECT root.slug FROM pages root WHERE ro
 const communityPageKind = `p.kind IN ('shared','unpublished')`
 const pageColumns = `p.id::text, p.slug, p.title, CASE WHEN p.kind='unpublished' THEN 'shared' ELSE p.kind END, COALESCE(p.owner_id::text, ''), COALESCE(p.live_id::text, ''), p.about, COALESCE(p.creator_id::text, ''), COALESCE(p.published_id::text, ''), p.open_join,
 	COALESCE(p.parent_id::text, ''), COALESCE(p.community_id::text, ''), COALESCE(p.unpublished_owner_id::text, ''), ` + communitySlugColumn + `,
-	COALESCE(p.public_slug, ''), COALESCE((SELECT root.public_slug FROM pages root WHERE root.id=p.community_id), '')`
+	COALESCE(p.public_slug, ''), COALESCE((SELECT root.public_slug FROM pages root WHERE root.id=p.community_id), ''), p.requested_url_slug`
 
 func scanPage(row scanner) (Page, error) {
 	var p Page
@@ -30,7 +30,7 @@ func scanPage(row scanner) (Page, error) {
 
 func (p *Page) columns() []any {
 	return []any{&p.ID, &p.Slug, &p.Title, &p.Kind, &p.OwnerID, &p.LiveID, &p.About, &p.CreatorID, &p.PublishedID, &p.OpenJoin,
-		&p.ParentID, &p.CommunityID, &p.UnpublishedOwnerID, &p.CommunitySlug, &p.PublicSlug, &p.CommunityPublicSlug}
+		&p.ParentID, &p.CommunityID, &p.UnpublishedOwnerID, &p.CommunitySlug, &p.PublicSlug, &p.CommunityPublicSlug, &p.RequestedURLSlug}
 }
 
 func (s *Store) GetPage(ctx context.Context, id string) (Page, error) {

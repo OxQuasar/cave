@@ -15,7 +15,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cave_schema_migrations (version integer PRIMARY KEY)`); err != nil {
 			return err
 		}
-		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50} {
+		for i, migration := range [][]string{schemaV1, nil, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, nil, schemaV30, schemaV31, schemaV32, nil, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, nil, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51} {
 			version := i + 1
 			if version == pageBodySchemaVersion {
 				if err := migratePageBodies(ctx, tx); err != nil {
@@ -674,4 +674,11 @@ var schemaV49 = []string{
 	`ALTER TABLE agent_connections DROP CONSTRAINT agent_connections_check4,
 		ADD CONSTRAINT agent_connections_community_publish_flags_check
 		CHECK (NOT community_scope OR allow_approve = allow_submit)`,
+}
+
+var schemaV51 = []string{
+	// A preference is not a route or reservation. Retain it after publication
+	// so an agent creation retry can still match the original request.
+	`ALTER TABLE pages ADD COLUMN requested_url_slug text NOT NULL DEFAULT ''
+		CHECK (requested_url_slug = '' OR parent_id IS NOT NULL)`,
 }

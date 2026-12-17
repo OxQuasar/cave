@@ -66,7 +66,10 @@ func slugUsed(ctx context.Context, tx *sql.Tx, slug string) (bool, error) {
 }
 
 func assignPublicSlug(ctx context.Context, tx *sql.Tx, p Page) (Page, error) {
-	base := titleSlug(p.Title)
+	base := p.RequestedURLSlug
+	if base == "" {
+		base = titleSlug(p.Title)
+	}
 	for n := 1; ; n++ {
 		slug := base
 		if n > 1 {

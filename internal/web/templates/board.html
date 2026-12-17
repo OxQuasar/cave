@@ -73,6 +73,10 @@
         {{if not .Data.Page.IsUnpublished}}
         <form class="board-form" method="post" action="{{$path}}/subpages">
           <label>{{.Lang.T "Subpage name" "子页面名称"}} <input type="text" name="name" maxlength="60" required></label>
+          <label>{{.Lang.T "Public URL name (optional)" "公开网址名称（可选）"}}
+            <input type="text" name="url_slug" maxlength="48" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="reading-room" spellcheck="false" autocapitalize="none" aria-describedby="subpage-url-help">
+          </label>
+          <p id="subpage-url-help">{{.Lang.T "Leave blank to use the subpage name. Use lowercase English letters, digits, and single hyphens. Cave adds a number if the URL name is taken." "留空则使用子页面名称生成网址。可用英文小写字母、数字和单个连字符。如果网址名称已被占用，Cave 会添加数字。"}}</p>
           <p>{{.Lang.T "Create a blank public subpage here. It has its own draft and proposals and uses this community’s permissions." "在此创建空白的公开子页面。它有独立的草稿和提案，并沿用本社区的权限。"}}</p>
           <div><button type="submit">{{.Lang.T "Create subpage" "创建子页面"}}</button></div>
         </form>

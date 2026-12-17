@@ -51,7 +51,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	must(err)
 	must(st.SetCommunityMembership(ctx, root.ID, ownerID, true))
 	must(st.SetCommunityAdmin(ctx, root.ID, founderID, ownerID, true))
-	parent, err := st.CreateSubpage(ctx, root.ID, founderID, "Public parent", seed)
+	parent, err := st.CreateSubpage(ctx, root.ID, founderID, store.SubpageSpec{Name: "Public parent"}, seed)
 	must(err)
 	foreign, err := st.GetPageBySlug(ctx, "hacker-house")
 	must(err)
@@ -184,7 +184,7 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	create(token, req2, child.ID, "Nested", 403)
 	call("POST", path+"/subpages", owner, "", url.Values{"name": {"Nested"}}, 404)
 	call("POST", path+"/subpages", founder, "", url.Values{"name": {"Nested"}}, 404)
-	if _, err := st.CreateSubpage(ctx, child.ID, ownerID, "Nested", seed); !errors.Is(err, store.ErrNotFound) {
+	if _, err := st.CreateSubpage(ctx, child.ID, ownerID, store.SubpageSpec{Name: "Nested"}, seed); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("store allowed hidden parent: %v", err)
 	}
 	if children, err := st.ChildPages(ctx, parent.ID); err != nil || len(children) != 0 {
@@ -448,11 +448,27 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	publisher, publishGrant := pair(pagePath(parent), owner, publishForm)
 	otherPublisher, _ := pair(pagePath(root), founder, url.Values{"scope": {"community"}, "allow_submit_and_publish": {"yes"}, "draft_owner_id": {founderID}})
 	const autoReq, autoTurn = "00000000-0000-4000-8000-000000000204", "00000000-0000-4000-8000-000000000205"
-	const autoName = "Automated first publication"
-	autoReceipt := read(create(publisher, autoReq, parent.ID, autoName, 200))
+	const autoName, autoSlug = "Automated first publication", "reviewed-work"
+	createNamed := func(slug string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return call("POST", createPath, "", publisher, map[string]string{"request_id": autoReq, "parent_page_id": parent.ID, "name": autoName, "url_slug": slug}, want)
+	}
+	createNamed("../invalid-path", 400)
+	autoReceipt := read(createNamed(autoSlug, 200))
 	auto, err := st.GetPage(ctx, autoReceipt["page_id"].(string))
 	must(err)
 	autoPath := pagePath(auto)
+	requestedPath := pagePath(root) + "/p/" + autoSlug
+	if auto.PublicSlug != "" || autoPath == requestedPath || autoReceipt["page_path"] != autoPath {
+		t.Fatal("a private URL preference replaced the opaque path")
+	}
+	get(requestedPath, "", 404)
+	get(requestedPath, owner, 404)
+	createNamed("different-preference", 409)
+	create(publisher, autoReq, parent.ID, autoName, 409)
+	if replay := read(createNamed(autoSlug, 200)); !maps.Equal(autoReceipt, replay) {
+		t.Fatalf("same named creation returned a different receipt: %v", replay)
+	}
 	autoStatus := "/api/agent/status?page_id=" + auto.ID
 	assertPublishFlags := func(bearer string, allowed bool) {
 		t.Helper()
@@ -538,8 +554,13 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	get(autoPath, "", 404)
 	get(autoReview, "", 404)
 	get(autoReview, member, 404)
-	assertHTML(autoReview, founder, []string{"First automated candidate"}, []string{editorPath(auto.ID)})
+	assertHTML(autoReview, founder, []string{"First automated candidate", "<code>" + autoSlug + "</code>"}, []string{editorPath(auto.ID)})
 	get(autoReview, owner, 200)
+	get(requestedPath, "", 404)
+	if w := call("POST", browserCreate, founder, "", url.Values{"name": {"Already public"}, "url_slug": {autoSlug}}, 303); w.Header().Get("Location") != requestedPath {
+		t.Fatalf("the unpublished preference reserved the public URL: %q", w.Header().Get("Location"))
+	}
+	assertHTML(requestedPath, "", []string{"Already public"}, []string{autoName})
 	assertHTML(parentProposals, founder, []string{autoReview}, nil)
 	assertHTML(parentProposals, member, nil, []string{autoReview, autoName})
 
@@ -656,6 +677,16 @@ func TestAgentPrivateSubpagePostgreSQL(t *testing.T) {
 	must(err)
 	if autoPublished.IsUnpublished() || autoPublished.Slug != auto.Slug || autoPublished.PublicRevisionID() != autoReady.ID {
 		t.Fatalf("first approval did not promote the exact child and proposal candidate: %+v", autoPublished)
+	}
+	canonicalAutoPath := requestedPath + "-2"
+	if autoPublished.RequestedURLSlug != autoSlug || pagePath(autoPublished) != canonicalAutoPath ||
+		get(autoPath+"?lang=en", "", 308).Header().Get("Location") != canonicalAutoPath+"?lang=en" {
+		t.Fatalf("first approval did not apply the named URL with a collision suffix: %+v", autoPublished)
+	}
+	assertHTML(canonicalAutoPath, "", []string{autoName}, []string{"Already public"})
+	assertHTML(requestedPath, "", []string{"Already public"}, []string{autoName})
+	if s := read(call("GET", autoStatus, "", publisher, nil, 200)); s["page_path"] != canonicalAutoPath || s["page_id"] != auto.ID {
+		t.Fatalf("status did not report the actual public URL for the same page: %v", s)
 	}
 	if html := public(auto, "", 200); !strings.Contains(html, readyBody) || strings.Contains(html, "Still a private working draft") {
 		t.Fatal("public preview did not serve only the approved candidate")

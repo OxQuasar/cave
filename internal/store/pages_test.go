@@ -26,6 +26,19 @@ func TestTitleSlug(t *testing.T) {
 	}
 }
 
+func TestSubpageURLSlug(t *testing.T) {
+	for _, slug := range []string{"", "reading-room", "volume-2", strings.Repeat("a", 48)} {
+		if !validSubpageURLSlug(slug) {
+			t.Errorf("rejected valid URL name %q", slug)
+		}
+	}
+	for _, slug := range []string{"-leading", "trailing-", "double--dash", "Uppercase", "two words", "研究", "a/b", "a%2fb", "name?query", "name#anchor", strings.Repeat("a", 49), "personal-0a1b2c3d-0000-4000-8000-00000000abcd"} {
+		if validSubpageURLSlug(slug) {
+			t.Errorf("accepted invalid URL name %q", slug)
+		}
+	}
+}
+
 func TestCommunitySlug(t *testing.T) {
 	for name, want := range map[string]string{
 		"Hacker House":      "hacker-house",

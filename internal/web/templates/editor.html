@@ -323,6 +323,9 @@
           <p class="warning">{{$.Lang.T "The live page has changed. The author must rebase and resubmit before you can approve." "线上页面已有更新。作者必须变基并重新提交，之后才可批准。"}}</p>
         {{else}}
           <p>{{if .Data.Page.IsUnpublished}}{{$.Lang.T "Approval publishes this exact candidate as the subpage’s first public version. Rejection leaves the subpage unpublished." "批准后，此提案版本将作为子页面的首个公开版本发布。驳回后，子页面仍未发布。"}}{{else}}{{$.Lang.T "Approval publishes the exact candidate immediately. Rejection leaves the live page unchanged." "批准后将立即发布此提案版本。驳回不会更改线上页面。"}}{{end}}</p>
+          {{if .Data.Page.IsUnpublished}}{{with .Data.Page.RequestedURLSlug}}
+            <p>{{$.Lang.T "Requested public URL name:" "指定的公开网址名称："}} <code>{{.}}</code>. {{$.Lang.T "Cave adds a number if the name is taken." "如果名称已被占用，Cave 会添加数字。"}}</p>
+          {{end}}{{end}}
         {{end}}
         <form class="actions" method="post" action="{{.Data.ReviewURL}}">
           <input type="hidden" name="candidate_id" value="{{$p.CandidateID}}">
