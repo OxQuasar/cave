@@ -40,6 +40,10 @@
     </div>
     <div class="header-tools">
       {{if .PageStorage}}<button type="button" class="nav-action" data-clear-page-storage data-confirm="{{.Lang.T "Clear this page’s saved data in this browser?" "清除此页面在本浏览器中的保存数据？"}}" hidden>{{.Lang.T "Clear saved data" "清除保存的数据"}}</button>{{end}}
+      {{if eq .PersonalTab "page"}}
+        <a class="nav-section" href="/forum">{{.Lang.T "Forum" "论坛"}}</a>
+        <a class="nav-section" href="/users">{{.Lang.T "Users" "用户"}}</a>
+      {{end}}
       <a class="nav-section" href="/directory"{{if eq .Screen "directory"}} aria-current="page"{{end}}>{{.Lang.T "Communities" "社区"}}</a>
       {{if .PersonalTab}}<a class="nav-section" href="/directory/new">{{.Lang.T "Create community" "创建社区"}}</a>{{end}}
       <a class="nav-section" href="/about"{{if eq .Screen "about"}} aria-current="page"{{end}}>{{.Lang.T "About Cave" "关于 Cave"}}</a>

@@ -139,7 +139,7 @@ func TestTrustedShellTemplates(t *testing.T) {
 	}{
 		{"home", view{Title: "Cave", Screen: "home"}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">Let&#39;s Build.</h1>`, `Build your home page on Cave.`, `Whatever we want. Let&#39;s go.`, `class="landing-action" href="/login">Sign in</a>`, `href="/directory"`, `href="/users"`}},
 		{"home", view{Title: "Cave", Screen: "home", Lang: chinese}, []string{`<html lang="zh-CN" class="manual-page">`, `CAVE(1)`, `<h1 id="entry-title">同劳同乐</h1>`, `在 Cave 搭建你的主页。`, `class="landing-action" href="/login">登录</a>`}},
-		{"home", view{Title: "Cave", Screen: "home", User: user}, []string{`CAVE(1)`, `class="landing-action" href="/personal">Open my homepage</a>`}},
+		{"home", view{Title: "Cave", Screen: "home", User: store.User{ID: "applicant"}}, []string{`CAVE(1)`, `class="landing-action" href="/enter">Enter</a>`}},
 		{"directory", view{Title: "Communities", Screen: "directory", Data: []communityLink{{Title: "Hacker House", Path: "/shared/hacker-house", About: "Build together."}}}, []string{`<html lang="en" class="manual-page">`, `CAVE(1)`, `href="/static/entry.css"`, `class="nav-section" href="/directory" aria-current="page">Communities</a>`, `class="nav-section" href="/about">About Cave</a>`, `href="/personal">My Home</a>`, `<span lang="zh-CN">社区</span>`, `<span lang="en">Communities</span>`, `href="/shared/hacker-house">Hacker House</a>`}},
 		{"about", view{}, []string{
 			`<h2>Mission</h2>`, `Builders&#39; community building personal and community pages together with AI. Our goal is to collect talent, connect projects, help creators connect and share projects and ideas.`,

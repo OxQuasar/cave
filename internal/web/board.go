@@ -64,6 +64,10 @@ func (v boardView) ReviewQuery() string {
 }
 
 func (a *app) home(w http.ResponseWriter, r *http.Request, u store.User) {
+	if u.Approved {
+		http.Redirect(w, r, personalPath, http.StatusSeeOther)
+		return
+	}
 	a.render(w, r, http.StatusOK, "home", view{Title: "Cave", User: u})
 }
 

@@ -12,6 +12,60 @@ import (
 	"github.com/OxQuasar/cave/internal/store"
 )
 
+func TestHomeLanding(t *testing.T) {
+	ctx, st := openWebTestStore(t)
+	const origin = "https://cave.example"
+	h := New(st, Config{AppURL: origin})
+	token, hash, err := newToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := openFixtureSession(ctx, st, "member@cave.test", hash, time.Now().UTC().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &http.Cookie{Name: "__Host-cave_session", Value: token}
+	get := func(path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, origin+path, nil)
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	checkLanding := func(w *httptest.ResponseRecorder, action string) {
+		t.Helper()
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `class="landing-action" href="`+action+`"`) {
+			t.Fatalf("expected the public landing page with action %q; got HTTP %d", action, w.Code)
+		}
+	}
+	checkLanding(get("/"), "/login")
+	checkLanding(get("/", session), "/enter")
+
+	if err := submitFixtureEntry(ctx, st, u.ID, "Member", "Hello Cave", string(english), store.EntryOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// A landing opens the default view, not a draft or notice from the root query.
+	w := get("/?lang=zh-CN&view=draft", session)
+	location := w.Header().Get("Location")
+	if w.Code != http.StatusSeeOther || location != "/personal" || w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("signed-in landing: HTTP %d, headers %v", w.Code, w.Header())
+	}
+	w = get(location, append(w.Result().Cookies(), session)...)
+	body := w.Body.String()
+	if w.Code != http.StatusOK || w.Header().Get("Content-Language") != "zh-CN" ||
+		!strings.Contains(body, `href="/personal" aria-current="page"`) || !strings.Contains(body, `href="/personal?view=draft"`) ||
+		!strings.Contains(body, `href="/forum">论坛</a>`) || !strings.Contains(body, `href="/users">用户</a>`) {
+		t.Fatalf("redirect did not open localized My Home with its navigation; HTTP %d", w.Code)
+	}
+
+	if err := st.DeleteSession(ctx, hash); err != nil {
+		t.Fatal(err)
+	}
+	checkLanding(get("/", session), "/login")
+}
+
 func TestApprovalSurvivesMailFailure(t *testing.T) {
 	ctx, st := openWebTestStore(t)
 	const rootEmail, applicantEmail = "root@cave.test", "applicant@cave.test"
