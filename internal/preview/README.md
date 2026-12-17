@@ -5,6 +5,10 @@
 - Keep a dedicated random key of at least 32 bytes. The trusted app checks access before calling `Link(pageID, revisionID)`, using canonical lowercase UUIDs. A grant is replayable until it expires after five minutes, is checked for **every** private file, and is not tied to a session or individually revocable. Refresh by reauthorizing and minting a new link for the same revision. Don't log grant paths, grant-bearing response headers, or grant URLs in app events and telemetry. Neither delivery route is cacheable.
 - Embed with `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" ...>`. Set the app's `frame-src` to the preview origin if the app sets CSP. Do not trust messages or HTML coming from the generated frame. Public boards and personal homepages use `/live/{slug}/{revision}/`, which serves the canvas and its assets only while that revision is the current publication. A personal page’s draft and privately saved revision are never selected by this route. The slug-only `/live/{slug}/` alias follows the current publication; it does not serve personal files before the owner publishes. Private drafts and pinned proposal previews use grants.
 
+## Scrolling in Cave
+
+Published community pages and subpages use the surrounding Cave page to scroll when the sandboxed canvas fits its content. Use normal document flow for long readers and catalogues; an inner panel with its own overflow still scrolls separately. Cave keeps a scrollable iframe when fitting is unavailable or the page grows with its viewport. Drafts, proposals, personal pages, and standalone preview URLs keep their existing behavior. The fitted embed changes neither the saved files nor the standalone preview response.
+
 ## Live page data
 
 Include `<script src="./.cave/data.js"></script>` before your own script. `await cave.data.list(name, {limit:25, cursor})` returns `{items, nextCursor}`. Default limit is 25 (1–50 allowed); omit `cursor` on the first fetch, pass back `nextCursor`, and stop at `null`. Paging is bounded; changes between reads may shift boundaries.

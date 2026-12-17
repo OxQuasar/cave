@@ -32,7 +32,7 @@
 .community-canvas-toolbar p { margin-top: .45rem; }
 .community-canvas-toolbar .image-upload { margin: 0; }
 .community-canvas-toolbar .image-upload[open] { flex-basis: 100%; }
-.community-canvas .preview { height: max(24rem, 80dvh); border: 0; }
+.community-canvas .preview { height: max(24rem, 80dvh, var(--cave-preview-height, 0px)); border: 0; }
 .subpage-index details { position: relative; }
 .subpage-index summary { border: 1px solid var(--border); padding: .5rem .8rem; background: var(--surface); font-weight: 600; }
 .subpage-index-drawer {

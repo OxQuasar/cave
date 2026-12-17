@@ -4,6 +4,7 @@ package preview
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -46,6 +47,9 @@ type Server struct {
 	now           func() time.Time
 	candidates    candidates
 }
+
+//go:embed frame-fit.js
+var frameFitScript string
 
 const basePolicy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; " +
 	"form-action 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; frame-ancestors "
@@ -271,6 +275,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("Content-Security-Policy", s.policy+"; script-src 'unsafe-inline' "+prefix+
 			"; style-src 'unsafe-inline' "+prefix+"; connect-src "+prefix+"; img-src "+prefix+"images/ https:")
+		if route == "live" && livePin != "" && page.IsCommunity() {
+			// Only framed documents get the helper. Direct readers and the saved
+			// revision keep their original bytes; the sandbox is unchanged.
+			h.Add("Vary", "Sec-Fetch-Dest")
+			if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+				body += "\n<script>((appOrigin) => {\n" + frameFitScript + "\n})(" + strconv.Quote(s.appOrigin) + ");</script>"
+			}
+		}
 	default:
 		// Opaque-origin modules (including imports) need non-credentialed
 		// CORS. Only successful static asset responses are shared this way.

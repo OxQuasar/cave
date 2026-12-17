@@ -50,7 +50,8 @@
           {{if and $.User.Approved (not $.Data.PublishedOnly)}}{{template "deletionActions" (deletionForm $.Lang . "board")}}{{end}}
         </section>
       {{end}}{{end}}
-      <div class="community-canvas">{{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}</div>
+      {{if and (not $editing) .Data.LiveURL}}<script src="/static/page-fit.js"></script>{{end}}
+      <div class="community-canvas"{{if and (not $editing) .Data.LiveURL}} data-fit-preview{{end}}>{{template "pageDocument" (pair .Lang (.Data.Frame .Lang))}}</div>
     </section>
     {{if .Data.Children}}
       <nav class="subpage-nav subpage-index" aria-label="{{.Lang.T "Subpages" "子页面"}}">

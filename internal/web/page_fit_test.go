@@ -1,0 +1,186 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OxQuasar/cave/internal/preview"
+	"github.com/OxQuasar/cave/internal/store"
+)
+
+type fitPreviewSource struct{ languagePreviewSource }
+
+const fitFixture = `<!doctype html><style>
+  * { box-sizing: border-box; } body { margin: 0; } main { min-height: 100vh; }
+  article { height: 66000px; display: flex; flex-direction: column; justify-content: space-between; }
+</style><main><details><summary>Shelf</summary><article><p>Beginning</p><a id="end" href="./short.html">End</a></article></details></main>
+<script>
+addEventListener('message', event => {
+  if (event.data === 'read-size') parent.postMessage({kind:'size', content:document.documentElement.scrollHeight, viewport:innerHeight, scroll:scrollY, open:document.querySelector('details').open}, '*');
+  if (event.data === 'toggle-shelf') {
+    const summary = document.querySelector('summary');
+    summary.focus(); summary.click();
+  }
+  if (event.data === 'next') document.querySelector('#end').click();
+});
+</script>`
+
+func (s fitPreviewSource) Revision(_ context.Context, pageID, revisionID string) (store.Revision, error) {
+	return store.Revision{ID: revisionID, PageID: pageID, Files: map[string]string{
+		"index.html": fitFixture, "short.html": `<!doctype html><p>Short companion page</p>`,
+		"growing.html": `<!doctype html><style>body { margin:0; min-height:calc(100vh + 1px) }</style>`,
+		"alternating.html": `<!doctype html><style>
+			body { margin:0; min-height:1500px } @media (min-height:1000px) { body { min-height:900px } }
+		</style>`,
+	}}, nil
+}
+
+func TestBrowserPublishedPageFit(t *testing.T) {
+	browser := os.Getenv("CAVE_PREVIEW_BROWSER")
+	if browser == "" {
+		t.Skip("set CAVE_PREVIEW_BROWSER to a Chromium executable")
+	}
+	appServer, previewServer := httptest.NewUnstartedServer(nil), httptest.NewUnstartedServer(nil)
+	defer appServer.Close()
+	defer previewServer.Close()
+	appOrigin := "http://" + strings.Replace(appServer.Listener.Addr().String(), "127.0.0.1", "localhost", 1)
+	previewOrigin := "http://" + previewServer.Listener.Addr().String()
+	page := store.Page{ID: "20c4a669-350a-46ac-a435-16fd591d73b5", LiveID: "960af53a-7232-4133-a973-7f6fe40aff40", Kind: "shared", Slug: "example"}
+	pv, err := preview.New(fitPreviewSource{languagePreviewSource{page: page}}, appOrigin, previewOrigin, bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewServer.Config.Handler = pv
+	previewServer.Start()
+
+	live := previewOrigin + "/live/example/" + page.LiveID + "/"
+	for _, tt := range []struct {
+		destination string
+		fitted      bool
+	}{{"document", false}, {"iframe", true}} {
+		r := httptest.NewRequest("GET", strings.TrimPrefix(live, previewOrigin), nil)
+		r.Host = previewServer.Listener.Addr().String()
+		r.Header.Set("Sec-Fetch-Dest", tt.destination)
+		w := httptest.NewRecorder()
+		pv.ServeHTTP(w, r)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "cave:fit-preview") != tt.fitted ||
+			(!tt.fitted && w.Body.String() != fitFixture) || !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;") {
+			t.Fatalf("unexpected %s preview response", tt.destination)
+		}
+	}
+
+	a := &app{config: Config{AppURL: appOrigin, PreviewURL: previewOrigin, Log: slog.Default()}}
+	if err := a.configure(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	results := make(chan string, 1)
+	mux.HandleFunc("GET /fit-result", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case results <- r.URL.Query().Get("result"):
+		default:
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /static/{asset...}", a.static)
+	mux.HandleFunc("GET /test.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write([]byte(`
+addEventListener('load', async () => {
+  const frame = document.querySelector('iframe');
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const call = data => frame.contentWindow.postMessage(data, '*');
+  let size;
+  addEventListener('message', event => {
+    if (event.source === frame.contentWindow && event.data?.kind === 'size') size = event.data;
+  });
+  const wait = async predicate => {
+    for (let i = 0; i < 45; i++) {
+      call('read-size'); await sleep(35);
+      if (predicate()) return true;
+    }
+    return false;
+  };
+  const mark = result => fetch('/fit-result?result=' + encodeURIComponent(result));
+  const base = frame.clientHeight;
+  if (location.pathname === '/growing' || location.pathname === '/alternating') {
+    const property = () => frame.style.getPropertyValue('--cave-preview-height');
+    if (!await wait(property)) return mark('never tried to fit');
+    if (!await wait(() => !property() && frame.clientHeight === base)) return mark('failed to fall back: ' + property());
+    await sleep(200);
+    return mark(!property() ? 'fallback' : 'did not stay in fallback');
+  }
+  call('toggle-shelf');
+  if (location.pathname === '/fallback') {
+    return mark(await wait(() => size?.content > 66000 && frame.clientHeight < 1500) ? 'fallback' : 'fallback failed');
+  }
+  if (!await wait(() => size?.viewport >= 66000 && size?.content <= frame.clientHeight)) return mark('expand failed ' + JSON.stringify(size));
+  call('toggle-shelf');
+  if (!await wait(() => !size?.open && frame.clientHeight < Math.max(1200, base + 50))) return mark('collapse failed ' + frame.clientHeight + ' ' + JSON.stringify(size));
+  call('toggle-shelf');
+  if (!await wait(() => frame.clientHeight > 66000)) return mark('reopen failed');
+  call('next');
+  if (!await wait(() => frame.clientHeight < 1200)) return mark('navigation failed');
+  mark('one-scroll');
+});`))
+	})
+	mux.HandleFunc("GET /{screen}", func(w http.ResponseWriter, r *http.Request) {
+		var body bytes.Buffer
+		canvas, screen := live, r.PathValue("screen")
+		if screen == "growing" || screen == "alternating" {
+			canvas += screen + ".html"
+		}
+		a.render(bufferResponse{w, &body}, r, http.StatusOK, "board", view{Data: boardView{Page: page, LiveURL: canvas}})
+		html := bytes.Replace(body.Bytes(), []byte("</head>"), []byte(`<script src="/test.js"></script></head>`), 1)
+		if screen == "fallback" {
+			// Same preview but no receiving shell: the content must still scroll.
+			html = bytes.Replace(html, []byte(`<script src="/static/page-fit.js"></script>`), nil, 1)
+		}
+		_, _ = w.Write(html)
+	})
+	appServer.Config.Handler = a.protect(mux)
+	appServer.Start()
+
+	for _, tt := range []struct{ name, screen, viewport, result string }{
+		{"desktop", "board", "1280,800", "one-scroll"},
+		{"narrow", "board", "390,844", "one-scroll"},
+		{"no-helper", "fallback", "390,844", "fallback"},
+		{"viewport-growth", "growing", "1280,800", "fallback"},
+		{"viewport-oscillation", "alternating", "1280,800", "fallback"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-background-networking", "--no-first-run",
+				"--no-default-browser-check", "--user-data-dir="+t.TempDir(), "--window-size="+tt.viewport,
+				appOrigin+"/"+tt.screen)
+			var logs bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &logs, &logs
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			// Use real time: virtual-time DOM dumps can advance past the
+			// cross-process iframe layout and resize events being tested.
+			select {
+			case result := <-results:
+				cancel()
+				<-done
+				if result != tt.result {
+					t.Fatalf("expected %q, got %q", tt.result, result)
+				}
+			case err := <-done:
+				t.Fatalf("browser did not report a result (%v): %s", err, &logs)
+			}
+		})
+	}
+}
