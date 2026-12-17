@@ -40,7 +40,21 @@ func (s fitPreviewSource) Revision(_ context.Context, pageID, revisionID string)
 		"index.html": fitFixture, "short.html": `<!doctype html><p>Short companion page</p>`,
 		"slow.html":     strings.Replace(fitFixture, "<main>", `<img src="./images/held-image.png" width="1" height="1" style="position:absolute"><main>`, 1),
 		"unfitted.html": `<!doctype html><article style="height: 2000px">Standalone content</article>`,
-		"growing.html":  `<!doctype html><style>body { margin:0; min-height:calc(100vh + 1px) }</style>`,
+		"burst.html": `<!doctype html><style>body { margin:0 }</style><article style="height:1400px">Changing content</article>
+<script>
+let finished = false;
+addEventListener('message', async event => {
+  if (event.data === 'read-size') parent.postMessage({kind:'size', content:document.documentElement.scrollHeight, viewport:innerHeight, finished}, '*');
+  if (event.data !== 'resize-burst') return;
+  const article = document.querySelector('article');
+  for (let i = 1; i <= 18; i++) {
+    article.style.height = (1400 + i * 100) + 'px';
+    await new Promise(resolve => setTimeout(resolve, 48));
+  }
+  finished = true;
+});
+</script>`,
+		"growing.html": `<!doctype html><style>body { margin:0; min-height:calc(100vh + 1px) }</style>`,
 		"alternating.html": `<!doctype html><style>
 			body { margin:0; min-height:1500px } @media (min-height:1000px) { body { min-height:900px } }
 		</style>`,
@@ -138,12 +152,35 @@ addEventListener(slow ? 'DOMContentLoaded' : 'load', async () => {
   };
   const mark = result => fetch('/fit-result?result=' + encodeURIComponent(result));
   const base = frame.clientHeight;
+  const property = () => frame.style.getPropertyValue('--cave-preview-height');
   if (location.pathname === '/growing' || location.pathname === '/alternating') {
-    const property = () => frame.style.getPropertyValue('--cave-preview-height');
     if (!await wait(property)) return mark('never tried to fit');
     if (!await wait(() => !property() && frame.clientHeight === base)) return mark('failed to fall back: ' + property());
-    await sleep(200);
-    return mark(!property() ? 'fallback' : 'did not stay in fallback');
+    // Permit at most one automatic retry while the layout is still unstable.
+    let refits = 0, fitted = false;
+    const observer = new MutationObserver(() => {
+      if (property() && !fitted) refits++;
+      fitted = !!property();
+    });
+    observer.observe(frame, {attributeFilter: ['style']});
+    await sleep(3000);
+    observer.disconnect();
+    return mark(!property() && refits <= 1 ? 'fallback' : 'did not stay in fallback: ' + refits);
+  }
+  if (location.pathname === '/burst') {
+    if (!await wait(() => size?.viewport === 1400)) return mark('burst fixture did not fit initially');
+    // Begin in a fresh resize-rate window instead of straddling a boundary.
+    await sleep(1050);
+    const updates = [];
+    const observer = new MutationObserver(() => updates.push([Math.round(performance.now()), property()]));
+    observer.observe(frame, {attributeFilter: ['style']});
+    call('resize-burst');
+    const paused = await wait(() => !property());
+    observer.disconnect();
+    if (!paused) return mark('burst did not trip the resize guard: ' + JSON.stringify({size, updates}));
+    if (!await wait(() => size?.finished)) return mark('burst did not finish');
+    if (!await wait(() => size?.viewport === 3200 && size.content === 3200)) return mark('fit did not recover: ' + JSON.stringify(size));
+    return mark('one-scroll');
   }
   if (slow && !await wait(() => size?.ready === 'interactive')) return mark('image was not held');
   call('toggle-shelf');
@@ -178,7 +215,7 @@ addEventListener(slow ? 'DOMContentLoaded' : 'load', async () => {
 	mux.HandleFunc("GET /{screen}", func(w http.ResponseWriter, r *http.Request) {
 		var body bytes.Buffer
 		canvas, screen := live, r.PathValue("screen")
-		if screen == "growing" || screen == "alternating" || screen == "slow" {
+		if screen == "growing" || screen == "alternating" || screen == "slow" || screen == "burst" {
 			canvas += screen + ".html"
 		}
 		a.render(bufferResponse{w, &body}, r, http.StatusOK, "board", view{Data: boardView{Page: page, LiveURL: canvas}})
@@ -196,6 +233,7 @@ addEventListener(slow ? 'DOMContentLoaded' : 'load', async () => {
 		{"desktop", "board", "1280,800", "one-scroll"},
 		{"narrow", "board", "390,844", "one-scroll"},
 		{"slow-image", "slow", "1280,800", "one-scroll"},
+		{"burst-recovery", "burst", "1280,800", "one-scroll"},
 		{"no-helper", "fallback", "390,844", "fallback"},
 		{"viewport-growth", "growing", "1280,800", "fallback"},
 		{"viewport-oscillation", "alternating", "1280,800", "fallback"},

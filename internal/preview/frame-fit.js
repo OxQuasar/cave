@@ -10,16 +10,21 @@ if (window !== parent && typeof ResizeObserver === 'function') {
             port?.close();
             const {port1, port2} = new MessageChannel();
             port = port1;
-            lastHeight = -1;
+            port.onmessage = ({data}) => {
+                if (data === 'cave:fit-preview-measure') remeasure();
+            };
             parent.postMessage('cave:fit-preview-ready', appOrigin, [port2]);
+            remeasure();
+        }
+        function remeasure() {
+            lastHeight = -1;
             queue();
         }
         addEventListener('message', event => {
             if (event.source === parent && event.origin === appOrigin &&
                 event.data?.type === 'cave:fit-preview-check' && Number.isInteger(event.data.check)) {
                 port.postMessage({check: event.data.check});
-                lastHeight = -1;
-                queue();
+                remeasure();
             }
         });
         function measure() {

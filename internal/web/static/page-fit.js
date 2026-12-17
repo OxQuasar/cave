@@ -2,6 +2,7 @@
     const frames = new WeakMap();
     const selector = '[data-fit-preview] > iframe[data-cave-preview]';
     const heightProperty = '--cave-preview-height';
+    const resizeWindow = 1000;
     let nextCheck = 0;
 
     function stop(frame, state) {
@@ -10,20 +11,13 @@
         frame.style.removeProperty(heightProperty);
     }
 
-    function setHeight(frame, state, height) {
-        if (height === frame.style.getPropertyValue(heightProperty)) return true;
-        const now = performance.now();
-        if (now - state.windowStart >= 1000) {
+    function takeResizeSlot(state, now) {
+        if (now - state.windowStart >= resizeWindow) {
             state.windowStart = now;
             state.changes = 0;
         }
-        if (++state.changes > 12) {
-            // Break resize feedback. Reopening a port cannot reset this budget.
-            stop(frame, state);
-            return false;
-        }
-        frame.style.setProperty(heightProperty, height);
-        return true;
+        // Reopening a port cannot reset the iframe's budget.
+        return ++state.changes <= 12;
     }
 
     addEventListener('message', ({data, origin, source, ports}) => {
@@ -36,8 +30,43 @@
         const [port] = ports;
         state.port = port;
         state.check = null;
+        let paused = false, retrying = false, retryTimer, lastChange = 0;
+        const active = () => frame.isConnected && state.port === port && !state.check?.expired;
+
+        function retryWhenQuiet() {
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+                if (!active()) return;
+                paused = false;
+                retrying = true;
+                lastChange = performance.now();
+                // Measure again at the fallback viewport, not at a stale height.
+                port.postMessage('cave:fit-preview-measure');
+            }, resizeWindow);
+        }
+
+        function applyHeight(next) {
+            if (next === frame.style.getPropertyValue(heightProperty)) return true;
+            const now = performance.now();
+            if (now - lastChange >= resizeWindow) retrying = false;
+            lastChange = now;
+            if (takeResizeSlot(state, now)) {
+                frame.style.setProperty(heightProperty, next);
+                return true;
+            }
+            if (retrying) {
+                // A second burst without a stable interval is resize feedback.
+                stop(frame, state);
+            } else {
+                paused = true;
+                frame.style.removeProperty(heightProperty);
+                retryWhenQuiet();
+            }
+            return false;
+        }
+
         // A newly ready document must measure from the default viewport.
-        if (!setHeight(frame, state, '')) return;
+        applyHeight('');
         let height, point, pending = false;
         port.onmessage = ({data}) => {
             if (!frame.isConnected || state.port !== port) return;
@@ -46,6 +75,10 @@
                 return;
             }
             if (state.check?.expired) return;
+            if (paused) {
+                if (typeof data === 'number') retryWhenQuiet();
+                return;
+            }
             if (typeof data === 'number') height = data;
             else if (Number.isInteger(data?.reveal)) point = data.reveal;
             else return;
@@ -53,7 +86,7 @@
             pending = true;
             setTimeout(() => {
                 pending = false;
-                if (!frame.isConnected || state.port !== port || state.check?.expired) {
+                if (!active()) {
                     height = point = undefined;
                     return;
                 }
@@ -61,7 +94,10 @@
                 if (height !== undefined) {
                     const next = Number.isInteger(height) && height > 0 && height <= 262144 ? `${height}px` : '';
                     height = undefined;
-                    if (!setHeight(frame, state, next)) return;
+                    if (!applyHeight(next)) {
+                        point = undefined;
+                        return;
+                    }
                 }
                 // Keep any requested scroll inside the focused frame, and
                 // require a recent actual interaction, not persistent focus alone.
