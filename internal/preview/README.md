@@ -7,7 +7,7 @@
 
 ## Scrolling in Cave
 
-Published community pages and subpages use the surrounding Cave page to scroll when the sandboxed canvas fits its content. Use normal document flow for long readers and catalogues; an inner panel with its own overflow still scrolls separately. Cave keeps a scrollable iframe when fitting is unavailable or the page grows with its viewport. Drafts, proposals, personal pages, and standalone preview URLs keep their existing behavior. The fitted embed changes neither the saved files nor the standalone preview response.
+Published community pages and subpages use the surrounding Cave page to scroll when the sandboxed canvas fits its content. Fitting starts when the preview DOM is ready, without waiting for images. Use normal document flow for long readers and catalogues; an inner panel with its own overflow still scrolls separately. Cave keeps a scrollable iframe when fitting is unavailable or the page grows with its viewport. Drafts, proposals, personal pages, and standalone preview URLs keep their existing behavior. The fitted embed changes neither the saved files nor the standalone preview response.
 
 ## Live page data
 

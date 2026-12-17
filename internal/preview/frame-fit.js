@@ -1,15 +1,27 @@
-// This runs in the opaque preview. It reports layout, never receives app data.
+// This runs in the opaque preview. Its channel carries layout, not app data.
 if (window !== parent && typeof ResizeObserver === 'function') {
-    addEventListener('message', function connect(event) {
-        if (event.source !== parent || event.origin !== appOrigin ||
-            event.data !== 'cave:fit-preview' || event.ports.length !== 1) return;
-        removeEventListener('message', connect);
-        const [port] = event.ports;
+    function start() {
         const root = document.documentElement;
         const body = document.body;
         if (!body) return;
 
-        let pending = false, lastHeight = -1, closed = false, initialFragment = true;
+        let port, pending = false, lastHeight = -1, closed = false, initialFragment = true;
+        function connect() {
+            port?.close();
+            const {port1, port2} = new MessageChannel();
+            port = port1;
+            lastHeight = -1;
+            parent.postMessage('cave:fit-preview-ready', appOrigin, [port2]);
+            queue();
+        }
+        addEventListener('message', event => {
+            if (event.source === parent && event.origin === appOrigin &&
+                event.data?.type === 'cave:fit-preview-check' && Number.isInteger(event.data.check)) {
+                port.postMessage({check: event.data.check});
+                lastHeight = -1;
+                queue();
+            }
+        });
         function measure() {
             pending = false;
             const viewport = root.clientHeight;
@@ -66,6 +78,10 @@ if (window !== parent && typeof ResizeObserver === 'function') {
             if (!event.defaultPrevented && link?.href === location.href && location.hash) revealFragment();
         });
         document.addEventListener('focusin', event => reveal(event.target));
-        queue();
-    });
+        addEventListener('pageshow', event => { if (event.persisted) connect(); });
+        connect();
+    }
+    // The document can lay out before its images (and thus iframe load) finish.
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start, {once: true});
+    else start();
 }

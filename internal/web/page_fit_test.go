@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,19 +25,22 @@ const fitFixture = `<!doctype html><style>
 </style><main><details><summary>Shelf</summary><article><p>Beginning</p><a id="end" href="./short.html">End</a></article></details></main>
 <script>
 addEventListener('message', event => {
-  if (event.data === 'read-size') parent.postMessage({kind:'size', content:document.documentElement.scrollHeight, viewport:innerHeight, scroll:scrollY, open:document.querySelector('details').open}, '*');
+  if (event.data === 'read-size') parent.postMessage({kind:'size', content:document.documentElement.scrollHeight, viewport:innerHeight, open:document.querySelector('details').open, ready:document.readyState}, '*');
   if (event.data === 'toggle-shelf') {
     const summary = document.querySelector('summary');
     summary.focus(); summary.click();
   }
   if (event.data === 'next') document.querySelector('#end').click();
+  if (event.data === 'unfitted') location.href = './unfitted.html';
 });
 </script>`
 
 func (s fitPreviewSource) Revision(_ context.Context, pageID, revisionID string) (store.Revision, error) {
 	return store.Revision{ID: revisionID, PageID: pageID, Files: map[string]string{
 		"index.html": fitFixture, "short.html": `<!doctype html><p>Short companion page</p>`,
-		"growing.html": `<!doctype html><style>body { margin:0; min-height:calc(100vh + 1px) }</style>`,
+		"slow.html":     strings.Replace(fitFixture, "<main>", `<img src="./images/held-image.png" width="1" height="1" style="position:absolute"><main>`, 1),
+		"unfitted.html": `<!doctype html><article style="height: 2000px">Standalone content</article>`,
+		"growing.html":  `<!doctype html><style>body { margin:0; min-height:calc(100vh + 1px) }</style>`,
 		"alternating.html": `<!doctype html><style>
 			body { margin:0; min-height:1500px } @media (min-height:1000px) { body { min-height:900px } }
 		</style>`,
@@ -58,10 +62,28 @@ func TestBrowserPublishedPageFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewServer.Config.Handler = pv
-	previewServer.Start()
-
 	live := previewOrigin + "/live/example/" + page.LiveID + "/"
+	livePath := strings.TrimPrefix(live, previewOrigin)
+	releaseImage := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseImage) }) }
+	defer release()
+	previewServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case livePath + "images/held-image.png":
+			select {
+			case <-releaseImage:
+				http.NotFound(w, r)
+			case <-r.Context().Done():
+			}
+			return
+		case livePath + "unfitted.html":
+			// Simulate navigation to a document without the fitting script.
+			r.Header.Del("Sec-Fetch-Dest")
+		}
+		pv.ServeHTTP(w, r)
+	})
+	previewServer.Start()
 	for _, tt := range []struct {
 		destination string
 		fitted      bool
@@ -90,11 +112,16 @@ func TestBrowserPublishedPageFit(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /release-fit-image", func(w http.ResponseWriter, _ *http.Request) {
+		release()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /static/{asset...}", a.static)
 	mux.HandleFunc("GET /test.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
 		_, _ = w.Write([]byte(`
-addEventListener('load', async () => {
+const slow = location.pathname === '/slow';
+addEventListener(slow ? 'DOMContentLoaded' : 'load', async () => {
   const frame = document.querySelector('iframe');
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const call = data => frame.contentWindow.postMessage(data, '*');
@@ -118,15 +145,31 @@ addEventListener('load', async () => {
     await sleep(200);
     return mark(!property() ? 'fallback' : 'did not stay in fallback');
   }
+  if (slow && !await wait(() => size?.ready === 'interactive')) return mark('image was not held');
   call('toggle-shelf');
   if (location.pathname === '/fallback') {
     return mark(await wait(() => size?.content > 66000 && frame.clientHeight < 1500) ? 'fallback' : 'fallback failed');
   }
-  if (!await wait(() => size?.viewport >= 66000 && size?.content <= frame.clientHeight)) return mark('expand failed ' + JSON.stringify(size));
+  const fitsShelf = () => size?.open && size.viewport >= 66000 && size.content <= frame.clientHeight;
+  if (!await wait(fitsShelf)) return mark('expand failed ' + JSON.stringify(size));
   call('toggle-shelf');
   if (!await wait(() => !size?.open && frame.clientHeight < Math.max(1200, base + 50))) return mark('collapse failed ' + frame.clientHeight + ' ' + JSON.stringify(size));
   call('toggle-shelf');
-  if (!await wait(() => frame.clientHeight > 66000)) return mark('reopen failed');
+  if (!await wait(fitsShelf)) return mark('reopen failed');
+  if (slow) {
+    if (size.ready !== 'interactive') return mark('shelf did not fit before load');
+    let dropped = false;
+    const observer = new MutationObserver(() => { if (frame.clientHeight < 66000) dropped = true; });
+    observer.observe(frame, {attributeFilter: ['style']});
+    await fetch('/release-fit-image', {method: 'POST'});
+    if (!await wait(() => size?.ready === 'complete' && fitsShelf())) return mark('shelf did not fit after load');
+    await sleep(600);
+    observer.disconnect();
+    if (dropped || frame.clientHeight < 66000) return mark('load interrupted fit');
+    call('unfitted');
+    if (!await wait(() => frame.clientHeight < 1200)) return mark('unfitted navigation kept stale height');
+    return mark('one-scroll');
+  }
   call('next');
   if (!await wait(() => frame.clientHeight < 1200)) return mark('navigation failed');
   mark('one-scroll');
@@ -135,7 +178,7 @@ addEventListener('load', async () => {
 	mux.HandleFunc("GET /{screen}", func(w http.ResponseWriter, r *http.Request) {
 		var body bytes.Buffer
 		canvas, screen := live, r.PathValue("screen")
-		if screen == "growing" || screen == "alternating" {
+		if screen == "growing" || screen == "alternating" || screen == "slow" {
 			canvas += screen + ".html"
 		}
 		a.render(bufferResponse{w, &body}, r, http.StatusOK, "board", view{Data: boardView{Page: page, LiveURL: canvas}})
@@ -152,6 +195,7 @@ addEventListener('load', async () => {
 	for _, tt := range []struct{ name, screen, viewport, result string }{
 		{"desktop", "board", "1280,800", "one-scroll"},
 		{"narrow", "board", "390,844", "one-scroll"},
+		{"slow-image", "slow", "1280,800", "one-scroll"},
 		{"no-helper", "fallback", "390,844", "fallback"},
 		{"viewport-growth", "growing", "1280,800", "fallback"},
 		{"viewport-oscillation", "alternating", "1280,800", "fallback"},
