@@ -118,8 +118,17 @@
         if (action !== 'members') throw new TypeError('Unknown Cave page action.');
         parent.postMessage({type: 'cave:page-action', action}, '*');
     }
+    // Existing canvas handlers pass only a URL. Preserve modifiers for the
+    // matching anchor while its real click is being dispatched.
+    let modifiedClick;
+    addEventListener('click', event => {
+        modifiedClick = event.isTrusted && event.button === 0 && (event.ctrlKey || event.metaKey) ? event : null;
+    }, true);
     function openLink(url) {
-        parent.postMessage({type: 'cave:page-link', url}, '*');
+        const anchor = modifiedClick && modifiedClick.eventPhase !== Event.NONE &&
+            modifiedClick.composedPath().find(node => node instanceof HTMLAnchorElement);
+        const newTab = !!anchor && anchor.href === url;
+        parent.postMessage({type: 'cave:page-link', url, newTab}, '*');
     }
     function enter() {
         if (nonce && navigator.userActivation.isActive) parent.postMessage({type: 'cave:post-entry', nonce, path}, appOrigin);

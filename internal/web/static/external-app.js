@@ -62,7 +62,8 @@ window.addEventListener("message", event => {
         const web = scheme === "https" || scheme === "http";
         const communityPath = web && linkedCommunityPath(source, url);
         if (communityPath) {
-            location.assign(communityPath);
+            if (event.data.newTab === true) window.open(communityPath, "_blank", "noopener,noreferrer");
+            else location.assign(communityPath);
             return;
         }
         const publicPage = url.pathname === "/forum" || /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname);
