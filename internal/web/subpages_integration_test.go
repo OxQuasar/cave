@@ -159,16 +159,10 @@ func TestCommunitySubpagesPostgreSQL(t *testing.T) {
 		!strings.Contains(rootHTML[index:], pageLink(pagePath(shelf))) || strings.Contains(rootHTML, `href="`+pagePath(volume)+`"`) {
 		t.Fatal("public root did not expose only its immediate child in the bottom Index")
 	}
+	if !strings.Contains(rootHTML, `data-preview-origin="`+previewOrigin+`"`) {
+		t.Fatal("the trusted link bridge did not receive the configured reader origin")
+	}
 	html := call("GET", pagePath(deep)+"?lang=zh-CN", "", "", nil, 200).Body.String()
-	_, after, _ := strings.Cut(html, `data-cave-public-links>`)
-	registry, _, _ := strings.Cut(after, `</script>`)
-	var links publicCommunityLinks
-	if err := json.Unmarshal([]byte(registry), &links); err != nil {
-		t.Fatalf("invalid public registry on leaf: %v", err)
-	}
-	if links.Paths[pagePath(sibling)] != pagePath(sibling) || links.Previews[sibling.Slug] != sibling.PublicRevisionID() {
-		t.Fatal("a published work on another branch should be linkable from the leaf")
-	}
 	if strings.Contains(html, `class="subpage-nav subpage-index"`) {
 		t.Fatal("leaf page unexpectedly had an Index")
 	}

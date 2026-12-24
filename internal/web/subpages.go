@@ -20,38 +20,7 @@ func (a *app) loadSubpageNavigation(ctx context.Context, v *boardView) error {
 		return err
 	}
 	v.Ancestors, v.Children = communityLinks(ancestors), communityLinks(children)
-	if a.preview != "" {
-		pages, err := a.store.PublishedCommunityPages(ctx, v.Page.RootID())
-		if err != nil {
-			return err
-		}
-		v.PublicLinks = communityNavigation(a.preview, pages)
-	}
 	return nil
-}
-
-// Machine-readable links are separate from the visible breadcrumbs and Index.
-// The canvas bridge matches against public routes rendered by the app, not a
-// path pattern that could also match an authenticated route or an unpublished page.
-type publicCommunityLinks struct {
-	PreviewOrigin string            `json:"previewOrigin"`
-	Paths         map[string]string `json:"paths"`
-	Previews      map[string]string `json:"previews"`
-}
-
-func communityNavigation(previewOrigin string, pages []store.Page) *publicCommunityLinks {
-	nav := &publicCommunityLinks{PreviewOrigin: previewOrigin, Paths: map[string]string{}, Previews: map[string]string{}}
-	for i, link := range communityLinks(pages) {
-		p := pages[i]
-		if revision := p.PublicRevisionID(); p.IsCommunity() && revision != "" {
-			nav.Paths[link.Path] = link.Path
-			for _, alias := range strings.Fields(link.LegacyPaths) {
-				nav.Paths[alias] = link.Path
-			}
-			nav.Previews[p.Slug] = revision
-		}
-	}
-	return nav
 }
 
 func communityLinks(pages []store.Page) []communityLink {

@@ -84,9 +84,10 @@ type view struct {
 	Message              string
 	Back                 string
 	PersonalTab          string
-	NotificationCount    int  // Unread notices and pending actions, for the header.
-	PendingEntries       int  // Entry requests awaiting review, visible only to root admins.
-	ExternalApps         bool // The page hosts a Cave preview with app launchers.
+	NotificationCount    int    // Unread notices and pending actions, for the header.
+	PendingEntries       int    // Entry requests awaiting review, visible only to root admins.
+	ExternalApps         bool   // The page hosts a Cave preview with app launchers.
+	PreviewOrigin        string // Trusted public reader origin for canvas navigation.
 	Data                 any
 }
 
@@ -377,6 +378,9 @@ func (a *app) static(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	v.Screen = name
+	if v.ExternalApps {
+		v.PreviewOrigin = a.preview
+	}
 	v.Lang = requestLanguage(r)
 	v.LangENURL, v.LangZHURL = languageLinks(r, v)
 	if name != "board" { // A community page title is supplied by its author.

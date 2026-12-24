@@ -22,30 +22,44 @@ function externalURL(value) {
     return url;
 }
 
-const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const filePart = /^(?!\.)[a-zA-Z0-9._-]+(?<!\.)$/;
+function isPublicPreview(url) {
+    // The configured reader origin is separate from the app. Only its public
+    // route bypasses the warning; the server validates the publication and file.
+    if (url.origin !== panel.dataset.previewOrigin) return false;
+    const path = /^\/live\/[a-z0-9][a-z0-9-]{0,62}\/(.*)$/.exec(url.pathname)?.[1];
+    return path === "" || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/$/.test(path) ||
+        /^(?:[a-zA-Z0-9_-][a-zA-Z0-9._-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.(?:html|txt)$/.test(path);
+}
 
-function linkedCommunityDestination(source, url) {
-    const links = source.closest(".community")?.querySelector("script[data-cave-public-links]");
-    if (!links) return null;
-    let nav;
-    try { nav = JSON.parse(links.textContent); } catch { return null; }
-    if (url.origin === location.origin) {
-        if (url.href !== url.origin + url.pathname || !Object.hasOwn(nav.paths, url.pathname)) return null;
-        return nav.paths[url.pathname];
+function needsCaveConfirmation(url) {
+    // Transient activation alone does not prove that a preview visitor meant
+    // to open a private tool or acknowledge a notice. Those links need a
+    // trusted click. Decode and clean paths like the server's router does.
+    let decoded;
+    try { decoded = decodeURIComponent(url.pathname); } catch { return true; }
+    const segments = [];
+    for (const part of decoded.split("/")) {
+        if (part === "..") segments.pop();
+        else if (part && part !== ".") segments.push(part);
     }
-    if (url.origin !== nav.previewOrigin || url.href !== url.origin + url.pathname + url.hash) return null;
-    // Allow reader files and passage anchors only beneath an exact published
-    // same-community preview. The separate preview server still checks the
-    // current publication and file existence and applies its normal sandbox.
-    const [, route, slug, ...parts] = url.pathname.split("/");
-    if (route !== "live" || parts.length === 0 || !Object.hasOwn(nav.previews, slug)) return null;
-    if (revisionID.test(parts[0]) && parts.length > 1 && parts.shift() !== nav.previews[slug]) return null;
-    const file = parts.join("/");
-    if (file && (file.length > 255 || !parts.every(part => filePart.test(part)) || !/\.(?:html|txt)$/.test(file))) return null;
-    // Standalone HTML no longer has a parent to supply Cave's selected language.
-    if (!file.endsWith(".txt") && document.documentElement.lang === "zh-CN") url.searchParams.set("lang", "zh-CN");
-    return url.href;
+    const path = "/" + segments.join("/");
+    return url.searchParams.has("message") ||
+        path === "/notifications" || path.startsWith("/threads/") ||
+        /^\/pages\/[^/]+\/(?:editor|threads|source\/draft|draft\/submission)$/.test(path) ||
+        /^\/shared\/[^/]+\/p\/agent--/.test(path) ||
+        ((path === "/personal" || path.startsWith("/shared/")) &&
+            (url.searchParams.getAll("view").includes("draft") || url.searchParams.has("thread")));
+}
+
+function showLinkPanel(url, { internal = false, canLoad = false, newTab = false } = {}) {
+    closeApp();
+    for (const el of panel.querySelectorAll("[data-cave-notice]")) el.hidden = !internal;
+    for (const el of panel.querySelectorAll("[data-offsite-notice]")) el.hidden = internal;
+    appHost.textContent = internal && url.origin === location.origin ? url.pathname : (url.host || url.href);
+    openLink.href = url.href;
+    openLink.target = internal && !newTab ? "_self" : "_blank";
+    loadButton.hidden = !canLoad;
+    panel.showModal();
 }
 
 window.addEventListener("message", event => {
@@ -72,33 +86,32 @@ window.addEventListener("message", event => {
         const scheme = url.protocol.slice(0, -1);
         if (url.username || url.password || blockedSchemes.test(scheme) || raw.length <= url.protocol.length) return;
         const web = scheme === "https" || scheme === "http";
-        const communityDestination = web && linkedCommunityDestination(source, url);
-        if (communityDestination) {
-            if (event.data.newTab === true) window.open(communityDestination, "_blank", "noopener,noreferrer");
-            else location.assign(communityDestination);
+        // Older links to the app may use HTTP. Upgrade that exact host without
+        // contacting the insecure endpoint or trusting any other host or port.
+        if (url.protocol === "http:" && location.protocol === "https:" && url.host === location.host) url.protocol = "https:";
+        const internal = web && url.origin === location.origin;
+        const publicPreview = web && isPublicPreview(url);
+        if ((internal && needsCaveConfirmation(url)) || (web && url.origin === panel.dataset.previewOrigin && !publicPreview)) {
+            showLinkPanel(url, { internal: true, newTab: event.data.newTab === true });
             return;
         }
-        const publicPage = url.pathname === "/forum" || /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname);
-        if (web && url.origin === location.origin && publicPage && !url.search) {
-            location.assign(url.href);
+        if (internal || publicPreview) {
+            // Standalone HTML inherits the selected language if the reader
+            // link does not specify one.
+            if (publicPreview && /(?:\/|\.html)$/.test(url.pathname) && !url.searchParams.has("lang") && document.documentElement.lang === "zh-CN") {
+                url.searchParams.set("lang", "zh-CN");
+            }
+            if (event.data.newTab === true) window.open(url.href, "_blank", "noopener,noreferrer");
+            else location.assign(url.href);
             return;
         }
-        closeApp();
-        appHost.textContent = web ? url.host : url.href;
-        openLink.href = url.href;
-        loadButton.hidden = true;
-        panel.showModal();
+        showLinkPanel(url);
         return;
     }
     const url = externalURL(event.data.url);
     if (!url) return;
     // The sandboxed page can only request a prompt; it cannot load the app.
-    // Clear the old frame even if a close event is still queued.
-    closeApp();
-    appHost.textContent = url.host;
-    openLink.href = url.href;
-    loadButton.hidden = false;
-    panel.showModal();
+    showLinkPanel(url, { canLoad: true });
 });
 
 loadButton.addEventListener("click", () => {

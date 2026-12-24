@@ -3,7 +3,6 @@
   {{$admin := .Data.Admin}}
   {{$editing := .Data.Editing}}
   <div class="community{{if $editing}} community-editing{{end}}" {{if $editing}}{{template "editorState" .Data.Editor}}{{end}}>
-    {{with .Data.PublicLinks}}<script type="application/json" data-cave-public-links>{{.}}</script>{{end}}
     <div class="community-nav">
       <div class="actions">
         <a class="board-back" href="/directory"><span aria-hidden="true">← </span>{{.Lang.T "Communities" "社区"}}</a>
