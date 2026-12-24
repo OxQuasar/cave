@@ -14,7 +14,11 @@ const oldRoot = '/shared/old-library';
 const oldBook = oldRoot + '/p/agent--old-book';
 const opaqueBook = root + '/p/agent--old-book';
 
-function fixture({ activation = true, community = true } = {}) {
+const sister = root + '/p/another-shelf-book';
+const pins = { 'agent--book': '733012d0-838d-4b70-b378-52491b94404f', 'agent--sister': 'cfff8d70-6674-4729-b12e-f6e7701fcd65' };
+const previewOrigin = 'https://preview.example';
+
+function fixture({ activation = true, community = true, lang = 'en' } = {}) {
     const navigations = [];
     const tabs = [];
     const openLink = { removeAttribute() { delete this.href; } };
@@ -32,10 +36,12 @@ function fixture({ activation = true, community = true } = {}) {
     const frame = {
         contentWindow: {},
         closest: selector => community && selector === '.community' ? {
-            querySelectorAll: selector => selector === 'a[data-cave-page-link]'
-                ? [[root, oldRoot], [book, oldBook + ' ' + opaqueBook]].map(([path, legacy]) => ({
-                    getAttribute: name => ({ href: path, 'data-cave-legacy-paths': legacy })[name] ?? null,
-                })) : [],
+            querySelector: selector => selector === 'script[data-cave-public-links]' ? {
+                textContent: JSON.stringify({
+                    paths: { [root]: root, [oldRoot]: root, [book]: book, [oldBook]: book, [opaqueBook]: book, [sister]: sister },
+                    previews: pins, previewOrigin,
+                }),
+            } : null,
         } : null,
     };
     let message;
@@ -43,7 +49,7 @@ function fixture({ activation = true, community = true } = {}) {
         URL,
         location: { origin, assign: path => navigations.push(path) },
         navigator: { userActivation: { isActive: activation } },
-        document: { getElementById: () => panel, querySelectorAll: () => [frame] },
+        document: { documentElement: { lang }, getElementById: () => panel, querySelectorAll: () => [frame] },
         window: {
             addEventListener(type, listener) { if (type === 'message') message = listener; },
             open: (...args) => tabs.push(args),
@@ -62,6 +68,28 @@ test('an activated preview can open a child or ancestor offered by the Cave shel
     click(origin + book);
     click(origin + root);
     assert.deepEqual(navigations, [book, root]);
+    assert.equal(panel.open, undefined);
+});
+
+test('a published sibling or a reader passage on another shelf can open directly', () => {
+    const { click, navigations, tabs, panel } = fixture();
+    const passage = previewOrigin + '/live/agent--sister/section/reader.html#passage-1';
+    const plainText = previewOrigin + '/live/agent--book/' + pins['agent--book'] + '/full.txt';
+    click(origin + sister);
+    click(passage);
+    click(plainText, {}, true);
+    assert.deepEqual(navigations, [sister, passage]);
+    assert.deepEqual(tabs, [[plainText, '_blank', 'noopener,noreferrer']]);
+    assert.equal(panel.open, undefined);
+});
+
+test('a standalone HTML reader inherits the trusted shell language, without moving its anchor', () => {
+    const { click, navigations, panel } = fixture({ lang: 'zh-CN' });
+    const viewer = previewOrigin + '/live/agent--book/figures.html';
+    const text = previewOrigin + '/live/agent--book/full.txt';
+    click(viewer + '#passage-1');
+    click(text);
+    assert.deepEqual(navigations, [viewer + '?lang=zh-CN#passage-1', text]);
     assert.equal(panel.open, undefined);
 });
 
@@ -87,7 +115,14 @@ test('only exact public destinations bypass the existing link warning', () => {
         origin + book + '?view=draft', origin + book + '?', origin + book + '#reader',
         origin + oldBook + '?view=draft', origin + oldRoot + '/p/agent--unlisted',
         origin + root + '/p/unlisted', origin + '/shared/other/p/book', origin + '/directory',
-        'https://preview.example/live/library/book.html', 'https://example.org/',
+        previewOrigin + '/live/library/book.html', previewOrigin + '/live/agent--unpublished/index.html',
+        previewOrigin + '/live/agent--book/' + pins['agent--sister'] + '/index.html',
+        previewOrigin + '/live/agent--book/index.html?extra=1#passage',
+        previewOrigin + '/live/agent--book/index.html?', previewOrigin + '/live/agent--book/.cave/data.js',
+        previewOrigin + '/live/agent--book/files/reader.js', previewOrigin + '/live/agent--book//index.html',
+        previewOrigin + '/p/grant/index.html', previewOrigin + '/merge/grant/index.html',
+        'https://preview.example:444/live/agent--book/index.html',
+        'https://preview.example.org/live/agent--book/index.html', 'https://example.org/',
     ]) {
         const { click, navigations, tabs, panel, openLink } = fixture();
         click(url, {}, true);

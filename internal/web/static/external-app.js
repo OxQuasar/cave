@@ -22,18 +22,30 @@ function externalURL(value) {
     return url;
 }
 
-function linkedCommunityPath(source, url) {
-    if (url.origin !== location.origin || url.href !== url.origin + url.pathname) return null;
-    const board = source.closest(".community");
-    if (!board) return null;
-    // Only the public child and ancestor links rendered by Cave are eligible.
-    // Never use a path supplied by the canvas to navigate to other app routes.
-    for (const link of board.querySelectorAll("a[data-cave-page-link]")) {
-        const path = link.getAttribute("href");
-        const legacyPaths = (link.getAttribute("data-cave-legacy-paths") ?? "").split(" ");
-        if (path === url.pathname || legacyPaths.includes(url.pathname)) return path;
+const revisionID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const filePart = /^(?!\.)[a-zA-Z0-9._-]+(?<!\.)$/;
+
+function linkedCommunityDestination(source, url) {
+    const links = source.closest(".community")?.querySelector("script[data-cave-public-links]");
+    if (!links) return null;
+    let nav;
+    try { nav = JSON.parse(links.textContent); } catch { return null; }
+    if (url.origin === location.origin) {
+        if (url.href !== url.origin + url.pathname || !Object.hasOwn(nav.paths, url.pathname)) return null;
+        return nav.paths[url.pathname];
     }
-    return null;
+    if (url.origin !== nav.previewOrigin || url.href !== url.origin + url.pathname + url.hash) return null;
+    // Allow reader files and passage anchors only beneath an exact published
+    // same-community preview. The separate preview server still checks the
+    // current publication and file existence and applies its normal sandbox.
+    const [, route, slug, ...parts] = url.pathname.split("/");
+    if (route !== "live" || parts.length === 0 || !Object.hasOwn(nav.previews, slug)) return null;
+    if (revisionID.test(parts[0]) && parts.length > 1 && parts.shift() !== nav.previews[slug]) return null;
+    const file = parts.join("/");
+    if (file && (file.length > 255 || !parts.every(part => filePart.test(part)) || !/\.(?:html|txt)$/.test(file))) return null;
+    // Standalone HTML no longer has a parent to supply Cave's selected language.
+    if (!file.endsWith(".txt") && document.documentElement.lang === "zh-CN") url.searchParams.set("lang", "zh-CN");
+    return url.href;
 }
 
 window.addEventListener("message", event => {
@@ -60,10 +72,10 @@ window.addEventListener("message", event => {
         const scheme = url.protocol.slice(0, -1);
         if (url.username || url.password || blockedSchemes.test(scheme) || raw.length <= url.protocol.length) return;
         const web = scheme === "https" || scheme === "http";
-        const communityPath = web && linkedCommunityPath(source, url);
-        if (communityPath) {
-            if (event.data.newTab === true) window.open(communityPath, "_blank", "noopener,noreferrer");
-            else location.assign(communityPath);
+        const communityDestination = web && linkedCommunityDestination(source, url);
+        if (communityDestination) {
+            if (event.data.newTab === true) window.open(communityDestination, "_blank", "noopener,noreferrer");
+            else location.assign(communityDestination);
             return;
         }
         const publicPage = url.pathname === "/forum" || /^\/(forum|members)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(url.pathname);

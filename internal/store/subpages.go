@@ -40,6 +40,18 @@ func (s *Store) ChildPages(ctx context.Context, parentID string) ([]Page, error)
 	return collect(rows, scanPage)
 }
 
+// PublishedCommunityPages returns public navigation targets, never draft heads
+// or unpublished seeds. Child and ancestor queries still drive the visible Index.
+func (s *Store) PublishedCommunityPages(ctx context.Context, rootID string) ([]Page, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+pageColumns+` FROM pages p
+		WHERE (p.id=$1 OR p.community_id=$1) AND p.kind='shared' AND p.live_id IS NOT NULL
+		AND EXISTS (SELECT 1 FROM pages root WHERE root.id=$1 AND root.kind='shared' AND root.parent_id IS NULL)`, rootID)
+	if err != nil {
+		return nil, lookupError(err)
+	}
+	return collect(rows, scanPage)
+}
+
 type UnpublishedChild struct {
 	ID, Title, ProposalID string // ProposalID is set only while awaiting review.
 }

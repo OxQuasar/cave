@@ -25,6 +25,7 @@ type boardView struct {
 	Admin               bool // Inherits review and subpage creation authority from the root.
 	Admins              []store.Profile
 	Ancestors, Children []communityLink
+	PublicLinks         *publicCommunityLinks
 	Editing             bool // An approved member is previewing their draft.
 	PublishedOnly       bool // Honor old links to the visitor view without admin controls.
 	LiveURL             string

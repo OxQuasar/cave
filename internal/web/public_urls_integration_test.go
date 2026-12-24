@@ -2,6 +2,7 @@ package web
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -82,7 +83,22 @@ func TestLibraryPublicURLMigrationPostgreSQL(t *testing.T) {
 		t.Fatalf("unexpected chapter redirect: %q", dst)
 	}
 	body := get(newRoot, 200).Body.String()
-	for _, expected := range []string{`data-cave-legacy-paths="` + legacy + ` ` + newRoot + `/p/` + oldKey + `"`, `data-cave-page-link href="` + canonical + `"`} {
+	_, after, ok := strings.Cut(body, `data-cave-public-links>`)
+	registry, _, end := strings.Cut(after, `</script>`)
+	if !ok || !end {
+		t.Fatal("missing trusted link registry")
+	}
+	var links publicCommunityLinks
+	if err := json.Unmarshal([]byte(registry), &links); err != nil {
+		t.Fatalf("invalid trusted link registry: %v", err)
+	}
+	legacyReadable := oldRoot + "/p/" + chapter
+	if links.PreviewOrigin != previewOrigin || len(links.Paths) != 6 || links.Paths[legacy] != canonical ||
+		links.Paths[newRoot+"/p/"+oldKey] != canonical || links.Paths[oldRoot] != newRoot || links.Paths[canonical] != canonical || links.Paths[newRoot] != newRoot ||
+		links.Paths[legacyReadable] != canonical || len(links.Previews) != 2 || links.Previews[oldKey] != pin {
+		t.Fatalf("registry should contain only this community's public paths, aliases and pins: %+v", links)
+	}
+	for _, expected := range []string{`data-cave-legacy-paths="` + legacy + ` ` + newRoot + `/p/` + oldKey + ` ` + legacyReadable + `"`, `data-cave-page-link href="` + canonical + `"`} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("public root did not render %s", expected)
 		}
